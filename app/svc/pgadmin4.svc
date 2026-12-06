@@ -147,18 +147,18 @@ pg_admin4_credentials() {
 pg_admin4_database() {
 	# Existing configuration means the database should already exist.
 	# Verify its credentials instead of attempting to recreate it.
-	if (( PG_ADMIN4_DB_EXISTING )); then
+	if ((PG_ADMIN4_DB_EXISTING)); then
 		msg_info "Verifying existing pgAdmin configuration database"
 
 		PG_USER="$PG_ADMIN4_DB_USER"
 		PG_PASS="$PG_ADMIN4_DB_PASSWORD"
 
 		PG_SERVER_ADDRESS="$PG_ADMIN4_DB_HOST" \
-		PG_PORT="$PG_ADMIN4_DB_PORT" \
+			PG_PORT="$PG_ADMIN4_DB_PORT" \
 			pg_verify authentication || {
-				msg_error "Existing pgAdmin database authentication failed"
-				exit 1
-			}
+			msg_error "Existing pgAdmin database authentication failed"
+			exit 1
+		}
 
 		msg_ok "Existing pgAdmin configuration database verified"
 		return 0
@@ -173,20 +173,20 @@ pg_admin4_database() {
 	# Assign database ownership.
 	pg_exec -d postgres \
 		-v database="$PG_ADMIN4_DB_NAME" \
-		-v owner="$PG_ADMIN4_DB_USER" <<-'SQL'
-		SELECT format('ALTER DATABASE %I OWNER TO %I',
-			:'database', :'owner')
-		\gexec
+		-v owner="$PG_ADMIN4_DB_USER" <<- 'SQL'
+			SELECT format('ALTER DATABASE %I OWNER TO %I',
+				:'database', :'owner')
+			\gexec
 		SQL
 
 	# Assign schema ownership and permissions.
 	pg_exec -d "$PG_ADMIN4_DB_NAME" \
-		-v owner="$PG_ADMIN4_DB_USER" <<-'SQL'
-		SELECT format('ALTER SCHEMA public OWNER TO %I', :'owner')
-		\gexec
+		-v owner="$PG_ADMIN4_DB_USER" <<- 'SQL'
+			SELECT format('ALTER SCHEMA public OWNER TO %I', :'owner')
+			\gexec
 
-		SELECT format('GRANT ALL ON SCHEMA public TO %I', :'owner')
-		\gexec
+			SELECT format('GRANT ALL ON SCHEMA public TO %I', :'owner')
+			\gexec
 		SQL
 
 	# Switch to pgAdmin's database identity.
@@ -195,11 +195,11 @@ pg_admin4_database() {
 
 	# Verify password authentication over TCP.
 	PG_SERVER_ADDRESS="$PG_ADMIN4_DB_HOST" \
-	PG_PORT="$PG_ADMIN4_DB_PORT" \
+		PG_PORT="$PG_ADMIN4_DB_PORT" \
 		pg_verify authentication || {
-			msg_error "pgAdmin database authentication failed"
-			exit 1
-		}
+		msg_error "pgAdmin database authentication failed"
+		exit 1
+	}
 
 	msg_ok "pgAdmin configuration database ready"
 }
@@ -218,14 +218,14 @@ pg_admin4_config() {
 		"$PG_ADMIN4_CONFIG_DIR"
 
 	# Preserve the existing configuration and recovered credentials.
-	if (( PG_ADMIN4_DB_EXISTING )); then
+	if ((PG_ADMIN4_DB_EXISTING)); then
 		msg_ok "Existing pgAdmin configuration preserved"
 		return 0
 	fi
 
-	cat > "${PG_ADMIN4_CONFIG_FILE}.tmp" <<-EOF
+	cat > "${PG_ADMIN4_CONFIG_FILE}.tmp" <<- EOF
 		CONFIG_DATABASE_URI = "postgresql://${PG_ADMIN4_DB_USER}:${PG_ADMIN4_DB_PASSWORD}@${PG_ADMIN4_DB_HOST}:${PG_ADMIN4_DB_PORT}/${PG_ADMIN4_DB_NAME}"
-		EOF
+	EOF
 
 	$STD chown root:www-data "${PG_ADMIN4_CONFIG_FILE}.tmp"
 	$STD chmod 0640 "${PG_ADMIN4_CONFIG_FILE}.tmp"
@@ -254,6 +254,86 @@ pg_admin4_web() {
 }
 
 # ------------------------------------------------------------------------------
+# Server registration
+# ------------------------------------------------------------------------------
+
+pg_admin4_server() {
+	local user="${1:?Missing pgAdmin user}"
+	local name="${2:?Missing server name}"
+	local host="${3:?Missing server host}"
+	local port="${4:-5432}"
+	local database="${5:-postgres}"
+	local username="${6:?Missing PostgreSQL username}"
+	local sslmode="${7:-prefer}"
+	local group="${8:-Servers}"
+	local temp_dir status
+
+	temp_dir="$(mktemp -d)" || return $?
+
+	$STD /usr/pgadmin4/venv/bin/python3 \
+		/usr/pgadmin4/web/setup.py dump-servers \
+		"${temp_dir}/servers.json" --user "$user" || {
+		rm -rf "$temp_dir"
+		return 1
+	}
+
+	/usr/pgadmin4/venv/bin/python3 - \
+		"${temp_dir}/servers.json" \
+		"$name" "$host" "$port" "$database" "$username" "$sslmode" "$group" << 'PY'
+import json
+import sys
+
+path, name, host, port, database, username, sslmode, group = sys.argv[1:]
+
+with open(path) as f:
+    data = json.load(f)
+
+servers = data.setdefault("Servers", {})
+
+entry = {
+    "Name": name,
+    "Group": group,
+    "Host": host,
+    "Port": int(port),
+    "MaintenanceDB": database,
+    "Username": username,
+    "SSLMode": sslmode,
+}
+
+existing = next(
+    (key for key, server in servers.items()
+     if server.get("Name") == name),
+    None
+)
+
+if existing is None:
+    existing = str(max((int(k) for k in servers if k.isdigit()), default=0) + 1)
+
+servers[existing] = entry
+
+with open(path, "w") as f:
+    json.dump(data, f, indent=4)
+PY
+	status=$?
+
+	if ((status == 0)); then
+		$STD /usr/pgadmin4/venv/bin/python3 \
+			/usr/pgadmin4/web/setup.py load-servers \
+			"${temp_dir}/servers.json" \
+			--user "$user" --replace
+		status=$?
+	fi
+
+	rm -rf "$temp_dir"
+
+	if ((status == 0)); then
+		msg_ok "pgAdmin server registered: ${name}"
+	fi
+
+	return "$status"
+}
+
+# ------------------------------------------------------------------------------
 # Verification
 # ------------------------------------------------------------------------------
 
@@ -266,7 +346,7 @@ pg_admin4_verify() {
 		if curl --fail --silent --show-error \
 			--output /dev/null \
 			--max-time 2 \
-			"http://127.0.0.1${PG_ADMIN4_URL%/}/misc/ping" 2>/dev/null; then
+			"http://127.0.0.1${PG_ADMIN4_URL%/}/misc/ping" 2> /dev/null; then
 			pgadmin_ready=true
 			break
 		fi

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+# This script is executed inside the newly-created LXC by cs_run_install.
+# FUNCTIONS_FILE_PATH and BOOTSTRAP_PAYLOAD are supplied by the host runner.
+cs_container_header
+msg_ok "Database-backed test container OS initialized."
+cs_container_footer
