@@ -1,0 +1,28 @@
+# Secrets and instance configuration
+.env
+.env.*
+*.env
+!.env.example
+*.secret
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+# Runtime data
+*.log
+*.pid
+*.sock
+*.lock
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*~

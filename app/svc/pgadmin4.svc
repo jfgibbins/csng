@@ -1,0 +1,308 @@
+# ==============================================================================
+# region SERVICE DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# REQUIRED CONFIGURATION
+# ------------------------------------------------------------------------------
+
+pg_admin4_initialize() {
+	: "${PGADMIN_SETUP_EMAIL:?Must be configured}"
+	: "${PGADMIN_SETUP_PASSWORD:?Must be configured}"
+}
+
+# ------------------------------------------------------------------------------
+# EXTERNAL DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${PG_ADMIN4_DB_HOST:=127.0.0.1}"
+: "${PG_ADMIN4_DB_NAME:=pgadmin}"
+: "${PG_ADMIN4_DB_USER:=pgadmin_config}"
+
+# ------------------------------------------------------------------------------
+# INTERNAL DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${PG_ADMIN4_DB_PORT:=${PG_PORT:-5432}}"
+: "${PG_ADMIN4_CONFIG_DIR:=/etc/pgadmin}"
+: "${PG_ADMIN4_CONFIG_FILE:=${PG_ADMIN4_CONFIG_DIR}/config_system.py}"
+: "${PG_ADMIN4_URL:=/pgadmin4/}"
+: "${PG_ADMIN4_SERVICE:=apache2}"
+
+# ------------------------------------------------------------------------------
+# RUNTIME STATE
+# ------------------------------------------------------------------------------
+
+: "${PG_ADMIN4_DB_PASSWORD:=}"
+: "${PG_ADMIN4_DB_EXISTING:=0}"
+
+# Guard against double-sourcing
+[[ -n "${_PG_ADMIN4_SERVICE_LOADED:-}" ]] && return 0
+_PG_ADMIN4_SERVICE_LOADED=1
+
+# ------------------------------------------------------------------------------
+# Reference
+# ------------------------------------------------------------------------------
+
+pg_admin4_reference() {
+	pg_admin4_initialize
+	pg_admin4_install
+	pg_admin4_credentials
+	pg_admin4_database
+	pg_admin4_config
+	pg_admin4_web
+	pg_admin4_verify
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region FUNCTION DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Installation
+# ------------------------------------------------------------------------------
+
+pg_admin4_install() {
+	msg_info "Installing pgAdmin 4"
+
+	# The official pgAdmin APT repository supports amd64.
+	if [[ "$(dpkg --print-architecture)" != "amd64" ]]; then
+		msg_error "pgAdmin installation requires amd64"
+		exit 1
+	fi
+
+	. /etc/os-release
+
+	if [[ -z "${VERSION_CODENAME:-}" ]]; then
+		msg_error "Unable to determine OS release codename"
+		exit 1
+	fi
+
+	# Install repository prerequisites.
+	$STD pkg_install ca-certificates curl gnupg
+
+	# Configure the official Deb822 repository using the CS helper.
+	setup_deb822_repo \
+		"pgadmin4" \
+		"https://www.pgadmin.org/static/packages_pgadmin_org.pub" \
+		"https://ftp.postgresql.org/pub/pgadmin/pgadmin4/apt/${VERSION_CODENAME}" \
+		"pgadmin4" \
+		"main"
+
+	# Install web/server mode only.
+	$STD pkg_install pgadmin4-web
+
+	msg_ok "pgAdmin 4 package installed"
+}
+
+# ------------------------------------------------------------------------------
+# Credentials
+# ------------------------------------------------------------------------------
+
+pg_admin4_credentials() {
+	local uri_prefix="postgresql://${PG_ADMIN4_DB_USER}:"
+	local uri_suffix="@${PG_ADMIN4_DB_HOST}:${PG_ADMIN4_DB_PORT}/${PG_ADMIN4_DB_NAME}"
+	local database_uri=""
+
+	msg_info "Configuring pgAdmin database credentials"
+
+	PG_ADMIN4_DB_EXISTING=0
+
+	if [[ -s "$PG_ADMIN4_CONFIG_FILE" ]]; then
+		database_uri="$(sed -n \
+			's/^CONFIG_DATABASE_URI = "\(.*\)"$/\1/p' \
+			"$PG_ADMIN4_CONFIG_FILE")"
+
+		case "$database_uri" in
+			"${uri_prefix}"*"${uri_suffix}")
+				PG_ADMIN4_DB_PASSWORD="${database_uri#"$uri_prefix"}"
+				PG_ADMIN4_DB_PASSWORD="${PG_ADMIN4_DB_PASSWORD%"$uri_suffix"}"
+				;;
+			*)
+				msg_error "Existing pgAdmin configuration database URI is invalid"
+				exit 1
+				;;
+		esac
+
+		if [[ -z "$PG_ADMIN4_DB_PASSWORD" ]]; then
+			msg_error "Existing pgAdmin configuration database password is empty"
+			exit 1
+		fi
+
+		PG_ADMIN4_DB_EXISTING=1
+	else
+		PG_ADMIN4_DB_PASSWORD="$(openssl rand -hex 32)" || exit $?
+	fi
+
+	msg_ok "pgAdmin database credentials configured"
+}
+
+# ------------------------------------------------------------------------------
+# Database and role
+# ------------------------------------------------------------------------------
+
+pg_admin4_database() {
+	# Existing configuration means the database should already exist.
+	# Verify its credentials instead of attempting to recreate it.
+	if (( PG_ADMIN4_DB_EXISTING )); then
+		msg_info "Verifying existing pgAdmin configuration database"
+
+		PG_USER="$PG_ADMIN4_DB_USER"
+		PG_PASS="$PG_ADMIN4_DB_PASSWORD"
+
+		PG_SERVER_ADDRESS="$PG_ADMIN4_DB_HOST" \
+		PG_PORT="$PG_ADMIN4_DB_PORT" \
+			pg_verify authentication || {
+				msg_error "Existing pgAdmin database authentication failed"
+				exit 1
+			}
+
+		msg_ok "Existing pgAdmin configuration database verified"
+		return 0
+	fi
+
+	msg_info "Creating pgAdmin configuration database"
+
+	pg_user create "$PG_ADMIN4_DB_USER" LOGIN
+	pg_user password "$PG_ADMIN4_DB_USER" "$PG_ADMIN4_DB_PASSWORD"
+	pg_database create "$PG_ADMIN4_DB_NAME"
+
+	# Assign database ownership.
+	pg_exec -d postgres \
+		-v database="$PG_ADMIN4_DB_NAME" \
+		-v owner="$PG_ADMIN4_DB_USER" <<-'SQL'
+		SELECT format('ALTER DATABASE %I OWNER TO %I',
+			:'database', :'owner')
+		\gexec
+		SQL
+
+	# Assign schema ownership and permissions.
+	pg_exec -d "$PG_ADMIN4_DB_NAME" \
+		-v owner="$PG_ADMIN4_DB_USER" <<-'SQL'
+		SELECT format('ALTER SCHEMA public OWNER TO %I', :'owner')
+		\gexec
+
+		SELECT format('GRANT ALL ON SCHEMA public TO %I', :'owner')
+		\gexec
+		SQL
+
+	# Switch to pgAdmin's database identity.
+	PG_USER="$PG_ADMIN4_DB_USER"
+	PG_PASS="$PG_ADMIN4_DB_PASSWORD"
+
+	# Verify password authentication over TCP.
+	PG_SERVER_ADDRESS="$PG_ADMIN4_DB_HOST" \
+	PG_PORT="$PG_ADMIN4_DB_PORT" \
+		pg_verify authentication || {
+			msg_error "pgAdmin database authentication failed"
+			exit 1
+		}
+
+	msg_ok "pgAdmin configuration database ready"
+}
+
+# ------------------------------------------------------------------------------
+# pgAdmin configuration
+# ------------------------------------------------------------------------------
+
+pg_admin4_config() {
+	msg_info "Configuring pgAdmin"
+
+	$STD install -d \
+		-o root \
+		-g www-data \
+		-m 0750 \
+		"$PG_ADMIN4_CONFIG_DIR"
+
+	# Preserve the existing configuration and recovered credentials.
+	if (( PG_ADMIN4_DB_EXISTING )); then
+		msg_ok "Existing pgAdmin configuration preserved"
+		return 0
+	fi
+
+	cat > "${PG_ADMIN4_CONFIG_FILE}.tmp" <<-EOF
+		CONFIG_DATABASE_URI = "postgresql://${PG_ADMIN4_DB_USER}:${PG_ADMIN4_DB_PASSWORD}@${PG_ADMIN4_DB_HOST}:${PG_ADMIN4_DB_PORT}/${PG_ADMIN4_DB_NAME}"
+		EOF
+
+	$STD chown root:www-data "${PG_ADMIN4_CONFIG_FILE}.tmp"
+	$STD chmod 0640 "${PG_ADMIN4_CONFIG_FILE}.tmp"
+	$STD mv -f "${PG_ADMIN4_CONFIG_FILE}.tmp" "$PG_ADMIN4_CONFIG_FILE"
+
+	msg_ok "pgAdmin external configuration database configured"
+}
+
+# ------------------------------------------------------------------------------
+# Web interface
+# ------------------------------------------------------------------------------
+
+pg_admin4_web() {
+	msg_info "Initializing pgAdmin web interface"
+
+	# setup-web.sh consumes these environment variables.
+	export PGADMIN_SETUP_EMAIL
+	export PGADMIN_SETUP_PASSWORD
+	export PGADMIN_PLATFORM_TYPE="debian"
+
+	$STD /usr/pgadmin4/bin/setup-web.sh --yes
+
+	unset PGADMIN_SETUP_EMAIL PGADMIN_SETUP_PASSWORD
+
+	msg_ok "pgAdmin web interface configured"
+}
+
+# ------------------------------------------------------------------------------
+# Verification
+# ------------------------------------------------------------------------------
+
+pg_admin4_verify() {
+	local pgadmin_ready=false
+
+	msg_info "Verifying pgAdmin web interface"
+
+	for attempt in {1..15}; do
+		if curl --fail --silent --show-error \
+			--output /dev/null \
+			--max-time 2 \
+			"http://127.0.0.1${PG_ADMIN4_URL%/}/misc/ping" 2>/dev/null; then
+			pgadmin_ready=true
+			break
+		fi
+
+		sleep 1
+	done
+
+	if [[ "$pgadmin_ready" != "true" ]]; then
+		msg_error "pgAdmin web interface verification failed"
+
+		systemctl status "$PG_ADMIN4_SERVICE" --no-pager -l || true
+		journalctl -u "$PG_ADMIN4_SERVICE" -n 50 --no-pager || true
+
+		exit 1
+	fi
+
+	msg_ok "pgAdmin responding on ${LOCAL_IP}${PG_ADMIN4_URL}"
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region INTERNAL HELPERS
+# ==============================================================================
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region API CALLS
+# ==============================================================================
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region NOTES/DOCS
+# ------------------------------------------------------------------------------
+# endregion
+# ==============================================================================

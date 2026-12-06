@@ -1,0 +1,67 @@
+_pveam_update() {
+    local dir cache lock_fd="" rc
+
+    if dir="$(_cs_runtime_cache_dir)"; then
+        cache="${dir}/cs-pveam.$$"
+
+        # Serialize cache invalidation and catalog updates across app processes.
+        exec {lock_fd}>"${cache}.lock" || return 1
+        flock -x "$lock_fd" || {
+            exec {lock_fd}>&-
+            return 1
+        }
+
+        rm -f "$cache"
+    fi
+
+    _cs_probe_drop pveam
+    _cs_bounded 30 pveam update >/dev/null
+    rc=$?
+
+    if [[ -n "$lock_fd" ]]; then
+        flock -u "$lock_fd"
+        exec {lock_fd}>&-
+    fi
+
+    return "$rc"
+}
+
+_pveam_available() {
+    local dir cache lock_fd="" tmp rc=0
+
+    if ! dir="$(_cs_runtime_cache_dir)"; then
+        _cs_probe_read pveam || _cs_bounded 30 pveam available -section system
+        return
+    fi
+
+    cache="${dir}/cs-pveam.$$"
+
+    # Use the same lock as _pveam_update().
+    exec {lock_fd}>"${cache}.lock" || return 1
+    flock -x "$lock_fd" || {
+        exec {lock_fd}>&-
+        return 1
+    }
+
+    # Test the cache before opening any output file.
+    if [[ ! -s "$cache" ]]; then
+        tmp="${cache}.tmp.${BASHPID}"
+
+        if { _cs_probe_read pveam || _cs_bounded 30 pveam available -section system; } >"$tmp"; then
+            mv -f "$tmp" "$cache" || rc=$?
+        else
+            rc=$?
+        fi
+
+        ((rc == 0)) || rm -f "$tmp"
+    fi
+
+    if ((rc == 0)); then
+        cat "$cache" || rc=$?
+    fi
+
+    flock -u "$lock_fd"
+    exec {lock_fd}>&-
+
+    return "$rc"
+}

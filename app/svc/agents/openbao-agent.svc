@@ -1,0 +1,364 @@
+# ==============================================================================
+# region SERVICE DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# REQUIRED CONFIGURATION
+# ------------------------------------------------------------------------------
+
+# Organizational identity
+: "${ORG_DOMAIN:?Must be configured}"
+: "${PUBLIC_TLD:?Must be configured}"
+: "${BACKEND_TLD:?Must be configured}"
+
+# OpenBao server identity
+: "${OPENBAO_DOMAIN:?Must be configured}"
+
+# Client node identity
+: "${OPENBAO_NODE_NAME:?Must be configured}"
+
+# ------------------------------------------------------------------------------
+# DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${OPENBAO_VERSION:=latest}"
+: "${OPENBAO_AGENT_AUTO_AUTH:=true}"
+
+# ------------------------------------------------------------------------------
+# RUNTIME STATE
+# ------------------------------------------------------------------------------
+
+function openbao_init {
+	OPENBAO_FQDN="${OPENBAO_DOMAIN}.${ORG_DOMAIN}.${PUBLIC_TLD}"
+	OPENBAO_BACKEND_FQDN="${OPENBAO_DOMAIN}.${ORG_DOMAIN}.${BACKEND_TLD}"
+	OPENBAO_CLIENT_FQDN="${OPENBAO_NODE_NAME}.${ORG_DOMAIN}.${BACKEND_TLD}"
+}
+
+# ------------------------------------------------------------------------------
+# INTERNAL DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+OPENBAO_OPT="${OPENBAO_OPT:-/opt/openbao}"
+OPENBAO_CONFIG="${OPENBAO_CONFIG:-/etc/openbao}"
+OPENBAO_DATA="${OPENBAO_DATA:-/var/lib/openbao-agent}"
+OPENBAO_PKI="${OPENBAO_PKI:-${OPENBAO_CONFIG}/pki}"
+OPENBAO_HCL="${OPENBAO_HCL:-${OPENBAO_CONFIG}/agent.hcl}"
+
+OPENBAO_AGENT_CONFIG="${OPENBAO_AGENT_CONFIG:-${OPENBAO_CONFIG}/agent.d}"
+OPENBAO_AGENT_TEMPLATE="${OPENBAO_AGENT_TEMPLATE:-${OPENBAO_AGENT_CONFIG}/templates}"
+
+OPENBAO_AGENT_PID="${OPENBAO_AGENT_PID:-${OPENBAO_DATA}/agent.pid}"
+OPENBAO_AGENT_TOKEN="${OPENBAO_AGENT_TOKEN:-${OPENBAO_DATA}/agent-token}"
+
+OPENBAO_CA="${OPENBAO_CA:-${OPENBAO_PKI}/root-ca.crt}"
+
+OPENBAO_ROLE_ID_FILE="${OPENBAO_ROLE_ID_FILE:-${OPENBAO_CONFIG}/role-id}"
+OPENBAO_SECRET_ID_FILE="${OPENBAO_SECRET_ID_FILE:-${OPENBAO_CONFIG}/secret-id}"
+
+OPENBAO_AGENT_USER="${OPENBAO_AGENT_USER:-openbao}"
+OPENBAO_AGENT_GROUP="${OPENBAO_AGENT_GROUP:-openbao}"
+
+OPENBAO_ADDR="${OPENBAO_ADDR:-https://${OPENBAO_FQDN}:8200}"
+OPENBAO_API_ADDR="${OPENBAO_API_ADDR:-https://${OPENBAO_BACKEND_FQDN}:8200}"
+
+OPENBAO_AUTH_PATH="${OPENBAO_AUTH_PATH:-approle}"
+OPENBAO_AUTH_ROLE="${OPENBAO_AUTH_ROLE:-infrastructure-agent}"
+
+OPENBAO_KV_MOUNT="${OPENBAO_KV_MOUNT:-secret}"
+OPENBAO_KV_PREFIX="${OPENBAO_KV_PREFIX:-csng}"
+
+OPENBAO_LIFECYCLE=""
+
+# ------------------------------------------------------------------------------
+# REFERENCE
+# ------------------------------------------------------------------------------
+
+openbao_reference() {
+	openbao_install
+	openbao_prepare
+	openbao_initialize
+	openbao_configure
+	openbao_verify
+	openbao_completion
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region FUNCTION DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# INSTALL
+# ------------------------------------------------------------------------------
+
+openbao_install() {
+	local OPENBAO_PREREQS=(curl jq openssl ca-certificates)
+
+	local OPENBAO_PACKAGE=(
+		"openbao"
+		"openbao/openbao"
+		"binary"
+		"${OPENBAO_VERSION}"
+		"/opt/openbao"
+		"openbao_*_linux_$(arch_resolve).deb"
+	)
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREREQUISITES
+
+	_openbao_prerequisites() {
+		msg_info "Installing OpenBao Agent prerequisites"
+
+		$STD pkg_install "${OPENBAO_PREREQS[@]}"
+
+		msg_ok "OpenBao Agent prerequisites installed"
+	}
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREPARATION
+
+	_openbao_prepare() {
+		msg_info "Preparing OpenBao Agent account and directories"
+
+		getent group "${OPENBAO_AGENT_GROUP}" > /dev/null ||
+			groupadd --system "${OPENBAO_AGENT_GROUP}"
+
+		if ! id "${OPENBAO_AGENT_USER}" > /dev/null 2>&1; then
+			useradd --system \
+				--gid "${OPENBAO_AGENT_GROUP}" \
+				--home-dir "${OPENBAO_CONFIG}" \
+				--no-create-home \
+				--shell /usr/sbin/nologin \
+				"${OPENBAO_AGENT_USER}"
+		fi
+
+		install -d -o root -g "${OPENBAO_AGENT_GROUP}" -m 0750 \
+			"${OPENBAO_CONFIG}" \
+			"${OPENBAO_PKI}" \
+			"${OPENBAO_AGENT_CONFIG}" \
+			"${OPENBAO_AGENT_TEMPLATE}"
+
+		install -d -o "${OPENBAO_AGENT_USER}" \
+			-g "${OPENBAO_AGENT_GROUP}" -m 0750 \
+			"${OPENBAO_DATA}"
+
+		msg_ok "OpenBao Agent directories prepared"
+	}
+
+	_openbao_prerequisites
+	_openbao_prepare
+
+	msg_info "Installing OpenBao binary"
+
+	fetch_and_deploy_gh_release "${OPENBAO_PACKAGE[@]}"
+
+	command -v bao > /dev/null || {
+		msg_error "OpenBao binary was not installed"
+		return 1
+	}
+
+	msg_custom "🔐" "${YW}" "$(bao version)"
+	msg_ok "OpenBao Agent binary installed"
+}
+
+# ------------------------------------------------------------------------------
+# PREPARE
+# ------------------------------------------------------------------------------
+
+openbao_prepare() {
+	msg_info "Preparing OpenBao Agent configuration"
+
+	openbao_init
+
+	[[ -s "${OPENBAO_CA}" ]] || {
+		msg_error "OpenBao Root CA missing: ${OPENBAO_CA}"
+		return 1
+	}
+
+	[[ -s "${OPENBAO_ROLE_ID_FILE}" ]] || {
+		msg_error "OpenBao AppRole Role ID missing: ${OPENBAO_ROLE_ID_FILE}"
+		return 1
+	}
+
+	[[ -s "${OPENBAO_SECRET_ID_FILE}" ]] || {
+		msg_error "OpenBao AppRole Secret ID missing: ${OPENBAO_SECRET_ID_FILE}"
+		return 1
+	}
+
+	install -o root -g root -m 0644 \
+		"${OPENBAO_CA}" \
+		/usr/local/share/ca-certificates/csng-root-ca.crt
+
+	$STD update-ca-certificates
+
+	chown root:"${OPENBAO_AGENT_GROUP}" \
+		"${OPENBAO_ROLE_ID_FILE}" \
+		"${OPENBAO_SECRET_ID_FILE}"
+
+	chmod 0640 \
+		"${OPENBAO_ROLE_ID_FILE}" \
+		"${OPENBAO_SECRET_ID_FILE}"
+
+	export BAO_CACERT="${OPENBAO_CA}"
+
+	msg_ok "OpenBao Agent trust and authentication material prepared"
+}
+
+# ------------------------------------------------------------------------------
+# INITIALIZE
+# ------------------------------------------------------------------------------
+
+openbao_initialize() {
+	msg_info "Initializing OpenBao Agent lifecycle"
+
+	# The agent does not initialize or unseal the OpenBao server.
+	# It authenticates to the existing server using its bootstrap identity.
+
+	OPENBAO_LIFECYCLE="client"
+
+	msg_ok "OpenBao Agent lifecycle: ${OPENBAO_LIFECYCLE}"
+}
+
+# ------------------------------------------------------------------------------
+# CONFIGURE
+# ------------------------------------------------------------------------------
+
+openbao_configure() {
+	msg_info "Configuring OpenBao Agent"
+
+	local OPENBAO_ROLE_ID
+	local OPENBAO_SECRET_ID
+
+	OPENBAO_ROLE_ID="$(< "${OPENBAO_ROLE_ID_FILE}")"
+	OPENBAO_SECRET_ID="$(< "${OPENBAO_SECRET_ID_FILE}")"
+
+	[[ -n "${OPENBAO_ROLE_ID}" && -n "${OPENBAO_SECRET_ID}" ]] || {
+		msg_error "OpenBao AppRole credentials are empty"
+		return 1
+	}
+
+	# --------------------------------------------------------------------------
+	# AGENT CONFIGURATION
+
+	cat > "${OPENBAO_HCL}" << EOF
+pid_file = "${OPENBAO_AGENT_PID}"
+
+vault {
+    address = "${OPENBAO_ADDR}"
+    ca_cert = "${OPENBAO_CA}"
+}
+
+auto_auth {
+    method "approle" {
+        mount_path = "auth/${OPENBAO_AUTH_PATH}"
+
+        config = {
+            role_id_file_path = "${OPENBAO_ROLE_ID_FILE}"
+            secret_id_file_path = "${OPENBAO_SECRET_ID_FILE}"
+            remove_secret_id_file_after_reading = false
+        }
+    }
+
+    sink "file" {
+        config = {
+            path = "${OPENBAO_AGENT_TOKEN}"
+            mode = 0600
+        }
+    }
+}
+
+cache {
+    use_auto_auth_token = true
+}
+
+listener "unix" {
+    address = "/run/openbao-agent.sock"
+    tls_disable = true
+}
+EOF
+
+	chown root:"${OPENBAO_AGENT_GROUP}" "${OPENBAO_HCL}"
+	chmod 0640 "${OPENBAO_HCL}"
+
+	unset OPENBAO_ROLE_ID OPENBAO_SECRET_ID
+
+	msg_ok "OpenBao Agent configuration deployed"
+}
+
+# ------------------------------------------------------------------------------
+# VERIFY
+# ------------------------------------------------------------------------------
+
+openbao_verify() {
+	msg_info "Validating and starting OpenBao Agent"
+
+	bao agent -config="${OPENBAO_HCL}" -test || {
+		msg_error "OpenBao Agent configuration validation failed"
+		return 1
+	}
+
+	# The package's server service is not the agent service.
+	# Use a dedicated systemd unit for the agent.
+
+	cat > /etc/systemd/system/openbao-agent.service << EOF
+[Unit]
+Description=OpenBao Agent
+Documentation=https://openbao.org/docs/agent/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=${OPENBAO_AGENT_USER}
+Group=${OPENBAO_AGENT_GROUP}
+
+ExecStart=/usr/bin/bao agent -config=${OPENBAO_HCL}
+
+Restart=on-failure
+RestartSec=5
+
+RuntimeDirectory=openbao-agent
+RuntimeDirectoryMode=0750
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=${OPENBAO_DATA}
+ReadWritePaths=/run/openbao-agent
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+	chmod 0644 /etc/systemd/system/openbao-agent.service
+
+	$STD systemctl daemon-reload
+	$STD systemctl enable --now openbao-agent
+
+	systemctl is-active --quiet openbao-agent || {
+		msg_error "OpenBao Agent failed to start"
+		journalctl -u openbao-agent -n 50 --no-pager || true
+		return 1
+	}
+
+	msg_ok "OpenBao Agent service started"
+}
+
+# ------------------------------------------------------------------------------
+# COMPLETION
+# ------------------------------------------------------------------------------
+
+openbao_completion() {
+	msg_custom "🌐" "${YW}" "OpenBao server: ${OPENBAO_ADDR}"
+	msg_custom "🔐" "${YW}" "OpenBao Agent:  openbao-agent.service"
+	msg_custom "📁" "${YW}" "Agent config:   ${OPENBAO_HCL}"
+	msg_custom "📁" "${YW}" "Agent data:     ${OPENBAO_DATA}"
+
+	msg_ok "OpenBao Agent installation completed"
+}
+
+# endregion
+# ==============================================================================

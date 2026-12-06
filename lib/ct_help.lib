@@ -1,0 +1,84 @@
+# -mpX
+ct_bindmount() { :; }
+
+# lxc.idmap
+ct_idmap() { :; }
+
+# var_ipv6_method, sewrchdomain
+ct_network() { :; }
+
+# ct_os {ubuntu,debian,alpine,*} {latest,26.04,13,3.24.*} {gold,dotnet,nodejs,python,go,mono}
+ct_os() {
+	local os="${1:-${var_os:-ubuntu}}"
+	local build="${2-${var_build-}}"
+	local ver="${3:-${var_version:-latest}}"
+	local codename
+
+	[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
+	codename="${OS_CODENAME["$os:$ver"]:-$ver}"
+
+	if [[ "${var_method:-normal}" == "normal" ]]; then
+		var_os="${os}_${codename}"
+		var_version="$build"
+	else
+		case "$build" in
+			"")
+				var_os="$os"
+				var_version="$ver"
+				APP="${APP:-${os}-${ver}}"
+				;;
+			gold)
+				var_os="$os"
+				var_version="$ver"
+				APP="${APP:-${os}-${codename}-${build}}"
+				;;
+			dotnet | nodejs | go | uv)
+				var_os="$os"_${codename}
+				var_version="gold"
+				APP="${APP:-${os}-${codename}-${build}}"
+				;;
+			*)
+				var_os="${os}_${codename}"
+				var_version="$build"
+				APP="${APP:-${os}-${codename}-${build}}"
+				;;
+		esac
+		var_hostname="${APP//_/-}"
+	fi
+
+	# msg_custom "${TAB}" "${GN}" "${var_os}-${var_version}-${var_build}"
+	# msg_custom "${TAB}" "${GN}" "${APP}"
+}
+
+# var_unprivileged, nesting
+ct_priv() { :; }
+
+ct_resources() {
+	local cpu="${1:-2}"
+	local ram="${2:-4}"
+	local disk="${3:-8}"
+
+	export var_cpu="$cpu"
+	export var_ram="$((ram * 1024))"
+	export var_disk="$disk"
+}
+
+ct_storage() { :; }
+
+ct_tag() {
+	local tag var_name
+
+	for tag in "$@"; do
+		[[ -n "$tag" ]] || continue
+
+		for var_name in var_tags ${TAGS:+TAGS}; do
+			local -n target="$var_name"
+			case ";${target:-};" in
+				*";${tag};"*) ;;
+				";;") target="$tag" ;;
+				*) target="${target:+${target};}${tag}" ;;
+			esac
+			unset -n target
+		done
+	done
+}

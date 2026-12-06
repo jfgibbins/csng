@@ -1,0 +1,122 @@
+# ==============================================================================
+# CONSUL CLIENT LIBRARY (API)
+# ==============================================================================
+# Shared functions for local services and remote callers interacting with Consul.
+
+consul_api_init() {
+	local host="${LOCAL_IP:-127.0.0.1}"
+	CONSUL_HTTP_ADDR="${CONSUL_HTTP_ADDR:-https://${host}:8501}"
+	CONSUL_CACERT="${CONSUL_CACERT:-/etc/consul.d/certs/consul-agent-ca.pem}"
+	CONSUL_CLIENT_CERT="${CONSUL_CLIENT_CERT:-/etc/consul.d/certs/consul-server.pem}"
+	CONSUL_CLIENT_KEY="${CONSUL_CLIENT_KEY:-/etc/consul.d/certs/consul-server-key.pem}"
+	CONSUL_HTTP_TOKEN="${CONSUL_HTTP_TOKEN:-}"
+
+	CONSUL_CURL_ARGS=(
+		--silent --show-error
+		--connect-timeout 5
+		--max-time 30
+	)
+
+	if [[ -s "${CONSUL_CACERT}" ]]; then
+		CONSUL_CURL_ARGS+=(--cacert "${CONSUL_CACERT}")
+	fi
+
+	if [[ -s "${CONSUL_CLIENT_CERT}" && -s "${CONSUL_CLIENT_KEY}" ]]; then
+		CONSUL_CURL_ARGS+=(
+			--cert "${CONSUL_CLIENT_CERT}"
+			--key "${CONSUL_CLIENT_KEY}"
+		)
+	fi
+
+	if [[ -n "${CONSUL_SERVER_NAME:-}" && -n "${LOCAL_IP:-}" ]]; then
+		CONSUL_CURL_ARGS+=(--resolve "${CONSUL_SERVER_NAME}:8501:${LOCAL_IP}")
+	fi
+
+	export CONSUL_HTTP_ADDR CONSUL_CACERT CONSUL_CLIENT_CERT CONSUL_CLIENT_KEY CONSUL_HTTP_TOKEN
+}
+
+consul_api() {
+	local method="$1"
+	local path="$2"
+	local payload="${3:-}"
+	local args=("${CONSUL_CURL_ARGS[@]}" --fail --request "${method}")
+
+	if [[ -n "${CONSUL_HTTP_TOKEN:-}" ]]; then
+		args+=(--header "X-Consul-Token: ${CONSUL_HTTP_TOKEN}")
+	fi
+
+	if [[ -n "${payload}" ]]; then
+		args+=(
+			--header "Content-Type: application/json"
+			--data-binary "${payload}"
+		)
+	fi
+
+	curl "${args[@]}" "${CONSUL_HTTP_ADDR%/}/v1/${path}"
+}
+
+consul_api_get() {
+	consul_api GET "$1"
+}
+
+consul_api_put() {
+	consul_api PUT "$1" "${2:-}"
+}
+
+consul_api_post() {
+	consul_api POST "$1" "${2:-}"
+}
+
+consul_api_delete() {
+	consul_api DELETE "$1"
+}
+
+# ------------------------------------------------------------------------------
+# Cluster and Leader Status
+# ------------------------------------------------------------------------------
+
+consul_api_leader() {
+	consul_api_get status/leader
+}
+
+consul_api_members() {
+	consul_api_get agent/members
+}
+
+consul_api_health() {
+	consul_api_get agent/self
+}
+
+consul_api_ready() {
+	local timeout="${1:-60}"
+	local interval=2
+	local elapsed=0
+	local leader
+
+	while ((elapsed < timeout)); do
+		leader="$(consul_api_leader 2>/dev/null || true)"
+		if [[ -n "${leader}" && "${leader}" != '""' && "${leader}" != "null" ]]; then
+			return 0
+		fi
+
+		sleep "${interval}"
+		((elapsed += interval))
+	done
+
+	msg_error "Consul leader was not elected within ${timeout}s"
+	return 1
+}
+
+# ------------------------------------------------------------------------------
+# Service Registration
+# ------------------------------------------------------------------------------
+
+consul_api_service_register() {
+	local payload="$1"
+	consul_api_put agent/service/register "${payload}"
+}
+
+consul_api_service_deregister() {
+	local service_id="$1"
+	consul_api_put "agent/service/deregister/${service_id}"
+}
