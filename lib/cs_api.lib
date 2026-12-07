@@ -1,7 +1,7 @@
 # Database deployment configuration
 CSNG_POSTGREST_URL="${CSNG_POSTGREST_URL:-http://10.0.0.91:3000}"
 # REST API
-: "${CSNG_API_URL:=http://10.0.0.91:3000}"
+: "${CSNG_API_URL:=${CSNG_POSTGREST_URL}}"
 
 cs_api_get() {
 	local resource="$1"
