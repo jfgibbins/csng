@@ -40,83 +40,37 @@ cs_script_header() {
 	catch_errors
 }
 
-# Database deployment configuration
-CSNG_POSTGREST_URL="${CSNG_POSTGREST_URL:-http://10.0.0.91:3000}"
-
 cs_script_body() {
-	local config os build version network service account
-	local -a args=() mounts=()
+	local d row
 
-	[[ -n "${APP:-}" ]] || {
-		msg_error "Deployment name is missing"
-		return 1
-	}
+	d="$(cs_api_deployment)" || return $?
 
-	config=$(http_get \
-		"${CSNG_POSTGREST_URL:-http://10.0.0.91:3000}/rpc/get_container_deployment?p_name=$(jq -rn --arg name "$APP" '$name | @uri')" \
-		--header "Accept: application/json") || return 1
+	ct_os $(jq -r '.[0].os_args[]' <<< "$d")
+	ct_resources $(jq -r '.[0].resource_args[]' <<< "$d")
+	ct_network $(jq -r '.[0].network_args[]' <<< "$d")
+	ct_storage $(jq -r '.[0].storage_args[]' <<< "$d")
 
-	jq -e --arg name "$APP" \
-		'.name == $name and
-		(.os_name | type == "string" and length > 0) and
-		(.os_version | type == "string" and length > 0) and
-		(.cores | type == "number" and . > 0) and
-		(.memory_gib | type == "number" and . > 0) and
-		(.disk | type == "number" and . > 0) and
-		(.networks | length > 0)' <<< "$config" > /dev/null || {
-		msg_error "Invalid deployment configuration for ${APP}"
-		return 1
-	}
+	var_ctid="$(jq -r '.[0].container_id // empty' <<< "$d")"
+	var_ns="$(jq -r '.[0].dns | join(" ")' <<< "$d")"
 
-	os=$(jq -r '.os_name' <<< "$config")
-	build=$(jq -r '.os_build // ""' <<< "$config")
-	version=$(jq -r '.os_version' <<< "$config")
+	while IFS= read -r row; do
+		ct_tag "$row"
+	done < <(jq -r '.[0].tags[]?' <<< "$d")
 
-	ct_os "$os" "$build" "$version"
-	ct_resources \
-		"$(jq -r '.cores' <<< "$config")" \
-		"$(jq -r '.memory_gib' <<< "$config")" \
-		"$(jq -r '.disk' <<< "$config")"
+	while IFS= read -r row; do
+		create_bind_mount \
+			"$(jq -r '.service' <<< "$row")" \
+			"$(jq -r '.pool' <<< "$row")" \
+			"$(jq -r '.type' <<< "$row")" \
+			"$(jq -r '.mountpoint' <<< "$row")" || return $?
+	done < <(jq -c '.[0].mounts[]?' <<< "$d")
 
-	var_container_storage=$(jq -r '.container_storage' <<< "$config")
-	var_template_storage=$(jq -r '.template_storage' <<< "$config")
-	var_ctid=$(jq -r '.container_id // empty' <<< "$config")
-
-	network=$(jq -c '.networks[0]' <<< "$config")
-	var_brg=$(jq -r '.bridge' <<< "$network")
-	var_gateway=$(jq -r '.gateway // empty' <<< "$network")
-	var_net=$(jq -r 'if .ip_config == "dhcp" then "dhcp" else .address end' <<< "$network")
-	var_ns=$(jq -r '.dns | join(" ")' <<< "$config")
-
-	while IFS= read -r account; do
+	while IFS= read -r row; do
 		create_service_account \
-			"$(jq -r '.account' <<< "$account")" \
-			"$(jq -r '.uid' <<< "$account")" \
-			"$(jq -r '.description // empty' <<< "$account")" || return 1
-	done < <(jq -c '.service_accounts[]?' <<< "$config")
-
-	while IFS= read -r service; do
-		mapfile -t mounts < <(
-			jq -r --arg service "$service" '
-				.mounts[]
-				| select(.service == $service)
-				| [.pool, .type, .mountpoint]
-				| @tsv
-			' <<< "$config"
-		)
-
-		args=()
-		for mount in "${mounts[@]}"; do
-			IFS=$'\t' read -r -a fields <<< "$mount"
-			args+=("${fields[@]}")
-		done
-
-		create_bind_mount "$service" "${args[@]}" || return 1
-	done < <(jq -r '[.mounts[]?.service | select(. != null)] | unique[]' <<< "$config")
-
-	while IFS= read -r tag; do
-		ct_tag "$tag"
-	done < <(jq -r '.tags[]?' <<< "$config")
+			"$(jq -r '.account' <<< "$row")" \
+			"$(jq -r '.uid' <<< "$row")" \
+			"$(jq -r '.description // empty' <<< "$row")" || return $?
+	done < <(jq -c '.[0].service_accounts[]?' <<< "$d")
 }
 
 cs_script_footer() {

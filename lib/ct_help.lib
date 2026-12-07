@@ -4,10 +4,22 @@ ct_bindmount() { :; }
 # lxc.idmap
 ct_idmap() { :; }
 
-# var_ipv6_method, sewrchdomain
-ct_network() { :; }
+# ct_network BRIDGE IP_CONFIG ADDRESS GATEWAY VLAN INTERFACE SUBNET
+ct_network() {
+	local bridge="$1" ip_config="$2" address="$3"
+	local gateway="$4" vlan="$5" interface="$6" subnet="$7"
 
-# ct_os {ubuntu,debian,alpine,*} {latest,26.04,13,3.24.*} {gold,dotnet,nodejs,python,go,mono}
+	var_brg="$bridge"
+	var_net="$ip_config"
+	var_gateway="$gateway"
+	var_vlan="$vlan"
+	var_netif="$interface"
+	var_subnet="$subnet"
+
+	[[ "$var_net" != "dhcp" && -n "$address" ]] && var_net="$address"
+}
+
+# ct_os {ubuntu,debian,alpine,*} {gold,dotnet,nodejs,python,go,mono} {latest,26.04,13,3.24.*}
 ct_os() {
 	local os="${1:-${var_os:-ubuntu}}"
 	local build="${2-${var_build-}}"
@@ -45,9 +57,6 @@ ct_os() {
 		esac
 		var_hostname="${APP//_/-}"
 	fi
-
-	# msg_custom "${TAB}" "${GN}" "${var_os}-${var_version}-${var_build}"
-	# msg_custom "${TAB}" "${GN}" "${APP}"
 }
 
 # var_unprivileged, nesting
@@ -63,7 +72,14 @@ ct_resources() {
 	export var_disk="$disk"
 }
 
-ct_storage() { :; }
+# ct_storage CONTAINER_STORAGE TEMPLATE_STORAGE
+ct_storage() {
+	var_container_storage="$1"
+	var_template_storage="$2"
+
+	export CONTAINER_STORAGE="$var_container_storage"
+	export TEMPLATE_STORAGE="$var_template_storage"
+}
 
 ct_tag() {
 	local tag var_name

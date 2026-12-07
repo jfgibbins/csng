@@ -1,3 +1,5 @@
+# Database deployment configuration
+CSNG_POSTGREST_URL="${CSNG_POSTGREST_URL:-http://10.0.0.91:3000}"
 # REST API
 : "${CSNG_API_URL:=http://10.0.0.91:3000}"
 
@@ -12,43 +14,5 @@ cs_api_get() {
 }
 
 cs_api_deployment() {
-	local name="${1:-$APP}"
-	local containers config builds networks dns storage tags mounts accounts
-
-	containers="$(cs_api_get containers "name=eq.${name}")" || return $?
-	[[ "$(jq 'length' <<< "$containers")" == 1 ]] || {
-		msg_error "Expected exactly one container record for ${name}"
-		return 1
-	}
-
-	config="$(cs_api_get container_config "container_name=eq.${name}")" || return $?
-	builds="$(cs_api_get container_builds "container_name=eq.${name}")" || return $?
-	networks="$(cs_api_get container_networks "container_name=eq.${name}")" || return $?
-	dns="$(cs_api_get container_dns "container_name=eq.${name}&order=priority")" || return $?
-	storage="$(cs_api_get container_storage "container_name=eq.${name}")" || return $?
-	tags="$(cs_api_get container_tags "container_name=eq.${name}")" || return $?
-	mounts="$(cs_api_get container_mounts "container_name=eq.${name}")" || return $?
-	accounts="$(cs_api_get container_service_accounts "container_name=eq.${name}")" || return $?
-
-	jq -n \
-		--argjson container "$containers" \
-		--argjson config "$config" \
-		--argjson builds "$builds" \
-		--argjson networks "$networks" \
-		--argjson dns "$dns" \
-		--argjson storage "$storage" \
-		--argjson tags "$tags" \
-		--argjson mounts "$mounts" \
-		--argjson accounts "$accounts" \
-		'{
-			container: $container[0],
-			config: $config,
-			builds: $builds,
-			networks: $networks,
-			dns: $dns,
-			storage: $storage,
-			tags: $tags,
-			mounts: $mounts,
-			service_accounts: $accounts
-		}'
+	cs_api_get container_deployment "name=eq.${1:-$APP}"
 }
