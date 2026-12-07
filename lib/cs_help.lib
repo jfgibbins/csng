@@ -42,16 +42,38 @@ cs_script_header() {
 
 cs_script_body() {
 	local d row
+	local -a os_args=() resource_args=() network_args=() storage_args=()
 
 	d="$(cs_api_deployment)" || return $?
 
-	ct_os $(jq -r '.[0].os_args[]' <<< "$d")
-	ct_resources $(jq -r '.[0].resource_args[]' <<< "$d")
-	ct_network $(jq -r '.[0].network_args[]' <<< "$d")
-	ct_storage $(jq -r '.[0].storage_args[]' <<< "$d")
+	if ! jq -e '
+		type == "array" and length == 1 and
+		(.[0] | type == "object") and
+		(.[0].os_args | type == "array" and length > 0 and all(.[]; type == "string")) and
+		(.[0].resource_args | type == "array" and length > 0 and all(.[]; type == "string")) and
+		(.[0].network_args | type == "array" and length > 0 and all(.[]; type == "string")) and
+		(.[0].storage_args | type == "array" and length > 0 and all(.[]; type == "string")) and
+		(.[0].dns == null or (.[0].dns | type == "array" and all(.[]; type == "string"))) and
+		(.[0].tags == null or (.[0].tags | type == "array" and all(.[]; type == "string"))) and
+		(.[0].mounts == null or (.[0].mounts | type == "array" and all(.[]; type == "object"))) and
+		(.[0].service_accounts == null or (.[0].service_accounts | type == "array" and all(.[]; type == "object")))
+	' <<< "$d" >/dev/null; then
+		msg_error "Invalid deployment response for ${APP}: expected exactly one deployment with valid argument arrays"
+		return 1
+	fi
+
+	mapfile -t os_args < <(jq -r '.[0].os_args[]' <<< "$d")
+	mapfile -t resource_args < <(jq -r '.[0].resource_args[]' <<< "$d")
+	mapfile -t network_args < <(jq -r '.[0].network_args[]' <<< "$d")
+	mapfile -t storage_args < <(jq -r '.[0].storage_args[]' <<< "$d")
+
+	ct_os "${os_args[@]}"
+	ct_resources "${resource_args[@]}"
+	ct_network "${network_args[@]}"
+	ct_storage "${storage_args[@]}"
 
 	var_ctid="$(jq -r '.[0].container_id // empty' <<< "$d")"
-	var_ns="$(jq -r '.[0].dns | join(" ")' <<< "$d")"
+	var_ns="$(jq -r '.[0].dns // [] | join(" ")' <<< "$d")"
 
 	while IFS= read -r row; do
 		ct_tag "$row"
