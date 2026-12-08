@@ -320,6 +320,7 @@ NGINX
 
 # CSNG published repository.
 # /install is a symlink to ct/install in the published document root.
+
 cat > /etc/nginx/sites-available/csng.gw << 'NGINX'
 server {
 	listen 80;
@@ -329,6 +330,17 @@ server {
 	index index.html;
 
 	server_tokens off;
+
+	location ^~ /app/ {
+		limit_except GET HEAD {
+			deny all;
+		}
+
+		autoindex on;
+		autoindex_format json;
+		autoindex_exact_size off;
+		autoindex_localtime on;
+	}
 
 	location / {
 		limit_except GET HEAD {

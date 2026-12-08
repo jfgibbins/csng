@@ -5,18 +5,20 @@
 create_service_group() {
 	local group="${1:?Missing group name}"
 	local gid="${2:?Missing group GID}"
+	local description="${3:-$group service group}"
 	local entry
 
-	BOOTSTRAP_PAYLOAD+="$(printf 'groupadd --gid %q %q' "$gid" "$group")"$'\n'
+	BOOTSTRAP_PAYLOAD+="$(printf 'groupadd --gid %q --comment %q %q' \
+		"$gid" "$description" "$group")"$'\n'
 
 	if entry=$(getent group "$gid") && [[ "${entry%%:*}" != "$group" ]]; then
 		$STD groupdel "${entry%%:*}" || return $?
 	fi
 
 	if entry=$(getent group "$group"); then
-		$STD groupmod --gid "$gid" "$group"
+		$STD groupmod --gid "$gid" --comment "$description" "$group"
 	else
-		$STD groupadd --gid "$gid" "$group"
+		$STD groupadd --gid "$gid" --comment "$description" "$group"
 	fi
 }
 
@@ -26,7 +28,7 @@ create_service_account() {
 	local description="${3:-$account service account}"
 	local entry
 
-	create_service_group "$account" "$uid" || return $?
+	create_service_group "$account" "$uid" "$description" || return $?
 
 	BOOTSTRAP_PAYLOAD+="$(printf 'useradd --uid %q --gid %q --no-create-home --shell /usr/sbin/nologin --comment %q %q' \
 		"$uid" "$uid" "$description" "$account")"$'\n'
@@ -124,12 +126,12 @@ add_bind_mount() {
 		}
 
 		case "$mode" in
-		ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1") ;;
-		rw) mounts+=("--mp${index}" "${source},mp=${dest}") ;;
-		*)
-			echo "ERROR: Invalid mount mode: $mode" >&2
-			return 1
-			;;
+			ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1") ;;
+			rw) mounts+=("--mp${index}" "${source},mp=${dest}") ;;
+			*)
+				echo "ERROR: Invalid mount mode: $mode" >&2
+				return 1
+				;;
 		esac
 
 		((index += 1))

@@ -42,3 +42,43 @@ db_ct_tag() {
 	d="$(cs_api_get ct_tags "hostname=eq.${APP}")"
 	ct_tag $(jq -r '.[].tag' <<< "$d")
 }
+
+db_ct_accounts() {
+	local d row
+
+	d="$(cs_api_get ct_groups "hostname=eq.${APP}")"
+
+	while IFS= read -r row; do
+		create_service_group \
+			"$(jq -r '.groupname' <<< "$row")" \
+			"$(jq -r '.gid' <<< "$row")" \
+			"$(jq -r '.description' <<< "$row")" || return $?
+	done < <(jq -c '.[]' <<< "$d")
+}
+
+db_ct_mounts() {
+	local d username dataset purpose destination source read_only
+	local -a args=()
+
+	d="$(cs_api_get ct_appdata_mounts "hostname=eq.${APP}")"
+
+	while IFS=$'\t' read -r username dataset purpose destination; do
+		create_bind_mount "$username" "$dataset" "$purpose" "$destination"
+	done < <(
+		jq -r '.[] | [.username, .dataset, .purpose, .destination] | @tsv' <<< "$d"
+	)
+
+	d="$(cs_api_get ct_directories "")"
+
+	while IFS=$'\t' read -r source destination read_only; do
+		if [[ "$read_only" == "true" ]]; then
+			args+=("$source" "$destination" ro)
+		else
+			args+=("$source" "$destination" rw)
+		fi
+	done < <(
+		jq -r '.[] | [.source, .destination, .read_only] | @tsv' <<< "$d"
+	)
+
+	((${#args[@]})) && add_bind_mount "${args[@]}"
+}

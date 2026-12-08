@@ -86,11 +86,73 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
 DROP TRIGGER IF EXISTS normalize_container_ip ON csng.containers;
-
 CREATE TRIGGER normalize_container_ip
 BEFORE INSERT OR UPDATE OF ip, network_id
 ON csng.containers
 FOR EACH ROW
 EXECUTE FUNCTION csng.normalize_container_ip();
+
+CREATE OR REPLACE VIEW api.ct_appdata_mounts AS
+SELECT
+    c.hostname,
+    am.dataset,
+    am.username,
+    am.purpose,
+    am.destination
+FROM csng.containers c
+JOIN csng.container_components cc
+    ON cc.hostname = c.hostname
+JOIN csng.component_users cu
+    ON cu.component = cc.component
+JOIN csng.appdata_mounts am
+    ON am.username = cu.username
+WHERE cc.component IN (
+    SELECT component FROM csng.components WHERE enabled
+)
+AND am.enabled;
+
+GRANT SELECT ON api.ct_appdata_mounts TO web_anon;
+NOTIFY pgrst, 'reload schema';
+
+CREATE OR REPLACE VIEW api.ct_directories AS
+SELECT
+    source,
+    destination,
+    read_only
+FROM csng.directories
+WHERE enabled;
+
+GRANT SELECT ON api.ct_directories TO web_anon;
+NOTIFY pgrst, 'reload schema';
+
+
+CREATE OR REPLACE VIEW api.ct_groups AS
+SELECT DISTINCT
+    cc.hostname,
+    g.groupname,
+    g.gid,
+    g.description
+FROM csng.container_components cc
+JOIN csng.components c
+    ON c.component = cc.component
+JOIN csng.component_users cu
+    ON cu.component = cc.component
+JOIN csng.users u
+    ON u.username = cu.username
+JOIN csng.user_groups ug
+    ON ug.username = u.username
+JOIN csng.groups g
+    ON g.groupname = ug.groupname
+WHERE c.enabled
+  AND u.enabled
+  AND g.enabled;
+
+GRANT SELECT ON api.ct_groups TO web_anon;
+NOTIFY pgrst, 'reload schema';
+
+
+ALTER TABLE csng.users
+ADD COLUMN admin boolean NOT NULL DEFAULT false;
+ALTER TABLE csng.users
+ADD COLUMN email text;

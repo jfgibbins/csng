@@ -46,7 +46,9 @@ cs_script_body() {
 	db_ct_tag
 	db_ct_network
 	db_ct_storage
-
+	db_ct_groups
+	db_ct_accounts
+	db_ct_mounts
 	# payload='apps=('
 	# for app in "${apps[@]}"; do
 	# 	printf -v quoted '%q' "$app"
