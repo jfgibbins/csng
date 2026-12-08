@@ -57,9 +57,10 @@ CREATE TABLE IF NOT EXISTS csng.users (
     uid             integer NOT NULL UNIQUE,
     description     text,
     email           text,
-    home            text DEFAULT NULL,
+    home            boolean NOT NULL DEFAULT false,
     shell           text NOT NULL DEFAULT '/usr/sbin/nologin',
     login           boolean NOT NULL DEFAULT false,
+    admin           boolean NOT NULL DEFAULT false,
     enabled         boolean NOT NULL DEFAULT true
 );
 
