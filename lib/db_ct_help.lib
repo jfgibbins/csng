@@ -44,14 +44,38 @@ db_ct_tag() {
 }
 
 db_ct_accounts() {
-	local d row
+	local d row username uid description home login
 
 	d="$(cs_api_get ct_groups "hostname=eq.${APP}")"
 
 	while IFS= read -r row; do
-		create_service_group \
+		create_group \
 			"$(jq -r '.groupname' <<< "$row")" \
 			"$(jq -r '.gid' <<< "$row")" \
+			"$(jq -r '.description' <<< "$row")" || return $?
+	done < <(jq -c '.[]' <<< "$d")
+
+	d="$(cs_api_get ct_accounts "hostname=eq.${APP}")"
+
+	while IFS= read -r row; do
+		username="$(jq -r '.username' <<< "$row")"
+		uid="$(jq -r '.uid' <<< "$row")"
+		description="$(jq -r '.description' <<< "$row")"
+		home="$(jq -r '.home' <<< "$row")"
+		login="$(jq -r '.login' <<< "$row")"
+
+		if [[ "$login" == "true" ]]; then
+			create_user_account "$username" "$uid" "$description" || return $?
+		else
+			create_service_account "$username" "$uid" "$description" "$home" || return $?
+		fi
+	done < <(jq -c '.[]' <<< "$d")
+
+	d="$(cs_api_get ct_admins "")"
+	while IFS= read -r row; do
+		create_admin_account \
+			"$(jq -r '.username' <<< "$row")" \
+			"$(jq -r '.uid' <<< "$row")" \
 			"$(jq -r '.description' <<< "$row")" || return $?
 	done < <(jq -c '.[]' <<< "$d")
 }

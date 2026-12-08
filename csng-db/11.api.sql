@@ -156,3 +156,44 @@ ALTER TABLE csng.users
 ADD COLUMN admin boolean NOT NULL DEFAULT false;
 ALTER TABLE csng.users
 ADD COLUMN email text;
+
+
+-- GET /ct_accounts?hostname=eq.<hostname>
+CREATE OR REPLACE VIEW api.ct_accounts AS
+SELECT DISTINCT
+    cc.hostname,
+    u.username,
+    u.uid,
+    u.description,
+    u.email,
+    u.home,
+    u.login,
+    u.admin
+FROM csng.container_components cc
+JOIN csng.components c
+    ON c.component = cc.component
+JOIN csng.component_users cu
+    ON cu.component = cc.component
+JOIN csng.users u
+    ON u.username = cu.username
+WHERE c.enabled
+  AND u.enabled;
+
+GRANT SELECT ON api.ct_accounts TO web_anon;
+NOTIFY pgrst, 'reload schema';
+
+
+-- GET /ct_admins
+CREATE OR REPLACE VIEW api.ct_admins AS
+SELECT
+    username,
+    uid,
+    description
+FROM csng.users
+WHERE admin = true
+  AND enabled = true;
+
+GRANT SELECT ON api.ct_admins TO web_anon;
+
+NOTIFY pgrst, 'reload schema';
+

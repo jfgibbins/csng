@@ -2,23 +2,23 @@
 # USERS AND GROUPS
 # ============================================================================
 
-create_service_group() {
+create_group() {
 	local group="${1:?Missing group name}"
 	local gid="${2:?Missing group GID}"
 	local description="${3:-$group service group}"
 	local entry
 
-	BOOTSTRAP_PAYLOAD+="$(printf 'groupadd --gid %q --comment %q %q' \
-		"$gid" "$description" "$group")"$'\n'
+	BOOTSTRAP_PAYLOAD+="$(printf 'groupadd --gid %q %q' \
+		"$gid" "$group")"$'\n'
 
 	if entry=$(getent group "$gid") && [[ "${entry%%:*}" != "$group" ]]; then
 		$STD groupdel "${entry%%:*}" || return $?
 	fi
 
 	if entry=$(getent group "$group"); then
-		$STD groupmod --gid "$gid" --comment "$description" "$group"
+		$STD groupmod --gid "$gid" "$group"
 	else
-		$STD groupadd --gid "$gid" --comment "$description" "$group"
+		$STD groupadd --gid "$gid" "$group"
 	fi
 }
 
@@ -26,12 +26,16 @@ create_service_account() {
 	local account="${1:?Missing service account name}"
 	local uid="${2:?Missing service account UID:GID}"
 	local description="${3:-$account service account}"
+	local home="${4:-false}"
 	local entry
+	local -a args=(--uid "$uid" --gid "$uid" --shell /usr/sbin/nologin --comment "$description")
 
-	create_service_group "$account" "$uid" "$description" || return $?
+	create_group "$account" "$uid" "$description" || return $?
 
-	BOOTSTRAP_PAYLOAD+="$(printf 'useradd --uid %q --gid %q --no-create-home --shell /usr/sbin/nologin --comment %q %q' \
-		"$uid" "$uid" "$description" "$account")"$'\n'
+	[[ "$home" == "true" ]] && args+=(--create-home) || args+=(--no-create-home)
+
+	printf -v entry ' %q' "${args[@]}"
+	BOOTSTRAP_PAYLOAD+="useradd${entry} ${account}"$'\n'
 
 	if entry=$(getent passwd "$uid") && [[ "${entry%%:*}" != "$account" ]]; then
 		$STD userdel "${entry%%:*}" || return $?
@@ -42,15 +46,53 @@ create_service_account() {
 			--shell /usr/sbin/nologin \
 			--comment "$description" "$account"
 	else
-		$STD useradd --uid "$uid" --gid "$uid" \
-			--no-create-home --shell /usr/sbin/nologin \
-			--comment "$description" "$account"
+		$STD useradd "${args[@]}" "$account"
 	fi
 }
 
-create_admin_account() { :; }
+create_user_account() {
+	local account="${1:?Missing user account name}"
+	local uid="${2:?Missing user account UID:GID}"
+	local description="${3:-$account user account}"
+	local entry
+	local -a args=(--uid "$uid" --gid "$uid" --create-home --shell /bin/bash --comment "$description")
 
-export -f create_admin_account create_service_account create_service_group
+	create_group "$account" "$uid" "$description" || return $?
+
+	printf -v entry ' %q' "${args[@]}"
+	BOOTSTRAP_PAYLOAD+="useradd${entry} ${account}"$'\n'
+
+	if entry=$(getent passwd "$uid") && [[ "${entry%%:*}" != "$account" ]]; then
+		$STD userdel "${entry%%:*}" || return $?
+	fi
+
+	if entry=$(getent passwd "$account"); then
+		$STD usermod --uid "$uid" --gid "$uid" \
+			--shell /bin/bash --comment "$description" "$account"
+	else
+		$STD useradd "${args[@]}" "$account"
+	fi
+}
+
+create_admin_account() {
+	local account="${1:?Missing admin account name}"
+	local uid="${2:?Missing admin account UID:GID}"
+	local description="${3:-$account admin account}"
+	local sudoers="/etc/sudoers.d/${account}"
+	local rule
+	local entry
+
+	create_user_account "$account" "$uid" "$description" || return $?
+
+	BOOTSTRAP_PAYLOAD+="usermod --append --groups sudo ${account}"$'\n'
+
+	printf -v rule '%s ALL=(ALL:ALL) NOPASSWD: ALL' "$account"
+	printf -v entry 'printf "%%s\\n" %q > %q && chmod 0440 %q && chown root:root %q && visudo --check --file=%q' \
+		"$rule" "$sudoers" "$sudoers" "$sudoers" "$sudoers"
+	BOOTSTRAP_PAYLOAD+="${entry}"$'\n'
+}
+
+export -f create_admin_account create_group create_service_account create_user_account
 
 # ============================================================================
 # STORAGE AND BIND MOUNTS
