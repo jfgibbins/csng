@@ -1,0 +1,57 @@
+cs_register_backup() {
+	function_not_implemented
+}
+export -f cs_register_backup
+
+cs_register_consul() {
+	function_not_implemented
+}
+export -f cs_register_consul
+
+cs_register_dns() {
+	function_not_implemented
+
+	# local domain="$1"
+	# local ip="$2"
+	# local response
+
+	# [[ -n "${TECHNITIUM_API_TOKEN:-}" ]] || {
+	#     msg_error "Technitium API token is not configured"
+	#     return 1
+	# }
+
+	# response=$(curl --fail-with-body --silent --show-error \
+	#     -G "${TECHNITIUM_URL}/api/zones/records/add" \
+	#     -H "Authorization: Bearer ${TECHNITIUM_API_TOKEN}" \
+	#     --data-urlencode "zone=${TECHNITIUM_ZONE}" \
+	#     --data-urlencode "domain=${domain}" \
+	#     --data-urlencode "type=A" \
+	#     --data-urlencode "ipAddress=${ip}" \
+	#     --data-urlencode "overwrite=true") || {
+	#         msg_error "Failed to update DNS record: ${domain} (${ip})"
+	#         [[ -n "$response" ]] && printf '%s\n' "$response" >&2
+	#         return 1
+	#     }
+
+	# if jq -e '.status == "error"' >/dev/null 2>&1 <<< "$response"; then
+	#     msg_error "Technitium rejected DNS update: ${domain} (${ip})"
+	#     printf '%s\n' "$response" >&2
+	#     return 1
+	# fi
+}
+export -f cs_register_dns
+
+cs_register_monitoring() {
+	function_not_implemented
+}
+export -f cs_register_monitoring
+
+cs_register_proxy() {
+	function_not_implemented
+}
+export -f cs_register_proxy
+
+cs_register_openbao() {
+	function_not_implemented
+}
+export -f cs_register_openbao

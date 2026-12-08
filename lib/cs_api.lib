@@ -1,0 +1,19 @@
+# Database deployment configuration
+CSNG_POSTGREST_URL="${CSNG_POSTGREST_URL:-http://10.0.0.91:3000}"
+: "${CSNG_API_URL:=${CSNG_POSTGREST_URL}}"
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/../app/lib/http.lib"
+
+cs_api_get() {
+	local resource="$1"
+	local filter="$2"
+
+	http_get "${CSNG_API_URL}/${resource}" \
+		--get \
+		--data-urlencode "select=*" \
+		--data-urlencode "$filter"
+}
+
+cs_api_deployment() {
+	cs_api_get container_deployment "container_name=eq.${1:-$APP}"
+}

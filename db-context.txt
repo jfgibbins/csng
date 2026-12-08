@@ -1,0 +1,272 @@
+Restorable schema SQL: db-schema.sql
+
+=== DATABASE RELATIONS ===
+ schema |        relation        | type  
+--------+------------------------+-------
+ csng   | appdata_mounts         | table
+ csng   | component_dependencies | table
+ csng   | component_users        | table
+ csng   | components             | table
+ csng   | container_components   | table
+ csng   | container_tags         | table
+ csng   | containers             | table
+ csng   | deployment_defaults    | table
+ csng   | directories            | table
+ csng   | groups                 | table
+ csng   | networks               | table
+ csng   | operating_systems      | table
+ csng   | package_components     | table
+ csng   | packages               | table
+ csng   | resource_profiles      | table
+ csng   | storage                | table
+ csng   | tags                   | table
+ csng   | user_groups            | table
+ csng   | users                  | table
+ csng   | zfs_datasets           | table
+(20 rows)
+
+ schemaname | viewname | definition 
+------------+----------+------------
+(0 rows)
+
+
+=== TRIGGER DEFINITIONS ===
+ schema | table_name | trigger_name | trigger_definition | function_definition 
+--------+------------+--------------+--------------------+---------------------
+(0 rows)
+
+
+=== CSNG CONFIGURATION DATA ===
+
+--- SELECT * FROM csng.appdata_mounts; ---
+ id | dataset |   username    | purpose |      destination       | description | enabled 
+----+---------+---------------+---------+------------------------+-------------+---------
+  1 | guest   | seerr         | config  | /etc/seerr             |             | t
+  2 | storage | seerr         | data    | /opt/seerr/config      |             | t
+  3 | storage | listsync      | data    | /opt/listsync/data     |             | t
+  4 | storage | suggestarr    | data    | /opt/suggestarr_data   |             | t
+  5 | guest   | radarr        | config  | /var/lib/radarr        |             | t
+  6 | guest   | sonarr        | config  | /var/lib/sonarr        |             | t
+  7 | guest   | lidarr        | config  | /var/lib/lidarr        |             | t
+  9 | guest   | whisparr      | config  | /var/lib/whisparr      |             | t
+ 10 | guest   | whisparr-eros | config  | /var/lib/whisparr-eros |             | t
+ 11 | guest   | listenarr     | config  | /opt/listenarr_data    |             | t
+ 42 | guest   | sportarr      | data    | /opt/sportarr-data     |             | t
+(11 rows)
+
+
+--- SELECT * FROM csng.component_dependencies; ---
+ component | dependency 
+-----------+------------
+(0 rows)
+
+
+--- SELECT * FROM csng.component_users; ---
+   component   |   username    
+---------------+---------------
+ seerr         | seerr
+ listsync      | listsync
+ suggestarr    | suggestarr
+ radarr        | radarr
+ sonarr        | sonarr
+ lidarr        | lidarr
+ sportarr      | sportarr
+ whisparr      | whisparr
+ whisparr-eros | whisparr-eros
+ listenarr     | listenarr
+(10 rows)
+
+
+--- SELECT * FROM csng.components; ---
+   component   |               description                | cores | memory | disk | enabled 
+---------------+------------------------------------------+-------+--------+------+---------
+ seerr         | Seerr media request management           |     1 |      2 |    4 | t
+ listsync      | ListSync service                         |     1 |      2 |    4 | t
+ suggestarr    | SuggestArr service                       |     1 |      2 |    4 | t
+ radarr        | Radarr movie management service          |     2 |      4 |    8 | t
+ sonarr        | Sonarr TV management service             |     2 |      4 |    8 | t
+ sportarr      | Sportarr sports media management service |     2 |      4 |    8 | t
+ whisparr      | Whisparr v2 media management service     |     2 |      4 |    8 | t
+ whisparr-eros | Whisparr Eros media management service   |     2 |      4 |    8 | t
+ lidarr        | Lidarr music management service          |     2 |      4 |    8 | t
+ listenarr     | Listenarr service account                |     2 |      4 |    8 | t
+(10 rows)
+
+
+--- SELECT * FROM csng.container_components; ---
+ hostname | component  
+----------+------------
+ request  | seerr
+ request  | listsync
+ request  | suggestarr
+(3 rows)
+
+
+--- SELECT * FROM csng.container_tags; ---
+ hostname |       tag       
+----------+-----------------
+ request  | htpc-1a-request
+(1 row)
+
+
+--- SELECT * FROM csng.containers; ---
+ hostname | container_id |      description       | notes | operating_system_id | profile_id | network_id | storage_id |    ip     | interface | unprivileged 
+----------+--------------+------------------------+-------+---------------------+------------+------------+------------+-----------+-----------+--------------
+ request  |          511 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11 | eth0      | t
+(1 row)
+
+
+--- SELECT * FROM csng.deployment_defaults; ---
+ id | operating_system_id | profile_id | network_id | interface | unprivileged | lxc_storage_id | vm_storage_id | template_storage_id | iso_storage_id 
+----+---------------------+------------+------------+-----------+--------------+----------------+---------------+---------------------+----------------
+(0 rows)
+
+
+--- SELECT * FROM csng.directories; ---
+ id | source | destination | username | groupname | mode | read_only | backup | description | enabled 
+----+--------+-------------+----------+-----------+------+-----------+--------+-------------+---------
+  1 | /media | /media      |          | media     |      | f         | f      |             | t
+(1 row)
+
+
+--- SELECT * FROM csng.groups; ---
+ groupname | gid  |        description         | enabled 
+-----------+------+----------------------------+---------
+ media     | 1200 | Media library access group | t
+(1 row)
+
+
+--- SELECT * FROM csng.networks; ---
+ network_id |        description        | bridge |   subnet   | gateway  | vlan |    dns     | enabled 
+------------+---------------------------+--------+------------+----------+------+------------+---------
+ default    | Default container network | vmbr0  | 10.0.0.0/8 | 10.0.0.1 |      | {10.0.1.1} | t
+(1 row)
+
+
+--- SELECT * FROM csng.operating_systems; ---
+ id |   os   | build | version |         description          | enabled 
+----+--------+-------+---------+------------------------------+---------
+  1 | ubuntu |       | 24.04   | Ubuntu 24.04 original image  | t
+  2 | ubuntu | gold  | 24.04   | Ubuntu 24.04 gold image      | t
+  3 | ubuntu |       | 26.04   | Ubuntu 26.04 original image  | t
+  4 | ubuntu | gold  | 26.04   | Ubuntu 26.04 gold image      | t
+  5 | ubuntu |       | latest  | Ubuntu latest original image | t
+  6 | ubuntu | gold  | latest  | Ubuntu latest gold image     | t
+  7 | debian |       | 12      | Debian 12 original image     | t
+  8 | debian |       | 13      | Debian 13 original image     | t
+  9 | debian |       | latest  | Debian latest original image | t
+(9 rows)
+
+
+--- SELECT * FROM csng.package_components; ---
+ package | component  
+---------+------------
+ nodejs  | seerr
+ pnpm    | seerr
+ nodejs  | listsync
+ uv      | listsync
+ nodejs  | suggestarr
+ uv      | suggestarr
+(6 rows)
+
+
+--- SELECT * FROM csng.packages; ---
+ package |              description               | version | enabled 
+---------+----------------------------------------+---------+---------
+ nodejs  | Node.js JavaScript runtime             | 22      | t
+ pnpm    | Node.js package manager                | 10.24.0 | t
+ uv      | Python package and environment manager |         | t
+(3 rows)
+
+
+--- SELECT * FROM csng.resource_profiles; ---
+ profile_id |   name   |         description         | cores | memory | disk | enabled 
+------------+----------+-----------------------------+-------+--------+------+---------
+ nano       | Spark    | Minimal workloads           |     1 |   1024 |    4 | t
+ micro      | Ember    | Lightweight workloads       |     2 |   2048 |    8 | t
+ standard   | Atlas    | General-purpose workloads   |     4 |   4096 |   16 | t
+ advanced   | Titan    | Compute-intensive workloads |     6 |   6144 |   24 | t
+ extreme    | Colossus | Heavy workloads             |     8 |   8192 |   32 | t
+(5 rows)
+
+
+--- SELECT * FROM csng.storage; ---
+ storage_id |       description        |      content      | enabled 
+------------+--------------------------+-------------------+---------
+ guest-vm   | Guest VM storage         | {images}          | t
+ guest-lxc  | Guest container storage  | {rootdir}         | t
+ images     | ISO and template storage | {vztmpl,iso}      | t
+ local      | Local Proxmox storage    | {snippets,backup} | t
+ perf-lxc   | Performance LXC storage  | {rootdir}         | t
+(5 rows)
+
+
+--- SELECT * FROM csng.tags; ---
+         tag          |        description        | enabled 
+----------------------+---------------------------+---------
+ htpc-1a-request      | Request services          | t
+ htpc-1b-indexer      | Indexer services          | t
+ htpc-1c-mediamanager | Media management services | t
+ htpc-1d-download     | Download services         | t
+ htpc-2a-preprocess   | Pre-processing services   | t
+ htpc-2b-process      | Processing services       | t
+ htpc-2c-postprocess  | Post-processing services  | t
+ htpc-3a-library      | Media library services    | t
+ htpc-3b-mediaserver  | Media server services     | t
+(9 rows)
+
+
+--- SELECT * FROM csng.user_groups; ---
+ username | groupname 
+----------+-----------
+ seerr    | media
+(1 row)
+
+
+--- SELECT * FROM csng.users; ---
+     username     | uid  |               description                |      home       |       shell       | login | enabled 
+------------------+------+------------------------------------------+-----------------+-------------------+-------+---------
+ jfgibbins        | 1000 | Administrator user account               | /home/jfgibbins | /bin/bash         | t     | t
+ apt-cacher-ng    | 1203 | apt-cacher-ng cache daemon               |                 | /usr/sbin/nologin | f     | t
+ apt-cacher-ultra | 1204 | apt-cacher-ultra cache daemon            |                 | /usr/sbin/nologin | f     | t
+ autobrr          | 1231 | Autobrr service account                  |                 | /usr/sbin/nologin | f     | t
+ bazarr           | 1238 | Bazarr service account                   |                 | /usr/sbin/nologin | f     | t
+ bitmagnet        | 1236 | bitmagnet service account                |                 | /usr/sbin/nologin | f     | t
+ byparr           | 1232 | Byparr service account                   |                 | /usr/sbin/nologin | f     | t
+ calibre          | 1282 | Calibre content server                   |                 | /usr/sbin/nologin | f     | t
+ deluge           | 1243 | Deluge service account                   |                 | /usr/sbin/nologin | f     | t
+ dispatcharr      | 1253 | Dispatcharr service account              |                 | /usr/sbin/nologin | f     | t
+ ersatztv         | 1251 | ErsatzTV service account                 |                 | /usr/sbin/nologin | f     | t
+ homarr           | 1291 | Homarr service account                   |                 | /usr/sbin/nologin | f     | t
+ jackett          | 1233 | Jackett service account                  |                 | /usr/sbin/nologin | f     | t
+ listsync         | 1206 | ListSync synchronization service         |                 | /usr/sbin/nologin | f     | t
+ nntmux           | 1237 | NNTmux service account                   |                 | /usr/sbin/nologin | f     | t
+ nzbfast          | 1242 | nzbFast Usenet download service          |                 | /usr/sbin/nologin | f     | t
+ nzbhydra2        | 1234 | NZBHydra2 service account                |                 | /usr/sbin/nologin | f     | t
+ pieria           | 1283 | Pieria art display service               |                 | /usr/sbin/nologin | f     | t
+ plex             |  900 | Plex Media Server                        |                 | /usr/sbin/nologin | f     | t
+ prowlarr         | 1235 | Prowlarr service account                 |                 | /usr/sbin/nologin | f     | t
+ qbittorrent      | 1244 | qBittorrent service account              |                 | /usr/sbin/nologin | f     | t
+ sabnzbd          | 1241 | SABnzbd download service                 |                 | /usr/sbin/nologin | f     | t
+ seerr            | 1205 | Seerr media request service              |                 | /usr/sbin/nologin | f     | t
+ spottarr         | 1613 | Spottarr indexer service                 |                 | /usr/sbin/nologin | f     | t
+ suggestarr       | 1207 | SuggestArr service                       |                 | /usr/sbin/nologin | f     | t
+ tunarr           | 1252 | Tunarr service account                   |                 | /usr/sbin/nologin | f     | t
+ radarr           | 1221 | Radarr movie management service          |                 | /usr/sbin/nologin | f     | t
+ sonarr           | 1222 | Sonarr TV management service             |                 | /usr/sbin/nologin | f     | t
+ sportarr         | 1223 | Sportarr sports media management service |                 | /usr/sbin/nologin | f     | t
+ whisparr         | 1224 | Whisparr v2 media management service     |                 | /usr/sbin/nologin | f     | t
+ whisparr-eros    | 1225 | Whisparr Eros media management service   |                 | /usr/sbin/nologin | f     | t
+ lidarr           | 1228 | Lidarr music management service          |                 | /usr/sbin/nologin | f     | t
+ listenarr        | 1229 | Listenarr service account                |                 | /usr/sbin/nologin | f     | t
+(33 rows)
+
+
+--- SELECT * FROM csng.zfs_datasets; ---
+ dataset |      description       | mountpoint | storage_class |             purpose             | enabled 
+---------+------------------------+------------+---------------+---------------------------------+---------
+ guest   | Regular storage        | /guest     | standard      | virtual machines and containers | t
+ storage | Large capacity storage | /storage   | bulk          | general data                    | t
+ perf    | High I/O storage       | /perf      | ssd           | application data                | t
+(3 rows)
+

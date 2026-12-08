@@ -1,0 +1,400 @@
+# ==============================================================================
+# Nginx Library
+# ==============================================================================
+
+# Nginx library globals
+# NGINX_* variables are global and may be consumed by other libraries/installers.
+# Local variables use lowercase names.
+
+# Service identity
+: "${NGINX_SERVICE:=nginx}"
+: "${NGINX_UI_SERVICE:=nginx-ui}"
+
+# Installation paths
+: "${NGINX_UI_DIR:=/opt/nginx-ui}"
+
+# Configuration paths
+: "${NGINX_CONFIG_DIR:=/etc/nginx}"
+: "${NGINX_SITES_AVAILABLE:=${NGINX_CONFIG_DIR}/sites-available}"
+: "${NGINX_SITES_ENABLED:=${NGINX_CONFIG_DIR}/sites-enabled}"
+: "${NGINX_SSL_DIR:=${NGINX_CONFIG_DIR}/ssl}"
+: "${NGINX_SNIPPETS_DIR:=${NGINX_CONFIG_DIR}/snippets}"
+: "${NGINX_CONF_D_DIR:=${NGINX_CONFIG_DIR}/conf.d}"
+
+# ------------------------------------------------------------------------------
+# Installation
+# ------------------------------------------------------------------------------
+
+nginx_install() {
+	msg_info "Installing Nginx"
+	pkg_install nginx openssl apache2-utils || return $?
+	install -d -m 700 "$NGINX_SSL_DIR" || return $?
+	msg_ok "Nginx installed"
+}
+
+nginx_ui_install() {
+	msg_info "Installing Nginx UI"
+
+	fetch_and_deploy_gh_release "nginx-ui" "0xJacky/nginx-ui" "prebuild" "latest" "$NGINX_UI_DIR" "nginx-ui-linux-$(arch_resolve "64" "arm64-v8a").tar.gz" || return $?
+	install -m 0755 "${NGINX_UI_DIR}/nginx-ui" /usr/local/bin/nginx-ui || return $?
+
+	cat > /etc/systemd/system/${NGINX_UI_SERVICE}.service <<- 'EOF' || return $?
+		[Unit]
+		Description=NGINX UI
+		Documentation=https://nginxui.com
+		After=network.target nginx.service
+		Requires=nginx.service
+
+		[Service]
+		Type=simple
+		ExecStart=/usr/local/bin/nginx-ui --config /usr/local/etc/nginx-ui/app.ini
+		RuntimeDirectory=nginx-ui
+		WorkingDirectory=/var/run/nginx-ui
+		Restart=on-failure
+		TimeoutStopSec=5
+		KillMode=mixed
+
+		[Install]
+		WantedBy=multi-user.target
+	EOF
+
+	systemctl daemon-reload || return $?
+	msg_ok "Nginx UI installed"
+}
+
+# ------------------------------------------------------------------------------
+# Configuration
+# ------------------------------------------------------------------------------
+
+nginx_config() {
+	local category="${1:-}"
+	[[ -n "$category" ]] || { msg_error "Missing Nginx configuration category"; return 2; }
+	shift
+
+	_nginx_config_proxy() {
+		local config="${NGINX_CONF_D_DIR}/proxy.conf"
+
+		msg_info "Configuring Nginx proxy settings"
+		install -d "${config%/*}" || return $?
+
+		if [[ ! -e "$config" ]]; then
+			cat > "$config" <<-'EOF' || return $?
+				map $http_upgrade $connection_upgrade {
+					default upgrade;
+					''      close;
+				}
+			EOF
+		fi
+
+		msg_ok "Nginx proxy settings configured"
+	}
+
+	_nginx_config_headers() {
+		local config="${NGINX_SNIPPETS_DIR}/proxy-headers.conf"
+
+		msg_info "Configuring Nginx proxy headers"
+		install -d "${config%/*}" || return $?
+
+		if [[ ! -e "$config" ]]; then
+			cat > "$config" <<-'EOF' || return $?
+				proxy_http_version 1.1;
+
+				proxy_set_header Host              $host;
+				proxy_set_header X-Real-IP         $remote_addr;
+				proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+				proxy_set_header X-Forwarded-Proto $scheme;
+				proxy_set_header X-Forwarded-Host  $host;
+
+				proxy_set_header Upgrade    $http_upgrade;
+				proxy_set_header Connection $connection_upgrade;
+
+				proxy_read_timeout 3600s;
+				proxy_send_timeout 3600s;
+			EOF
+		fi
+
+		msg_ok "Nginx proxy headers configured"
+	}
+
+	case "$category" in
+		proxy)		_nginx_config_proxy "$@" ;;
+		headers)	_nginx_config_headers "$@" ;;
+		*)			msg_error "Unknown Nginx configuration category: $category"; return 2 ;;
+	esac
+}
+
+nginx_ui_config() {
+	local host="${1:-127.0.0.1}"
+	local port="${2:-9000}"
+	local config="/usr/local/etc/nginx-ui/app.ini"
+
+	msg_info "Configuring Nginx UI"
+	install -d "${config%/*}" || return $?
+
+	if [[ ! -f "$config" ]]; then
+		cat > "$config" <<-EOF || return $?
+			[app]
+			PageSize = 10
+
+			[server]
+			Host = $host
+			Port = $port
+			RunMode = release
+
+			[cert]
+			HTTPChallengePort = 9180
+
+			[terminal]
+			StartCmd = login
+		EOF
+	fi
+
+	msg_ok "Nginx UI configured"
+}
+
+# ------------------------------------------------------------------------------
+# Service
+# ------------------------------------------------------------------------------
+
+nginx_service() {
+	local category="${1:-}"
+	[[ -n "$category" ]] || { msg_error "Missing Nginx service category"; return 2; }
+	shift
+
+	case "$category" in
+		enable|disable|start|stop|restart|reload|status)
+			systemctl "$category" "${NGINX_SERVICE}.service"
+			;;
+		*)
+			msg_error "Unknown Nginx service category: $category"
+			return 2
+			;;
+	esac
+}
+
+nginx_ui_service() {
+	local category="${1:-}"
+	[[ -n "$category" ]] || { msg_error "Missing Nginx UI service category"; return 2; }
+	shift
+
+	case "$category" in
+		enable|disable|start|stop|restart|status)
+			systemctl "$category" "${NGINX_UI_SERVICE}.service"
+			;;
+		*)
+			msg_error "Unknown Nginx UI service category: $category"
+			return 2
+			;;
+	esac
+}
+
+# ------------------------------------------------------------------------------
+# Local Nginx Operations
+# ------------------------------------------------------------------------------
+
+nginx_sites() {
+	local category="${1:-}"
+	[[ -n "$category" ]] || { msg_error "Missing Nginx sites category"; return 2; }
+	shift
+
+	local available="$NGINX_SITES_AVAILABLE"
+	local enabled="$NGINX_SITES_ENABLED"
+
+	_nginx_sites_validate() {
+		local name="${1:-}"
+
+		[[ -n "$name" && "$name" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || {
+			msg_error "Invalid Nginx site name: ${name:-<empty>}"
+			return 2
+		}
+	}
+
+	_nginx_sites_create() {
+		local name="${1:-}"
+		local config="${2:-}"
+		local site
+
+		[[ $# -eq 2 ]] || { msg_error "Usage: nginx_sites create <name> <config>"; return 2; }
+		_nginx_sites_validate "$name" || return $?
+
+		site="${available}/${name}"
+
+		[[ ! -e "$site" && ! -L "$site" ]] || {
+			msg_error "Nginx site already exists: $site"
+			return 1
+		}
+
+		install -d "$available" || return $?
+		printf '%s\n' "$config" > "$site" || return $?
+
+		msg_ok "Created Nginx site: $name"
+	}
+
+	_nginx_sites_enable() {
+		local name="${1:-}"
+		local site link
+
+		[[ $# -eq 1 ]] || { msg_error "Usage: nginx_sites enable <name>"; return 2; }
+		_nginx_sites_validate "$name" || return $?
+
+		site="${available}/${name}"
+		link="${enabled}/${name}"
+
+		[[ -f "$site" ]] || {
+			msg_error "Nginx site does not exist: $site"
+			return 1
+		}
+
+		if [[ -L "$link" ]]; then
+			[[ "$(readlink -f "$link")" == "$(readlink -f "$site")" ]] && return 0
+			msg_error "Conflicting Nginx site link: $link"
+			return 1
+		elif [[ -e "$link" ]]; then
+			msg_error "Nginx enabled-site path already exists: $link"
+			return 1
+		fi
+
+		install -d "$enabled" || return $?
+		ln -s "$site" "$link" || return $?
+
+		msg_ok "Enabled Nginx site: $name"
+	}
+
+	_nginx_sites_disable() {
+		local name="${1:-}"
+		local site link
+
+		[[ $# -eq 1 ]] || { msg_error "Usage: nginx_sites disable <name>"; return 2; }
+		_nginx_sites_validate "$name" || return $?
+
+		site="${available}/${name}"
+		link="${enabled}/${name}"
+
+		[[ -L "$link" ]] || {
+			[[ ! -e "$link" ]] && return 0
+			msg_error "Nginx enabled-site path is not a symlink: $link"
+			return 1
+		}
+
+		[[ "$(readlink -f "$link")" == "$(readlink -f "$site")" ]] || {
+			msg_error "Refusing to remove conflicting Nginx site link: $link"
+			return 1
+		}
+
+		rm "$link" || return $?
+		msg_ok "Disabled Nginx site: $name"
+	}
+
+	_nginx_sites_remove() {
+		local name="${1:-}"
+		local site link
+
+		[[ $# -eq 1 ]] || { msg_error "Usage: nginx_sites remove <name>"; return 2; }
+		_nginx_sites_validate "$name" || return $?
+
+		site="${available}/${name}"
+		link="${enabled}/${name}"
+
+		if [[ -L "$link" ]]; then
+			_nginx_sites_disable "$name" || return $?
+		elif [[ -e "$link" ]]; then
+			msg_error "Refusing to remove conflicting enabled-site path: $link"
+			return 1
+		fi
+
+		if [[ -e "$site" || -L "$site" ]]; then
+			rm "$site" || return $?
+		fi
+
+		msg_ok "Removed Nginx site: $name"
+	}
+
+	_nginx_sites_list() {
+		local site name state
+
+		[[ -d "$available" ]] || {
+			msg_info "No Nginx sites available"
+			return 0
+		}
+
+		while IFS= read -r site; do
+			name="${site##*/}"
+			state="disabled"
+
+			if [[ -L "${enabled}/${name}" ]] &&
+				[[ "$(readlink -f "${enabled}/${name}")" == "$(readlink -f "$site")" ]]; then
+				state="enabled"
+			fi
+
+			printf '%-32s %s\n' "$name" "$state"
+		done < <(find "$available" -mindepth 1 -maxdepth 1 -type f -print | sort)
+	}
+
+	case "$category" in
+		create)		_nginx_sites_create "$@" ;;
+		enable)		_nginx_sites_enable "$@" ;;
+		disable)	_nginx_sites_disable "$@" ;;
+		remove)		_nginx_sites_remove "$@" ;;
+		list)		_nginx_sites_list "$@" ;;
+		*)			msg_error "Unknown Nginx sites category: $category"; return 2 ;;
+	esac
+}
+
+# ------------------------------------------------------------------------------
+# Verification
+# ------------------------------------------------------------------------------
+
+nginx_verify() {
+	local category="${1:-}"
+	[[ -n "$category" ]] || { msg_error "Missing Nginx verification category"; return 2; }
+	shift
+
+	case "$category" in
+		config)
+			msg_info "Validating Nginx configuration"
+			nginx -t || return $?
+			msg_ok "Nginx configuration valid"
+			;;
+
+		connectivity)
+			msg_info "Checking Nginx listener"
+			systemctl is-active --quiet "${NGINX_SERVICE}.service" || {
+				msg_error "Nginx is not active"
+				return 1
+			}
+			ss -H -ltn '( sport = :80 )' | grep -q . || {
+				msg_error "Nginx is not listening on port 80"
+				return 1
+			}
+			msg_ok "Nginx is listening on port 80"
+			;;
+
+		ui)
+			msg_info "Checking Nginx UI"
+			systemctl is-active --quiet "${NGINX_UI_SERVICE}.service" || {
+				msg_error "Nginx UI is not active"
+				return 1
+			}
+
+			local attempt
+			for ((attempt = 1; attempt <= 10; attempt++)); do
+				if ss -H -ltn '( sport = :9000 )' | grep -q .; then
+					break
+				fi
+				sleep 1
+			done
+
+			(( attempt <= 10 )) || {
+				msg_error "Nginx UI is not listening on port 9000"
+				return 1
+			}
+
+			msg_ok "Nginx UI is active and listening"
+			;;
+
+		*)
+			msg_error "Unknown Nginx verification category: $category"
+			return 2
+			;;
+	esac
+}

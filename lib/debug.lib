@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+
+# ==============================================================================
+# CSNG DEBUG LIBRARY
+#
+# var_snapshot
+#   Captures the current variables and function definitions.
+#
+# var_added [vars|functions]
+#   Reports variables and functions added since the snapshot.
+#
+# var_changed [vars|functions]
+#   Reports variables and functions modified or removed since the snapshot.
+# ==============================================================================
+
+# ==============================================================================
+# Snapshot
+# ==============================================================================
+
+# Only load debugging helpers when enabled.
+[[ "${DEBUG:-0}" == "1" ]] || return 0
+
+# Snapshot current variables and functions.
+var_snapshot() {
+    local name
+
+    declare -gA _CS_DEBUG_VARS=()
+    declare -gA _CS_DEBUG_FUNCTIONS=()
+
+    while IFS= read -r name; do
+        [[ "$name" == _CS_DEBUG_* ]] && continue
+        _CS_DEBUG_VARS["$name"]="$(declare -p "$name" 2>/dev/null)"
+    done < <(compgen -v)
+
+    while IFS= read -r name; do
+        _CS_DEBUG_FUNCTIONS["$name"]="$(declare -f "$name")"
+    done < <(compgen -A function)
+}
+
+# Report added variables and functions.
+var_added() {
+    local type="${1:-all}" name found=0
+
+    [[ "$type" =~ ^(all|vars|functions)$ ]] || {
+        echo "Usage: var_added [vars|functions]" >&2
+        return 1
+    }
+
+    [[ -v _CS_DEBUG_VARS ]] || {
+        echo "Run var_snapshot first." >&2
+        return 1
+    }
+
+    if [[ "$type" != functions ]]; then
+        echo "===== NEW VARIABLES ====="
+        while IFS= read -r name; do
+            [[ "$name" == _CS_DEBUG_* ]] && continue
+            [[ -v "_CS_DEBUG_VARS[$name]" ]] && continue
+            declare -p "$name"
+            found=1
+        done < <(compgen -v)
+    fi
+
+    if [[ "$type" != vars ]]; then
+        echo "===== NEW FUNCTIONS ====="
+        while IFS= read -r name; do
+            [[ -v "_CS_DEBUG_FUNCTIONS[$name]" ]] && continue
+            declare -f "$name"
+            found=1
+        done < <(compgen -A function)
+    fi
+
+    (( found )) || echo "No additions found."
+}
+
+# Report changed and removed variables and functions.
+var_changed() {
+    local type="${1:-all}" name current found=0
+
+    [[ "$type" =~ ^(all|vars|functions)$ ]] || {
+        echo "Usage: var_changed [vars|functions]" >&2
+        return 1
+    }
+
+    [[ -v _CS_DEBUG_VARS ]] || {
+        echo "Run var_snapshot first." >&2
+        return 1
+    }
+
+    if [[ "$type" != functions ]]; then
+        echo "===== CHANGED VARIABLES ====="
+        for name in "${!_CS_DEBUG_VARS[@]}"; do
+            current="$(declare -p "$name" 2>/dev/null)" || {
+                echo "REMOVED: $name"
+                found=1
+                continue
+            }
+            if [[ "$current" != "${_CS_DEBUG_VARS[$name]}" ]]; then
+                echo "CHANGED: $name"
+                echo "$current"
+                found=1
+            fi
+        done
+    fi
+
+    if [[ "$type" != vars ]]; then
+        echo "===== CHANGED FUNCTIONS ====="
+        for name in "${!_CS_DEBUG_FUNCTIONS[@]}"; do
+            current="$(declare -f "$name" 2>/dev/null)" || {
+                echo "REMOVED: $name"
+                found=1
+                continue
+            }
+            if [[ "$current" != "${_CS_DEBUG_FUNCTIONS[$name]}" ]]; then
+                echo "CHANGED: $name"
+                echo "$current"
+                found=1
+            fi
+        done
+    fi
+
+    (( found )) || echo "No changes found."
+}
+export -f var_snapshot var_added var_changed
+
+# Display variables that determine CT creation and its effective pct settings.
+debug_container() {
+    local name
+    local -a vars=(
+        APP NSAPP
+        CT_ID CTID HN
+        var_os var_version var_arch
+        TEMPLATE TEMPLATE_STORAGE
+        var_template_storage var_container_storage
+        CORE_COUNT RAM_SIZE DISK_SIZE
+        var_cpu var_ram var_disk
+        CT_TYPE
+        BRG NET GATE VLAN MTU MAC
+        IPV6_METHOD IPV6_ADDR IPV6_GATE
+        NS SD TAGS
+        ENABLE_NESTING ENABLE_FUSE ENABLE_MKNOD
+        ENABLE_TUN ENABLE_GPU ALLOW_MOUNT_FS
+        PROTECT_CT CT_CMODE CT_TIMEZONE
+        var_unprivileged var_tags
+        FEATURES NET_STRING PCT_OPTIONS
+    )
+
+    printf '\n%s\n' "========== CONTAINER BUILD =========="
+
+    for name in "${vars[@]}"; do
+        if [[ -v "$name" ]]; then
+            printf '%-24s %s\n' "$name" "${!name}"
+        fi
+    done
+
+    printf '%s\n\n' "====================================="
+}
+export -f debug_container
+
+debug_bind_mount() {
+	printf '\n========== ACTUAL PCT CREATE ARGUMENTS ==========\n'
+	for i in "${!MOUNTS_ARGS[@]}"; do
+		printf '[%02d] %q\n' "$i" "${MOUNTS_ARGS[i]}"
+	done
+	printf '=================================================\n\n'
+}

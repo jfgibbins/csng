@@ -1,0 +1,172 @@
+cs_bootstrap() {
+	local name file found
+	local -a files=()
+
+	for name in "$@"; do
+		found=0
+
+		while IFS= read -r -d '' file; do
+			files+=("$file")
+			found=1
+		done < <(
+			find "${CSNG_APP_SVC_DIR}" "${CSNG_APP_LIB_DIR}" \
+				-type f \( -name "${name}.svc" -o -name "${name}.lib" \) \
+				-print0
+		)
+
+		((found)) || {
+			msg_error "Bootstrap source file missing: ${name}"
+			return 1
+		}
+	done
+
+	for file in "${files[@]}"; do
+		BOOTSTRAP_PAYLOAD+=$'\n'
+		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
+	done
+
+	export BOOTSTRAP_PAYLOAD
+}
+
+# ============================================================================
+# SCRIPT INITIALIZATION
+# ============================================================================
+
+cs_script_header() {
+	APP="${APP:-${1:-$(basename "${BASH_SOURCE[1]}" .sh)}}"
+	header_info
+	variables
+	color
+	catch_errors
+}
+
+cs_script_body() {
+	local d app payload quoted dns service mount_group
+	local appdata binds
+	local -a os_args=() resource_args=() network_args=() storage_args=() apps=()
+	local -a service_accounts=() appdata_mounts=() bind_mounts=()
+
+	d="$(cs_api_deployment)" || return $?
+	appdata="$(cs_api_get appdata_mounts "container_name=eq.${APP}")" || return $?
+	binds="$(cs_api_get bind_mounts "container_name=eq.${APP}")" || return $?
+	echo $d
+	echo $appdata
+	echo $binds
+
+	if ! jq -e '
+		type == "array" and length == 1 and
+		(.[0] | type == "object") and
+		(.[0].os_args | type == "array" and length == 3 and all(.[]; type == "string")) and
+		(.[0].resource_args | type == "array" and length == 3 and all(.[]; type == "string")) and
+		(.[0].network_args | type == "array" and length == 6 and all(.[]; type == "string")) and
+		(.[0].storage_args | type == "array" and length == 2 and all(.[]; type == "string")) and
+		(.[0].packages | type == "array" and all(.[]; type == "string")) and
+		(.[0].service_accounts | type == "array")
+	' <<< "$d" > /dev/null; then
+		msg_error "Invalid or missing deployment configuration for ${APP}"
+		return 1
+	fi
+
+	mapfile -t os_args < <(jq -r '.[0].os_args[]' <<< "$d")
+	mapfile -t resource_args < <(jq -r '.[0].resource_args[]' <<< "$d")
+	mapfile -t network_args < <(jq -r '.[0].network_args[]' <<< "$d")
+	mapfile -t storage_args < <(jq -r '.[0].storage_args[]' <<< "$d")
+	mapfile -t apps < <(jq -r '.[0].packages[]' <<< "$d")
+	mapfile -t service_accounts < <(jq -c '.[0].service_accounts[]' <<< "$d")
+
+	db_ct_os "${os_args[@]}"
+	db_ct_resources "${resource_args[@]}"
+	db_ct_network "${network_args[@]}"
+	db_ct_storage "${storage_args[@]}"
+
+	var_ctid="$(jq -r '.[0].container_id' <<< "$d")"
+
+	dns="$(jq -r '.[0].dns // [] | map(split("/")[0]) | join(" ")' <<< "$d")"
+	[[ -z "$dns" ]] || var_ns="$dns"
+
+	while IFS= read -r app; do
+		db_ct_tag "$app"
+	done < <(jq -r '.[0].tags[]?' <<< "$d")
+
+	for service in "${service_accounts[@]}"; do
+		create_service_account \
+			"$(jq -r '.account' <<< "$service")" \
+			"$(jq -r '.uid' <<< "$service")" \
+			"$(jq -r '.description // empty' <<< "$service")" || return $?
+	done
+
+	while IFS= read -r mount_group; do
+		service="$(jq -r '.[0].service' <<< "$mount_group")"
+
+		mapfile -t appdata_mounts < <(
+			jq -r '.[] | .storage, .purpose, .destination' <<< "$mount_group"
+		)
+
+		create_bind_mount "$service" "${appdata_mounts[@]}" || return $?
+	done < <(jq -c 'sort_by(.service) | group_by(.service)[]' <<< "$appdata")
+
+	mapfile -t bind_mounts < <(
+		jq -r '.[] | .source, .destination, (if .read_only then "ro" else "rw" end)' <<< "$binds"
+	)
+
+	((${#bind_mounts[@]})) && add_bind_mount "${bind_mounts[@]}"
+
+	payload='apps=('
+	for app in "${apps[@]}"; do
+		printf -v quoted '%q' "$app"
+		payload+=" ${quoted}"
+		var_install="${app}-install"
+	done
+	payload+=' )'
+
+	BOOTSTRAP_PAYLOAD+="${BOOTSTRAP_PAYLOAD:+$'\n'}${payload}"$'\n'
+	export BOOTSTRAP_PAYLOAD
+}
+
+cs_script_footer() {
+	mode=${mode:-userdefaults} start
+	build_container
+
+	case "${var_method:-normal}" in
+		clone)
+			pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc" || return 1
+			pct stop "$CTID" || return 1
+			pct template "$CTID" || return 1
+			;;
+		template | update)
+			pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc" || return 1
+			tpl_template_export "$CTID" "$(tpl_template_name)" || return 1
+			msg_ok "Builder container ${CTID} is stopped and available as $(tpl_template_name)."
+			;;
+	esac
+	description
+
+	msg_ok "Completed successfully!\n"
+	echo -e "${CREATING}${GN}${APP} setup has been successfully Completed!${CL}"
+}
+
+# ============================================================================
+# CONTAINER INITIALIZATION
+# ============================================================================
+
+cs_container_header() {
+	source /dev/stdin <<< "$FUNCTIONS_FILE_PATH"
+	if [[ -n "${BOOTSTRAP_PAYLOAD:-}" ]]; then
+		source /dev/stdin <<< "$BOOTSTRAP_PAYLOAD"
+	fi
+	color
+	verb_ip6
+	catch_errors
+	setting_up_container
+	network_check
+	update_os
+}
+
+cs_container_footer() {
+	msg_separator
+
+	motd_ssh
+	customize
+	cleanup_lxc
+}
+export -f cs_container_header cs_container_footer

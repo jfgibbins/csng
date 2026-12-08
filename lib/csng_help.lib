@@ -1,0 +1,118 @@
+# ============================================================================
+# GENERAL USE
+# ============================================================================
+
+function_not_implemented() {
+	local function_name="$1"
+
+	printf 'ERROR: %s has not been implemented yet\n' "$function_name" >&2
+	return 127
+}
+export -f function_not_implemented
+
+cs_wrap_function() {
+	local function_name="${1:?Function name required}"
+
+	local extglob_state
+	extglob_state=$(shopt -p extglob) || true
+	shopt -s extglob
+	local original_name="cs_original_${function_name##+(_)}"
+	eval "$extglob_state"
+
+	declare -f "$function_name" > /dev/null || {
+		msg_error "Cannot wrap undefined function: $function_name"
+		return 1
+	}
+
+	declare -f "$original_name" > /dev/null && {
+		msg_error "Original function already saved: $original_name"
+		return 1
+	}
+
+	eval "$(declare -f "$function_name" | sed "1s/${function_name}/${original_name}/")"
+}
+export -f cs_wrap_function
+
+# ------------------------------------------------------------------------------
+# APT progress display
+# ------------------------------------------------------------------------------
+
+apt-get() {
+	local line type ignored percent filled empty bar spaces
+	local width=30 rc pid fd write_fd output_fd
+	local seen_progress=0 stage
+
+	# if [[ -w /dev/tty ]]; then
+	#     exec {output_fd}>/dev/tty
+	# else
+	#     output_fd=2
+	# fi
+
+	if [[ -w /dev/tty && (-t 2 || "${CS_ANIMATION_OK:-0}" == "1") ]]; then
+		exec {output_fd}> /dev/tty
+	else
+		output_fd=2
+	fi
+
+	coproc APT_PROGRESS {
+		command apt-get -o APT::Status-Fd=3 "$@" 3>&1 > /dev/null
+	}
+
+	pid=$APT_PROGRESS_PID
+	fd=${APT_PROGRESS[0]}
+	write_fd=${APT_PROGRESS[1]}
+	exec {write_fd}>&-
+
+	while IFS= read -r -u "$fd" line; do
+		case "$line" in
+			dlstatus:* | pmstatus:*)
+				IFS=: read -r type ignored percent ignored <<< "$line"
+
+				percent=${percent%%.*}
+				[[ "$percent" =~ ^[0-9]+$ ]] || continue
+
+				((percent > 100)) && percent=100
+				((percent < 0)) && percent=0
+
+				seen_progress=1
+
+				if [[ "$type" == "dlstatus" ]]; then
+					stage="Downloading"
+				else
+					stage="Installing"
+				fi
+
+				filled=$((percent * width / 100))
+				empty=$((width - filled))
+
+				printf -v bar '%*s' "$filled" ''
+				printf -v spaces '%*s' "$empty" ''
+				bar=${bar// /#}
+
+				printf '\033[s\033[1B\r\033[K%-11s [%s%s] %3d%%\033[u' \
+					"$stage" "$bar" "$spaces" "$percent" >&"$output_fd"
+				;;
+			error:* | pmerror:*)
+				printf '%s\n' "$line" >&2
+				;;
+		esac
+	done
+
+	exec {fd}<&-
+
+	if wait "$pid"; then
+		rc=0
+	else
+		rc=$?
+	fi
+
+	# Remove the progress line; do not print a redundant completed bar.
+	if ((seen_progress)); then
+		printf '\033[s\033[1B\r\033[K\033[u' >&"$output_fd"
+	fi
+
+	[[ "$output_fd" == 2 ]] || exec {output_fd}>&-
+
+	return "$rc"
+}
+export -f apt-get
