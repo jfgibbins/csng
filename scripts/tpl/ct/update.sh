@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-ct_os
+tpl_os
 cs_script_header
 
 case ${var_build} in

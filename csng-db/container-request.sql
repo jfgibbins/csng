@@ -15,6 +15,7 @@ INSERT INTO csng.containers (
     profile_id,
     network_id,
     storage_id,
+    template_id,
     ip,
     interface,
     unprivileged
@@ -33,6 +34,7 @@ VALUES (
     'standard',
     'default',
     'guest-lxc',
+    'images',
     '10.0.5.11'::inet,
     'eth0',
     true
@@ -44,6 +46,7 @@ ON CONFLICT (hostname) DO UPDATE SET
     profile_id = EXCLUDED.profile_id,
     network_id = EXCLUDED.network_id,
     storage_id = EXCLUDED.storage_id,
+    template_id = EXCLUDED.template_id,
     ip = EXCLUDED.ip,
     interface = EXCLUDED.interface,
     unprivileged = EXCLUDED.unprivileged;

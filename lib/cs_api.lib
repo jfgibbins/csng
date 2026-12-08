@@ -13,7 +13,3 @@ cs_api_get() {
 		--data-urlencode "select=*" \
 		--data-urlencode "$filter"
 }
-
-cs_api_deployment() {
-	cs_api_get container_deployment "container_name=eq.${1:-$APP}"
-}

@@ -114,11 +114,11 @@ CREATE TABLE IF NOT EXISTS csng.resource_profiles (
 INSERT INTO csng.resource_profiles
     (profile_id, name, description, cores, memory, disk)
 VALUES
-    ('nano',     'Spark',    'Minimal workloads',           1, 1024,  4),
-    ('micro',    'Ember',    'Lightweight workloads',       2, 2048,  8),
-    ('standard', 'Atlas',    'General-purpose workloads',   4, 4096, 16),
-    ('advanced', 'Titan',    'Compute-intensive workloads', 6, 6144, 24),
-    ('extreme',  'Colossus', 'Heavy workloads',             8, 8192, 32)
+    ('nano',     'Spark',    'Minimal workloads',           1, 1,  4),
+    ('micro',    'Ember',    'Lightweight workloads',       2, 2,  8),
+    ('standard', 'Atlas',    'General-purpose workloads',   4, 4, 16),
+    ('advanced', 'Titan',    'Compute-intensive workloads', 6, 6, 24),
+    ('extreme',  'Colossus', 'Heavy workloads',             8, 8, 32)
 ON CONFLICT (profile_id) DO UPDATE
 SET name = EXCLUDED.name,
     description = EXCLUDED.description,

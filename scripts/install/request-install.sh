@@ -5,6 +5,6 @@
 cs_container_header
 
 printf '%s\n' '--- Bootstrap apps ---'
-declare -p apps
+# declare -p apps
 
 cs_container_footer

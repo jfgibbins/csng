@@ -41,86 +41,22 @@ cs_script_header() {
 }
 
 cs_script_body() {
-	local d app payload quoted dns service mount_group
-	local appdata binds
-	local -a os_args=() resource_args=() network_args=() storage_args=() apps=()
-	local -a service_accounts=() appdata_mounts=() bind_mounts=()
+	db_ct_os
+	db_ct_resources
+	db_ct_tag
+	db_ct_network
+	db_ct_storage
 
-	d="$(cs_api_deployment)" || return $?
-	appdata="$(cs_api_get appdata_mounts "container_name=eq.${APP}")" || return $?
-	binds="$(cs_api_get bind_mounts "container_name=eq.${APP}")" || return $?
-	echo $d
-	echo $appdata
-	echo $binds
+	# payload='apps=('
+	# for app in "${apps[@]}"; do
+	# 	printf -v quoted '%q' "$app"
+	# 	payload+=" ${quoted}"
+	# 	var_install="${app}-install"
+	# done
+	# payload+=' )'
 
-	if ! jq -e '
-		type == "array" and length == 1 and
-		(.[0] | type == "object") and
-		(.[0].os_args | type == "array" and length == 3 and all(.[]; type == "string")) and
-		(.[0].resource_args | type == "array" and length == 3 and all(.[]; type == "string")) and
-		(.[0].network_args | type == "array" and length == 6 and all(.[]; type == "string")) and
-		(.[0].storage_args | type == "array" and length == 2 and all(.[]; type == "string")) and
-		(.[0].packages | type == "array" and all(.[]; type == "string")) and
-		(.[0].service_accounts | type == "array")
-	' <<< "$d" > /dev/null; then
-		msg_error "Invalid or missing deployment configuration for ${APP}"
-		return 1
-	fi
-
-	mapfile -t os_args < <(jq -r '.[0].os_args[]' <<< "$d")
-	mapfile -t resource_args < <(jq -r '.[0].resource_args[]' <<< "$d")
-	mapfile -t network_args < <(jq -r '.[0].network_args[]' <<< "$d")
-	mapfile -t storage_args < <(jq -r '.[0].storage_args[]' <<< "$d")
-	mapfile -t apps < <(jq -r '.[0].packages[]' <<< "$d")
-	mapfile -t service_accounts < <(jq -c '.[0].service_accounts[]' <<< "$d")
-
-	db_ct_os "${os_args[@]}"
-	db_ct_resources "${resource_args[@]}"
-	db_ct_network "${network_args[@]}"
-	db_ct_storage "${storage_args[@]}"
-
-	var_ctid="$(jq -r '.[0].container_id' <<< "$d")"
-
-	dns="$(jq -r '.[0].dns // [] | map(split("/")[0]) | join(" ")' <<< "$d")"
-	[[ -z "$dns" ]] || var_ns="$dns"
-
-	while IFS= read -r app; do
-		db_ct_tag "$app"
-	done < <(jq -r '.[0].tags[]?' <<< "$d")
-
-	for service in "${service_accounts[@]}"; do
-		create_service_account \
-			"$(jq -r '.account' <<< "$service")" \
-			"$(jq -r '.uid' <<< "$service")" \
-			"$(jq -r '.description // empty' <<< "$service")" || return $?
-	done
-
-	while IFS= read -r mount_group; do
-		service="$(jq -r '.[0].service' <<< "$mount_group")"
-
-		mapfile -t appdata_mounts < <(
-			jq -r '.[] | .storage, .purpose, .destination' <<< "$mount_group"
-		)
-
-		create_bind_mount "$service" "${appdata_mounts[@]}" || return $?
-	done < <(jq -c 'sort_by(.service) | group_by(.service)[]' <<< "$appdata")
-
-	mapfile -t bind_mounts < <(
-		jq -r '.[] | .source, .destination, (if .read_only then "ro" else "rw" end)' <<< "$binds"
-	)
-
-	((${#bind_mounts[@]})) && add_bind_mount "${bind_mounts[@]}"
-
-	payload='apps=('
-	for app in "${apps[@]}"; do
-		printf -v quoted '%q' "$app"
-		payload+=" ${quoted}"
-		var_install="${app}-install"
-	done
-	payload+=' )'
-
-	BOOTSTRAP_PAYLOAD+="${BOOTSTRAP_PAYLOAD:+$'\n'}${payload}"$'\n'
-	export BOOTSTRAP_PAYLOAD
+	# BOOTSTRAP_PAYLOAD+="${BOOTSTRAP_PAYLOAD:+$'\n'}${payload}"$'\n'
+	# export BOOTSTRAP_PAYLOAD
 }
 
 cs_script_footer() {

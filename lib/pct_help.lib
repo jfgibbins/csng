@@ -586,7 +586,7 @@ build_container() {
 
 	elif [[ -z "${var_ctid:-}" ]]; then
 		# REGULAR TEST CT: independent instances, no hostname cleanup.
-		cs_reserve_ctid 700 || return 1
+		cs_reserve_ctid 100 || return 1
 
 	else
 		# REGULAR CT WITH FIXED CTID: remove hostname matches and CTID occupant.
@@ -601,6 +601,7 @@ build_container() {
 
 			_pct_remove "$id" || return 1
 		done
+		ct_tag "test"
 		cs_reserve_ctid $var_ctid
 	fi
 

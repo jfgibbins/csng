@@ -1,19 +1,12 @@
-# -mpX
-ct_bindmount() { :; }
-
-# lxc.idmap
-ct_idmap() { :; }
-
-# ct_network BRIDGE ADDRESS GATEWAY VLAN INTERFACE SUBNET
+# ct_network BRIDGE ADDRESS GATEWAY VLAN INTERFACE
 ct_network() {
 	local bridge="$1" address="$2"
-	local gateway="$3" vlan="$4" interface="$5" subnet="$6"
+	local gateway="$3" vlan="$4" interface="$5"
 
 	var_brg="$bridge"
 	var_gateway="$gateway"
 	var_vlan="$vlan"
 	var_netif="$interface"
-	var_subnet="$subnet"
 
 	if [[ -n "$address" ]]; then
 		var_net="$address"
@@ -30,34 +23,18 @@ ct_os() {
 	[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
 	codename="${OS_CODENAME["$os:$ver"]:-$ver}"
 
-	if [[ "${var_method:-normal}" == "normal" ]]; then
+	if [[ -n "$build" && "$build" != "null" ]]; then
+		[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
+		codename="${OS_CODENAME["$os:$ver"]:-$ver}"
+
 		var_os="${os}_${codename}"
 		var_version="$build"
 	else
-		case "$build" in
-		"")
-			var_os="$os"
-			var_version="$ver"
-			APP="${APP:-${os}-${ver}}"
-			;;
-		gold)
-			var_os="$os"
-			var_version="$ver"
-			APP="${APP:-${os}-${codename}-${build}}"
-			;;
-		dotnet | nodejs | go | uv)
-			var_os="${os}_${codename}"
-			var_version="gold"
-			APP="${APP:-${os}-${codename}-${build}}"
-			;;
-		*)
-			var_os="${os}_${codename}"
-			var_version="$build"
-			APP="${APP:-${os}-${codename}-${build}}"
-			;;
-		esac
-		var_hostname="${APP//_/-}"
+		var_os="$os"
+		var_version="$ver"
 	fi
+
+	var_build="$build"
 }
 
 # var_unprivileged, nesting
@@ -91,9 +68,9 @@ ct_tag() {
 		for var_name in var_tags ${TAGS:+TAGS}; do
 			local -n target="$var_name"
 			case ";${target:-};" in
-			*";${tag};"*) ;;
-			";;") target="$tag" ;;
-			*) target="${target:+${target};}${tag}" ;;
+				*";${tag};"*) ;;
+				";;") target="$tag" ;;
+				*) target="${target:+${target};}${tag}" ;;
 			esac
 			unset -n target
 		done

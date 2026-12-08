@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS csng.containers (
     profile_id              text REFERENCES csng.resource_profiles(profile_id) ON DELETE RESTRICT,
     network_id              text REFERENCES csng.networks(network_id) ON DELETE RESTRICT,
     storage_id              text REFERENCES csng.storage(storage_id) ON DELETE RESTRICT,
+    template_id             text REFERENCES csng.storage(storage_id) ON DELETE RESTRICT,
 
     ip                      inet,
     interface               text NOT NULL DEFAULT 'eth0',

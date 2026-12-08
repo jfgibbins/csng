@@ -1,3 +1,37 @@
+tpl_os() {
+	local os="${1:-${var_os:-ubuntu}}"
+	local build="${2-${var_build-}}"
+	local ver="${3:-${var_version:-latest}}"
+	local codename
+
+	[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
+	codename="${OS_CODENAME["$os:$ver"]:-$ver}"
+
+	case "$build" in
+		"")
+			var_os="$os"
+			var_version="$ver"
+			APP="${APP:-${os}-${ver}}"
+			;;
+		gold)
+			var_os="$os"
+			var_version="$ver"
+			APP="${APP:-${os}-${codename}-${build}}"
+			;;
+		dotnet | nodejs | go | uv)
+			var_os="${os}_${codename}"
+			var_version="gold"
+			APP="${APP:-${os}-${codename}-${build}}"
+			;;
+		*)
+			var_os="${os}_${codename}"
+			var_version="$build"
+			APP="${APP:-${os}-${codename}-${build}}"
+			;;
+	esac
+	var_hostname="${APP//_/-}"
+}
+
 sysprep_lxc() {
 	# Prevent shell from writing history on exit
 	unset HISTFILE
