@@ -195,5 +195,38 @@ WHERE admin = true
 
 GRANT SELECT ON api.ct_admins TO web_anon;
 
+NOTIFY pgrst, 'reload schema';CREATE OR REPLACE VIEW api.ct_user_groups AS
+SELECT DISTINCT
+    cc.hostname,
+    ug.username,
+    ug.groupname
+FROM csng.container_components cc
+JOIN csng.components c
+    ON c.component = cc.component
+JOIN csng.component_users cu
+    ON cu.component = cc.component
+JOIN csng.users u
+    ON u.username = cu.username
+JOIN csng.user_groups ug
+    ON ug.username = u.username
+JOIN csng.groups g
+    ON g.groupname = ug.groupname
+WHERE c.enabled
+  AND u.enabled
+  AND g.enabled;
+
+GRANT SELECT ON api.ct_user_groups TO web_anon;
 NOTIFY pgrst, 'reload schema';
 
+
+CREATE OR REPLACE VIEW api.ct_apps AS
+SELECT
+    cc.hostname,
+    cc.component
+FROM csng.container_components cc
+JOIN csng.components c
+    ON c.component = cc.component
+WHERE c.enabled;
+
+GRANT SELECT ON api.ct_apps TO web_anon;
+NOTIFY pgrst, 'reload schema';

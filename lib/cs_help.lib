@@ -48,16 +48,7 @@ cs_script_body() {
 	db_ct_storage
 	db_ct_accounts
 	db_ct_mounts
-	# payload='apps=('
-	# for app in "${apps[@]}"; do
-	# 	printf -v quoted '%q' "$app"
-	# 	payload+=" ${quoted}"
-	# 	var_install="${app}-install"
-	# done
-	# payload+=' )'
-
-	# BOOTSTRAP_PAYLOAD+="${BOOTSTRAP_PAYLOAD:+$'\n'}${payload}"$'\n'
-	# export BOOTSTRAP_PAYLOAD
+	db_ct_apps
 }
 
 cs_script_footer() {

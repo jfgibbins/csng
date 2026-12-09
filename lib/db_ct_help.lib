@@ -78,6 +78,14 @@ db_ct_accounts() {
 			"$(jq -r '.uid' <<< "$row")" \
 			"$(jq -r '.description' <<< "$row")" || return $?
 	done < <(jq -c '.[]' <<< "$d")
+
+	d="$(cs_api_get ct_user_groups "hostname=eq.${APP}")"
+
+	while IFS=$'\t' read -r username groupname; do
+		BOOTSTRAP_PAYLOAD+="usermod --append --groups $(printf '%q' "$groupname") $(printf '%q' "$username")"$'\n'
+	done < <(
+		jq -r '.[] | [.username, .groupname] | @tsv' <<< "$d"
+	)
 }
 
 db_ct_mounts() {
@@ -105,4 +113,17 @@ db_ct_mounts() {
 	)
 
 	((${#args[@]})) && add_bind_mount "${args[@]}"
+}
+
+db_ct_apps() {
+	local d app
+
+	d="$(cs_api_get ct_apps "hostname=eq.${APP}")" || return $?
+
+	BOOTSTRAP_PAYLOAD+='apps=('
+	while IFS= read -r app; do
+		printf -v app '%q' "$app"
+		BOOTSTRAP_PAYLOAD+=" ${app}"
+	done < <(jq -r '.[].component' <<< "$d")
+	BOOTSTRAP_PAYLOAD+=' )'$'\n'
 }
