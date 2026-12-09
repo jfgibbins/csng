@@ -121,10 +121,6 @@ run_bootstrap() {
 		source "$lib" || return 1
 	done
 
-	printf 'scripts:\n'
-	printf '  %s\n' "${script[@]}"
-	read -r -p 'Press Enter to continue...'
-
 	# Set environment and source script
 	# var_os var_build var_version var_method available to CSNG
 	if [[ -f "$script" ]]; then
