@@ -3,6 +3,18 @@ Restorable schema SQL: db-schema.sql
 === DATABASE RELATIONS ===
  schema |        relation        | type  
 --------+------------------------+-------
+ api    | ct_accounts            | view
+ api    | ct_admins              | view
+ api    | ct_appdata_mounts      | view
+ api    | ct_apps                | view
+ api    | ct_directories         | view
+ api    | ct_groups              | view
+ api    | ct_network             | view
+ api    | ct_os                  | view
+ api    | ct_resources           | view
+ api    | ct_storage             | view
+ api    | ct_tags                | view
+ api    | ct_user_groups         | view
  csng   | appdata_mounts         | table
  csng   | component_dependencies | table
  csng   | component_users        | table
@@ -19,21 +31,135 @@ Restorable schema SQL: db-schema.sql
  csng   | packages               | table
  csng   | resource_profiles      | table
  csng   | storage                | table
+ csng   | storage_template       | table
  csng   | tags                   | table
  csng   | user_groups            | table
  csng   | users                  | table
  csng   | zfs_datasets           | table
-(20 rows)
+(33 rows)
 
- schemaname | viewname | definition 
-------------+----------+------------
-(0 rows)
+ schemaname |     viewname      |                                 definition                                 
+------------+-------------------+----------------------------------------------------------------------------
+ api        | ct_accounts       |  SELECT DISTINCT cc.hostname,                                             +
+            |                   |     u.username,                                                           +
+            |                   |     u.uid,                                                                +
+            |                   |     u.description,                                                        +
+            |                   |     u.email,                                                              +
+            |                   |     u.home,                                                               +
+            |                   |     u.login,                                                              +
+            |                   |     u.admin                                                               +
+            |                   |    FROM (((csng.container_components cc                                   +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
+            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                   +
+            |                   |   WHERE (c.enabled AND u.enabled);
+ api        | ct_admins         |  SELECT username,                                                         +
+            |                   |     uid,                                                                  +
+            |                   |     description                                                           +
+            |                   |    FROM csng.users                                                        +
+            |                   |   WHERE ((admin = true) AND (enabled = true));
+ api        | ct_appdata_mounts |  SELECT c.hostname,                                                       +
+            |                   |     am.dataset,                                                           +
+            |                   |     am.username,                                                          +
+            |                   |     am.purpose,                                                           +
+            |                   |     am.destination                                                        +
+            |                   |    FROM (((csng.containers c                                              +
+            |                   |      JOIN csng.container_components cc ON ((cc.hostname = c.hostname)))   +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
+            |                   |      JOIN csng.appdata_mounts am ON ((am.username = cu.username)))        +
+            |                   |   WHERE ((cc.component IN ( SELECT components.component                   +
+            |                   |            FROM csng.components                                           +
+            |                   |           WHERE components.enabled)) AND am.enabled);
+ api        | ct_apps           |  SELECT cc.hostname,                                                      +
+            |                   |     cc.component                                                          +
+            |                   |    FROM (csng.container_components cc                                     +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
+            |                   |   WHERE c.enabled;
+ api        | ct_directories    |  SELECT source,                                                           +
+            |                   |     destination,                                                          +
+            |                   |     read_only                                                             +
+            |                   |    FROM csng.directories                                                  +
+            |                   |   WHERE enabled;
+ api        | ct_groups         |  SELECT DISTINCT cc.hostname,                                             +
+            |                   |     g.groupname,                                                          +
+            |                   |     g.gid,                                                                +
+            |                   |     g.description                                                         +
+            |                   |    FROM (((((csng.container_components cc                                 +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
+            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                   +
+            |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))            +
+            |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                +
+            |                   |   WHERE (c.enabled AND u.enabled AND g.enabled);
+ api        | ct_network        |  SELECT n.bridge,                                                         +
+            |                   |     c.ip AS address,                                                      +
+            |                   |     n.gateway,                                                            +
+            |                   |     n.vlan,                                                               +
+            |                   |     c.interface,                                                          +
+            |                   |     c.hostname                                                            +
+            |                   |    FROM (csng.containers c                                                +
+            |                   |      JOIN csng.networks n ON ((n.network_id = c.network_id)))             +
+            |                   |   WHERE (c.network_id IS NOT NULL);
+ api        | ct_os             |  SELECT os.os,                                                            +
+            |                   |     os.version,                                                           +
+            |                   |     os.build,                                                             +
+            |                   |     c.hostname                                                            +
+            |                   |    FROM (csng.containers c                                                +
+            |                   |      JOIN csng.operating_systems os ON ((os.id = c.operating_system_id)));
+ api        | ct_resources      |  SELECT rp.cores,                                                         +
+            |                   |     rp.memory,                                                            +
+            |                   |     rp.disk,                                                              +
+            |                   |     c.hostname                                                            +
+            |                   |    FROM (csng.containers c                                                +
+            |                   |      JOIN csng.resource_profiles rp ON ((rp.profile_id = c.profile_id)));
+ api        | ct_storage        |  SELECT hostname,                                                         +
+            |                   |     jsonb_build_array(storage_id, template_id) AS storage_args            +
+            |                   |    FROM csng.containers c                                                 +
+            |                   |   WHERE ((storage_id IS NOT NULL) AND (template_id IS NOT NULL));
+ api        | ct_tags           |  SELECT hostname,                                                         +
+            |                   |     tag                                                                   +
+            |                   |    FROM csng.container_tags;
+ api        | ct_user_groups    |  SELECT DISTINCT cc.hostname,                                             +
+            |                   |     ug.username,                                                          +
+            |                   |     ug.groupname                                                          +
+            |                   |    FROM (((((csng.container_components cc                                 +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
+            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                   +
+            |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))            +
+            |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                +
+            |                   |   WHERE (c.enabled AND u.enabled AND g.enabled);
+(12 rows)
 
 
 === TRIGGER DEFINITIONS ===
- schema | table_name | trigger_name | trigger_definition | function_definition 
---------+------------+--------------+--------------------+---------------------
-(0 rows)
+ schema | table_name |      trigger_name      |                                                                       trigger_definition                                                                       |                   function_definition                    
+--------+------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------
+ csng   | containers | normalize_container_ip | CREATE TRIGGER normalize_container_ip BEFORE INSERT OR UPDATE OF ip, network_id ON csng.containers FOR EACH ROW EXECUTE FUNCTION csng.normalize_container_ip() | CREATE OR REPLACE FUNCTION csng.normalize_container_ip()+
+        |            |                        |                                                                                                                                                                |  RETURNS trigger                                        +
+        |            |                        |                                                                                                                                                                |  LANGUAGE plpgsql                                       +
+        |            |                        |                                                                                                                                                                | AS $function$                                           +
+        |            |                        |                                                                                                                                                                | DECLARE                                                 +
+        |            |                        |                                                                                                                                                                |     prefix integer;                                     +
+        |            |                        |                                                                                                                                                                | BEGIN                                                   +
+        |            |                        |                                                                                                                                                                |     IF NEW.ip IS NULL THEN                              +
+        |            |                        |                                                                                                                                                                |         RETURN NEW;                                     +
+        |            |                        |                                                                                                                                                                |     END IF;                                             +
+        |            |                        |                                                                                                                                                                |                                                         +
+        |            |                        |                                                                                                                                                                |     SELECT masklen(subnet)                              +
+        |            |                        |                                                                                                                                                                |     INTO prefix                                         +
+        |            |                        |                                                                                                                                                                |     FROM csng.networks                                  +
+        |            |                        |                                                                                                                                                                |     WHERE network_id = NEW.network_id;                  +
+        |            |                        |                                                                                                                                                                |                                                         +
+        |            |                        |                                                                                                                                                                |     IF prefix IS NOT NULL THEN                          +
+        |            |                        |                                                                                                                                                                |         NEW.ip := set_masklen(NEW.ip, prefix);          +
+        |            |                        |                                                                                                                                                                |     END IF;                                             +
+        |            |                        |                                                                                                                                                                |                                                         +
+        |            |                        |                                                                                                                                                                |     RETURN NEW;                                         +
+        |            |                        |                                                                                                                                                                | END;                                                    +
+        |            |                        |                                                                                                                                                                | $function$                                              +
+        |            |                        |                                                                                                                                                                | 
+(1 row)
 
 
 === CSNG CONFIGURATION DATA ===
@@ -110,9 +236,9 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.containers; ---
- hostname | container_id |      description       | notes | operating_system_id | profile_id | network_id | storage_id |    ip     | interface | unprivileged 
-----------+--------------+------------------------+-------+---------------------+------------+------------+------------+-----------+-----------+--------------
- request  |          511 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11 | eth0      | t
+ hostname | container_id |      description       | notes | operating_system_id | profile_id | network_id | storage_id |     ip      | interface | unprivileged | template_id 
+----------+--------------+------------------------+-------+---------------------+------------+------------+------------+-------------+-----------+--------------+-------------
+ request  |          511 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
 (1 row)
 
 
@@ -182,11 +308,11 @@ Restorable schema SQL: db-schema.sql
 --- SELECT * FROM csng.resource_profiles; ---
  profile_id |   name   |         description         | cores | memory | disk | enabled 
 ------------+----------+-----------------------------+-------+--------+------+---------
- nano       | Spark    | Minimal workloads           |     1 |   1024 |    4 | t
- micro      | Ember    | Lightweight workloads       |     2 |   2048 |    8 | t
- standard   | Atlas    | General-purpose workloads   |     4 |   4096 |   16 | t
- advanced   | Titan    | Compute-intensive workloads |     6 |   6144 |   24 | t
- extreme    | Colossus | Heavy workloads             |     8 |   8192 |   32 | t
+ nano       | Spark    | Minimal workloads           |     1 |      1 |    4 | t
+ micro      | Ember    | Lightweight workloads       |     2 |      2 |    8 | t
+ standard   | Atlas    | General-purpose workloads   |     4 |      4 |   16 | t
+ advanced   | Titan    | Compute-intensive workloads |     6 |      6 |   24 | t
+ extreme    | Colossus | Heavy workloads             |     8 |      8 |   32 | t
 (5 rows)
 
 
@@ -199,6 +325,12 @@ Restorable schema SQL: db-schema.sql
  local      | Local Proxmox storage    | {snippets,backup} | t
  perf-lxc   | Performance LXC storage  | {rootdir}         | t
 (5 rows)
+
+
+--- SELECT * FROM csng.storage_template; ---
+ storage_id | template_storage_id 
+------------+---------------------
+(0 rows)
 
 
 --- SELECT * FROM csng.tags; ---
@@ -224,41 +356,41 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.users; ---
-     username     | uid  |               description                |      home       |       shell       | login | enabled 
-------------------+------+------------------------------------------+-----------------+-------------------+-------+---------
- jfgibbins        | 1000 | Administrator user account               | /home/jfgibbins | /bin/bash         | t     | t
- apt-cacher-ng    | 1203 | apt-cacher-ng cache daemon               |                 | /usr/sbin/nologin | f     | t
- apt-cacher-ultra | 1204 | apt-cacher-ultra cache daemon            |                 | /usr/sbin/nologin | f     | t
- autobrr          | 1231 | Autobrr service account                  |                 | /usr/sbin/nologin | f     | t
- bazarr           | 1238 | Bazarr service account                   |                 | /usr/sbin/nologin | f     | t
- bitmagnet        | 1236 | bitmagnet service account                |                 | /usr/sbin/nologin | f     | t
- byparr           | 1232 | Byparr service account                   |                 | /usr/sbin/nologin | f     | t
- calibre          | 1282 | Calibre content server                   |                 | /usr/sbin/nologin | f     | t
- deluge           | 1243 | Deluge service account                   |                 | /usr/sbin/nologin | f     | t
- dispatcharr      | 1253 | Dispatcharr service account              |                 | /usr/sbin/nologin | f     | t
- ersatztv         | 1251 | ErsatzTV service account                 |                 | /usr/sbin/nologin | f     | t
- homarr           | 1291 | Homarr service account                   |                 | /usr/sbin/nologin | f     | t
- jackett          | 1233 | Jackett service account                  |                 | /usr/sbin/nologin | f     | t
- listsync         | 1206 | ListSync synchronization service         |                 | /usr/sbin/nologin | f     | t
- nntmux           | 1237 | NNTmux service account                   |                 | /usr/sbin/nologin | f     | t
- nzbfast          | 1242 | nzbFast Usenet download service          |                 | /usr/sbin/nologin | f     | t
- nzbhydra2        | 1234 | NZBHydra2 service account                |                 | /usr/sbin/nologin | f     | t
- pieria           | 1283 | Pieria art display service               |                 | /usr/sbin/nologin | f     | t
- plex             |  900 | Plex Media Server                        |                 | /usr/sbin/nologin | f     | t
- prowlarr         | 1235 | Prowlarr service account                 |                 | /usr/sbin/nologin | f     | t
- qbittorrent      | 1244 | qBittorrent service account              |                 | /usr/sbin/nologin | f     | t
- sabnzbd          | 1241 | SABnzbd download service                 |                 | /usr/sbin/nologin | f     | t
- seerr            | 1205 | Seerr media request service              |                 | /usr/sbin/nologin | f     | t
- spottarr         | 1613 | Spottarr indexer service                 |                 | /usr/sbin/nologin | f     | t
- suggestarr       | 1207 | SuggestArr service                       |                 | /usr/sbin/nologin | f     | t
- tunarr           | 1252 | Tunarr service account                   |                 | /usr/sbin/nologin | f     | t
- radarr           | 1221 | Radarr movie management service          |                 | /usr/sbin/nologin | f     | t
- sonarr           | 1222 | Sonarr TV management service             |                 | /usr/sbin/nologin | f     | t
- sportarr         | 1223 | Sportarr sports media management service |                 | /usr/sbin/nologin | f     | t
- whisparr         | 1224 | Whisparr v2 media management service     |                 | /usr/sbin/nologin | f     | t
- whisparr-eros    | 1225 | Whisparr Eros media management service   |                 | /usr/sbin/nologin | f     | t
- lidarr           | 1228 | Lidarr music management service          |                 | /usr/sbin/nologin | f     | t
- listenarr        | 1229 | Listenarr service account                |                 | /usr/sbin/nologin | f     | t
+     username     | uid  |               description                | email | home | login | admin | enabled 
+------------------+------+------------------------------------------+-------+------+-------+-------+---------
+ jfgibbins        | 1000 | Administrator user account               |       | t    | t     | t     | t
+ apt-cacher-ng    | 1203 | apt-cacher-ng cache daemon               |       | f    | f     | f     | t
+ apt-cacher-ultra | 1204 | apt-cacher-ultra cache daemon            |       | f    | f     | f     | t
+ autobrr          | 1231 | Autobrr service account                  |       | f    | f     | f     | t
+ bazarr           | 1238 | Bazarr service account                   |       | f    | f     | f     | t
+ bitmagnet        | 1236 | bitmagnet service account                |       | f    | f     | f     | t
+ byparr           | 1232 | Byparr service account                   |       | f    | f     | f     | t
+ calibre          | 1282 | Calibre content server                   |       | f    | f     | f     | t
+ deluge           | 1243 | Deluge service account                   |       | f    | f     | f     | t
+ dispatcharr      | 1253 | Dispatcharr service account              |       | f    | f     | f     | t
+ ersatztv         | 1251 | ErsatzTV service account                 |       | f    | f     | f     | t
+ homarr           | 1291 | Homarr service account                   |       | f    | f     | f     | t
+ jackett          | 1233 | Jackett service account                  |       | f    | f     | f     | t
+ listsync         | 1206 | ListSync synchronization service         |       | f    | f     | f     | t
+ nntmux           | 1237 | NNTmux service account                   |       | f    | f     | f     | t
+ nzbfast          | 1242 | nzbFast Usenet download service          |       | f    | f     | f     | t
+ nzbhydra2        | 1234 | NZBHydra2 service account                |       | f    | f     | f     | t
+ pieria           | 1283 | Pieria art display service               |       | f    | f     | f     | t
+ plex             |  900 | Plex Media Server                        |       | f    | f     | f     | t
+ prowlarr         | 1235 | Prowlarr service account                 |       | f    | f     | f     | t
+ qbittorrent      | 1244 | qBittorrent service account              |       | f    | f     | f     | t
+ sabnzbd          | 1241 | SABnzbd download service                 |       | f    | f     | f     | t
+ seerr            | 1205 | Seerr media request service              |       | f    | f     | f     | t
+ spottarr         | 1613 | Spottarr indexer service                 |       | f    | f     | f     | t
+ suggestarr       | 1207 | SuggestArr service                       |       | f    | f     | f     | t
+ tunarr           | 1252 | Tunarr service account                   |       | f    | f     | f     | t
+ radarr           | 1221 | Radarr movie management service          |       | f    | f     | f     | t
+ sonarr           | 1222 | Sonarr TV management service             |       | f    | f     | f     | t
+ sportarr         | 1223 | Sportarr sports media management service |       | f    | f     | f     | t
+ whisparr         | 1224 | Whisparr v2 media management service     |       | f    | f     | f     | t
+ whisparr-eros    | 1225 | Whisparr Eros media management service   |       | f    | f     | f     | t
+ lidarr           | 1228 | Lidarr music management service          |       | f    | f     | f     | t
+ listenarr        | 1229 | Listenarr service account                |       | f    | f     | f     | t
 (33 rows)
 
 

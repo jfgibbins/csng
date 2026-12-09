@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict GCI2KHzkFEfrlPDa7xwwX6NCRTjomNtA4m2HB05ny5jIPy3rGT9UwuXgdsfkwvv
+\restrict uw2Tdhk4i3xEwoQBAYc9EiSWBXzfJtNgL038P2uYMKd0fwKmh3mF2CHF2QJlbHx
 
 -- Dumped from database version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
@@ -33,49 +33,37 @@ CREATE SCHEMA api;
 CREATE SCHEMA csng;
 
 
+--
+-- Name: normalize_container_ip(); Type: FUNCTION; Schema: csng; Owner: -
+--
+
+CREATE FUNCTION csng.normalize_container_ip() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    prefix integer;
+BEGIN
+    IF NEW.ip IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT masklen(subnet)
+    INTO prefix
+    FROM csng.networks
+    WHERE network_id = NEW.network_id;
+
+    IF prefix IS NOT NULL THEN
+        NEW.ip := set_masklen(NEW.ip, prefix);
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
-
---
--- Name: appdata_mounts; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.appdata_mounts (
-    id bigint NOT NULL,
-    dataset text NOT NULL,
-    username text NOT NULL,
-    purpose text NOT NULL,
-    destination text NOT NULL,
-    description text,
-    enabled boolean DEFAULT true NOT NULL
-);
-
-
---
--- Name: appdata_mounts_id_seq; Type: SEQUENCE; Schema: csng; Owner: -
---
-
-ALTER TABLE csng.appdata_mounts ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME csng.appdata_mounts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-
---
--- Name: component_dependencies; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.component_dependencies (
-    component text NOT NULL,
-    dependency text NOT NULL,
-    CONSTRAINT component_dependencies_check CHECK ((component <> dependency))
-);
-
 
 --
 -- Name: component_users; Type: TABLE; Schema: csng; Owner: -
@@ -115,12 +103,65 @@ CREATE TABLE csng.container_components (
 
 
 --
--- Name: container_tags; Type: TABLE; Schema: csng; Owner: -
+-- Name: users; Type: TABLE; Schema: csng; Owner: -
 --
 
-CREATE TABLE csng.container_tags (
-    hostname text NOT NULL,
-    tag text NOT NULL
+CREATE TABLE csng.users (
+    username text CONSTRAINT users_new_username_not_null NOT NULL,
+    uid integer CONSTRAINT users_new_uid_not_null NOT NULL,
+    description text,
+    email text,
+    home boolean DEFAULT false CONSTRAINT users_new_home_not_null NOT NULL,
+    login boolean DEFAULT false CONSTRAINT users_new_login_not_null NOT NULL,
+    admin boolean DEFAULT false CONSTRAINT users_new_admin_not_null NOT NULL,
+    enabled boolean DEFAULT true CONSTRAINT users_new_enabled_not_null NOT NULL
+);
+
+
+--
+-- Name: ct_accounts; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_accounts AS
+ SELECT DISTINCT cc.hostname,
+    u.username,
+    u.uid,
+    u.description,
+    u.email,
+    u.home,
+    u.login,
+    u.admin
+   FROM (((csng.container_components cc
+     JOIN csng.components c ON ((c.component = cc.component)))
+     JOIN csng.component_users cu ON ((cu.component = cc.component)))
+     JOIN csng.users u ON ((u.username = cu.username)))
+  WHERE (c.enabled AND u.enabled);
+
+
+--
+-- Name: ct_admins; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_admins AS
+ SELECT username,
+    uid,
+    description
+   FROM csng.users
+  WHERE ((admin = true) AND (enabled = true));
+
+
+--
+-- Name: appdata_mounts; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.appdata_mounts (
+    id bigint NOT NULL,
+    dataset text NOT NULL,
+    username text NOT NULL,
+    purpose text NOT NULL,
+    destination text NOT NULL,
+    description text,
+    enabled boolean DEFAULT true NOT NULL
 );
 
 
@@ -139,7 +180,272 @@ CREATE TABLE csng.containers (
     storage_id text,
     ip inet,
     interface text DEFAULT 'eth0'::text NOT NULL,
-    unprivileged boolean DEFAULT true NOT NULL
+    unprivileged boolean DEFAULT true NOT NULL,
+    template_id text
+);
+
+
+--
+-- Name: ct_appdata_mounts; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_appdata_mounts AS
+ SELECT c.hostname,
+    am.dataset,
+    am.username,
+    am.purpose,
+    am.destination
+   FROM (((csng.containers c
+     JOIN csng.container_components cc ON ((cc.hostname = c.hostname)))
+     JOIN csng.component_users cu ON ((cu.component = cc.component)))
+     JOIN csng.appdata_mounts am ON ((am.username = cu.username)))
+  WHERE ((cc.component IN ( SELECT components.component
+           FROM csng.components
+          WHERE components.enabled)) AND am.enabled);
+
+
+--
+-- Name: ct_apps; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_apps AS
+ SELECT cc.hostname,
+    cc.component
+   FROM (csng.container_components cc
+     JOIN csng.components c ON ((c.component = cc.component)))
+  WHERE c.enabled;
+
+
+--
+-- Name: directories; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.directories (
+    id bigint NOT NULL,
+    source text NOT NULL,
+    destination text NOT NULL,
+    username text,
+    groupname text,
+    mode text,
+    read_only boolean DEFAULT false NOT NULL,
+    backup boolean DEFAULT false NOT NULL,
+    description text,
+    enabled boolean DEFAULT true NOT NULL
+);
+
+
+--
+-- Name: ct_directories; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_directories AS
+ SELECT source,
+    destination,
+    read_only
+   FROM csng.directories
+  WHERE enabled;
+
+
+--
+-- Name: groups; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.groups (
+    groupname text NOT NULL,
+    gid integer NOT NULL,
+    description text,
+    enabled boolean DEFAULT true NOT NULL
+);
+
+
+--
+-- Name: user_groups; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.user_groups (
+    username text NOT NULL,
+    groupname text NOT NULL
+);
+
+
+--
+-- Name: ct_groups; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_groups AS
+ SELECT DISTINCT cc.hostname,
+    g.groupname,
+    g.gid,
+    g.description
+   FROM (((((csng.container_components cc
+     JOIN csng.components c ON ((c.component = cc.component)))
+     JOIN csng.component_users cu ON ((cu.component = cc.component)))
+     JOIN csng.users u ON ((u.username = cu.username)))
+     JOIN csng.user_groups ug ON ((ug.username = u.username)))
+     JOIN csng.groups g ON ((g.groupname = ug.groupname)))
+  WHERE (c.enabled AND u.enabled AND g.enabled);
+
+
+--
+-- Name: networks; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.networks (
+    network_id text NOT NULL,
+    description text,
+    bridge text NOT NULL,
+    subnet cidr NOT NULL,
+    gateway inet,
+    vlan integer,
+    dns inet[] DEFAULT '{}'::inet[] NOT NULL,
+    enabled boolean DEFAULT true NOT NULL
+);
+
+
+--
+-- Name: ct_network; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_network AS
+ SELECT n.bridge,
+    c.ip AS address,
+    n.gateway,
+    n.vlan,
+    c.interface,
+    c.hostname
+   FROM (csng.containers c
+     JOIN csng.networks n ON ((n.network_id = c.network_id)))
+  WHERE (c.network_id IS NOT NULL);
+
+
+--
+-- Name: operating_systems; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.operating_systems (
+    id bigint NOT NULL,
+    os text NOT NULL,
+    build text DEFAULT ''::text NOT NULL,
+    version text DEFAULT 'latest'::text NOT NULL,
+    description text,
+    enabled boolean DEFAULT true NOT NULL
+);
+
+
+--
+-- Name: ct_os; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_os AS
+ SELECT os.os,
+    os.version,
+    os.build,
+    c.hostname
+   FROM (csng.containers c
+     JOIN csng.operating_systems os ON ((os.id = c.operating_system_id)));
+
+
+--
+-- Name: resource_profiles; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.resource_profiles (
+    profile_id text NOT NULL,
+    name text NOT NULL,
+    description text,
+    cores integer NOT NULL,
+    memory integer NOT NULL,
+    disk integer NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    CONSTRAINT resource_profiles_cores_check CHECK ((cores > 0)),
+    CONSTRAINT resource_profiles_disk_check CHECK ((disk > 0)),
+    CONSTRAINT resource_profiles_memory_check CHECK ((memory > 0))
+);
+
+
+--
+-- Name: ct_resources; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_resources AS
+ SELECT rp.cores,
+    rp.memory,
+    rp.disk,
+    c.hostname
+   FROM (csng.containers c
+     JOIN csng.resource_profiles rp ON ((rp.profile_id = c.profile_id)));
+
+
+--
+-- Name: ct_storage; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_storage AS
+ SELECT hostname,
+    jsonb_build_array(storage_id, template_id) AS storage_args
+   FROM csng.containers c
+  WHERE ((storage_id IS NOT NULL) AND (template_id IS NOT NULL));
+
+
+--
+-- Name: container_tags; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.container_tags (
+    hostname text NOT NULL,
+    tag text NOT NULL
+);
+
+
+--
+-- Name: ct_tags; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_tags AS
+ SELECT hostname,
+    tag
+   FROM csng.container_tags;
+
+
+--
+-- Name: ct_user_groups; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_user_groups AS
+ SELECT DISTINCT cc.hostname,
+    ug.username,
+    ug.groupname
+   FROM (((((csng.container_components cc
+     JOIN csng.components c ON ((c.component = cc.component)))
+     JOIN csng.component_users cu ON ((cu.component = cc.component)))
+     JOIN csng.users u ON ((u.username = cu.username)))
+     JOIN csng.user_groups ug ON ((ug.username = u.username)))
+     JOIN csng.groups g ON ((g.groupname = ug.groupname)))
+  WHERE (c.enabled AND u.enabled AND g.enabled);
+
+
+--
+-- Name: appdata_mounts_id_seq; Type: SEQUENCE; Schema: csng; Owner: -
+--
+
+ALTER TABLE csng.appdata_mounts ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME csng.appdata_mounts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: component_dependencies; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.component_dependencies (
+    component text NOT NULL,
+    dependency text NOT NULL,
+    CONSTRAINT component_dependencies_check CHECK ((component <> dependency))
 );
 
 
@@ -163,24 +469,6 @@ CREATE TABLE csng.deployment_defaults (
 
 
 --
--- Name: directories; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.directories (
-    id bigint NOT NULL,
-    source text NOT NULL,
-    destination text NOT NULL,
-    username text,
-    groupname text,
-    mode text,
-    read_only boolean DEFAULT false NOT NULL,
-    backup boolean DEFAULT false NOT NULL,
-    description text,
-    enabled boolean DEFAULT true NOT NULL
-);
-
-
---
 -- Name: directories_id_seq; Type: SEQUENCE; Schema: csng; Owner: -
 --
 
@@ -191,48 +479,6 @@ ALTER TABLE csng.directories ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
-);
-
-
---
--- Name: groups; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.groups (
-    groupname text NOT NULL,
-    gid integer NOT NULL,
-    description text,
-    enabled boolean DEFAULT true NOT NULL
-);
-
-
---
--- Name: networks; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.networks (
-    network_id text NOT NULL,
-    description text,
-    bridge text NOT NULL,
-    subnet cidr NOT NULL,
-    gateway inet,
-    vlan integer,
-    dns inet[] DEFAULT '{}'::inet[] NOT NULL,
-    enabled boolean DEFAULT true NOT NULL
-);
-
-
---
--- Name: operating_systems; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.operating_systems (
-    id bigint NOT NULL,
-    os text NOT NULL,
-    build text DEFAULT ''::text NOT NULL,
-    version text DEFAULT 'latest'::text NOT NULL,
-    description text,
-    enabled boolean DEFAULT true NOT NULL
 );
 
 
@@ -273,24 +519,6 @@ CREATE TABLE csng.packages (
 
 
 --
--- Name: resource_profiles; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.resource_profiles (
-    profile_id text NOT NULL,
-    name text NOT NULL,
-    description text,
-    cores integer NOT NULL,
-    memory integer NOT NULL,
-    disk integer NOT NULL,
-    enabled boolean DEFAULT true NOT NULL,
-    CONSTRAINT resource_profiles_cores_check CHECK ((cores > 0)),
-    CONSTRAINT resource_profiles_disk_check CHECK ((disk > 0)),
-    CONSTRAINT resource_profiles_memory_check CHECK ((memory > 0))
-);
-
-
---
 -- Name: storage; Type: TABLE; Schema: csng; Owner: -
 --
 
@@ -303,37 +531,22 @@ CREATE TABLE csng.storage (
 
 
 --
+-- Name: storage_template; Type: TABLE; Schema: csng; Owner: -
+--
+
+CREATE TABLE csng.storage_template (
+    storage_id text NOT NULL,
+    template_storage_id text NOT NULL
+);
+
+
+--
 -- Name: tags; Type: TABLE; Schema: csng; Owner: -
 --
 
 CREATE TABLE csng.tags (
     tag text NOT NULL,
     description text,
-    enabled boolean DEFAULT true NOT NULL
-);
-
-
---
--- Name: user_groups; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.user_groups (
-    username text NOT NULL,
-    groupname text NOT NULL
-);
-
-
---
--- Name: users; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.users (
-    username text NOT NULL,
-    uid integer NOT NULL,
-    description text,
-    home text,
-    shell text DEFAULT '/usr/sbin/nologin'::text NOT NULL,
-    login boolean DEFAULT false NOT NULL,
     enabled boolean DEFAULT true NOT NULL
 );
 
@@ -529,6 +742,14 @@ ALTER TABLE ONLY csng.storage
 
 
 --
+-- Name: storage_template storage_template_pkey; Type: CONSTRAINT; Schema: csng; Owner: -
+--
+
+ALTER TABLE ONLY csng.storage_template
+    ADD CONSTRAINT storage_template_pkey PRIMARY KEY (storage_id);
+
+
+--
 -- Name: tags tags_pkey; Type: CONSTRAINT; Schema: csng; Owner: -
 --
 
@@ -574,6 +795,13 @@ ALTER TABLE ONLY csng.zfs_datasets
 
 ALTER TABLE ONLY csng.zfs_datasets
     ADD CONSTRAINT zfs_datasets_pkey PRIMARY KEY (dataset);
+
+
+--
+-- Name: containers normalize_container_ip; Type: TRIGGER; Schema: csng; Owner: -
+--
+
+CREATE TRIGGER normalize_container_ip BEFORE INSERT OR UPDATE OF ip, network_id ON csng.containers FOR EACH ROW EXECUTE FUNCTION csng.normalize_container_ip();
 
 
 --
@@ -689,6 +917,14 @@ ALTER TABLE ONLY csng.containers
 
 
 --
+-- Name: containers containers_template_id_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
+--
+
+ALTER TABLE ONLY csng.containers
+    ADD CONSTRAINT containers_template_id_fkey FOREIGN KEY (template_id) REFERENCES csng.storage(storage_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: deployment_defaults deployment_defaults_iso_storage_id_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
 --
 
@@ -777,6 +1013,22 @@ ALTER TABLE ONLY csng.package_components
 
 
 --
+-- Name: storage_template storage_template_storage_id_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
+--
+
+ALTER TABLE ONLY csng.storage_template
+    ADD CONSTRAINT storage_template_storage_id_fkey FOREIGN KEY (storage_id) REFERENCES csng.storage(storage_id);
+
+
+--
+-- Name: storage_template storage_template_template_storage_id_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
+--
+
+ALTER TABLE ONLY csng.storage_template
+    ADD CONSTRAINT storage_template_template_storage_id_fkey FOREIGN KEY (template_storage_id) REFERENCES csng.storage(storage_id);
+
+
+--
 -- Name: user_groups user_groups_groupname_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
 --
 
@@ -796,5 +1048,5 @@ ALTER TABLE ONLY csng.user_groups
 -- PostgreSQL database dump complete
 --
 
-\unrestrict GCI2KHzkFEfrlPDa7xwwX6NCRTjomNtA4m2HB05ny5jIPy3rGT9UwuXgdsfkwvv
+\unrestrict uw2Tdhk4i3xEwoQBAYc9EiSWBXzfJtNgL038P2uYMKd0fwKmh3mF2CHF2QJlbHx
 
