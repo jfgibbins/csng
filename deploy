@@ -1,26 +1,66 @@
 #!/usr/bin/env bash
 
-# ============================================================================
-# CSNG BOOTSTRAP ORCHESTRATOR
-# ============================================================================
+# region ARGUMENT PARSING
+method=normal
+apps=()
+methods=()
 
+# Parse each app with the method active at its position
+for arg in "$@"; do
+	case "$arg" in
+		-c | --clone) method=clone ;;
+		-r | --repo) method=repo ;;
+		-t | --template) method=template ;;
+		-u | --update) method=update ;;
+		-d | --debug) dev_mode=keep ;;
+		-dt) dev_mode=keep,trace ;;
+		-dm) dev_mode= ;;
+		-* | --*)
+			printf 'Unknown option: %s\n' "$arg" >&2
+			exit 1
+			;;
+		*)
+			apps+=("$arg")
+			methods+=("$method")
+			;;
+	esac
+done
+
+# Usage instructions
+if ((${#apps[@]} == 0)); then
+	printf '%s\n' \
+		"Usage: ${0##*/} [OPTIONS] app ..." \
+		"" \
+		"Options:" \
+		"  -c,	--clone			Clone an existing container" \
+		"  -r,	--repo			Create from Community Scripts Repo" \
+		"  -t,	--template		Create a template" \
+		"  -u,	--update		Update an existing container" \
+		"  -d,	--debug			Keep container" \
+		"  -dt				Keep container and enable tracing" \
+		"  -dm				Development menu" >&2
+	exit 0
+fi
+# endregion
+
+# region CSNG BOOTSTRAP ORCHESTRATOR
 source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/vars/csng.env"
 
 run_bootstrap() {
 	local app="${1:?Usage: ${0##*/} <app>}"
-	local method="${2:-normal}"
+	local var_method="${2:-normal}"
 	local script="" dir="" lib file url
-	local var_os var_build var_version var_method install
+	local var_os var_build var_version install
 	local -a dirs
 
-	# Set operation method
-	case "$method" in
-		update | template | clone) var_method="$method" ;;
-		*) var_method="normal" ;;
-	esac
+	# # Set operation method
+	# case "$method" in
+	# 	update | template | clone) var_method="$method" ;;
+	# 	*) var_method="normal" ;;
+	# esac
 
 	# Determine directories per method
-	case "$method" in
+	case "$var_method" in
 		update | clone | template) dirs=(tpl/ct) ;;
 		repo) dirs=() ;;
 		*) dirs=(boot/ct ct) ;;
@@ -44,14 +84,13 @@ run_bootstrap() {
 		[[ -n "$script" ]] && break
 	done
 
-	# No local match: Community Scripts fallback for normal operations
-	if [[ -z "$script" && "$method" =~ ^(normal|repo)$ ]]; then
-		url="https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/${app}.sh"
-		script="$(curl -fsSL "$url")" || script=""
+	# Normal mode: use the universal installer when no exact match exists
+	if [[ -z "$script" && "$var_method" == normal ]]; then
+		script=("${CSNG_SCRIPTS_DIR}/ct/install.sh" "$app")
 	fi
 
 	# Pattern-based fallback for explicit template operations
-	if [[ -z "$script" && "$method" =~ ^(update|clone|template)$ ]]; then
+	if [[ -z "$script" && "$var_method" =~ ^(update|clone|template)$ ]]; then
 		IFS=- read -r var_os var_build var_version <<< "$app"
 
 		case "${var_build,,}" in
@@ -59,9 +98,14 @@ run_bootstrap() {
 			*) install="${var_os}-${var_build}" ;;
 		esac
 
-		# dir="tpl/ct"
-		script="${CSNG_SCRIPTS_DIR}/tpl/ct/${install}.sh"
+		script="${CSNG_SCRIPTS_DIR}/${dir}/${install}.sh"
 		[[ -f "$script" ]] || script=""
+	fi
+
+	# Community Scripts repository
+	if [[ -z "$script" && "$var_method" =~ ^(repo)$ ]]; then
+		url="https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/${app}.sh"
+		script="$(curl -fsSL "$url")" || script=""
 	fi
 
 	# No match found: do not load CS or execute anything
@@ -72,32 +116,31 @@ run_bootstrap() {
 
 	# Source CS core and CSNG libraries only after resolving the script
 	source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL}/core/build.func") || return 1
-
 	for lib in "${CSNG_LIB_DIR}"/*.{lib,func}; do
 		[[ "${lib##*/}" == _* ]] && continue
 		source "$lib" || return 1
 	done
+
+	printf 'scripts:\n'
+	printf '  %s\n' "${script[@]}"
+	read -r -p 'Press Enter to continue...'
 
 	# Set environment and source script
 	# var_os var_build var_version var_method available to CSNG
 	if [[ -f "$script" ]]; then
 		case "$dir" in
 			boot/ct) COMMUNITY_SCRIPTS_URL="file://${CSNG_SCRIPTS_BOOT_DIR}" source "$script" || return 1 ;;
-			ct) COMMUNITY_SCRIPTS_URL="${CSNG_WWW_URL}" source "$script" || return 1 ;;
+			ct) COMMUNITY_SCRIPTS_URL="${CSNG_WWW_URL}" source "${script[@]}" || return 1 ;;
 			tpl/ct) COMMUNITY_SCRIPTS_URL="file://${CSNG_SCRIPTS_TPL_DIR}" source "$script" || return 1 ;;
 		esac
 	else
-		mode=default var_ctid=700 source <(printf '%s\n' "$script") || return 1
+		mode=default source <(printf '%s\n' "$script") || return 1
 	fi
 }
 
 # endregion
-# ============================================================================
 
-# ============================================================================
 # region BACKGROUND EXECUTION
-# ============================================================================
-
 if [[ "${CSNG_BACKGROUND:-0}" == "1" || "${1:-}" == "--background" ]]; then
 	if [[ "${CSNG_BACKGROUND:-0}" != "running" ]]; then
 		[[ "${1:-}" == "--background" ]] && shift
@@ -107,53 +150,13 @@ if [[ "${CSNG_BACKGROUND:-0}" == "1" || "${1:-}" == "--background" ]]; then
 		exit 0
 	fi
 fi
-
 # endregion
-# ============================================================================
 
-# ============================================================================
 # region MAIN
-# ============================================================================
-
 _main() {
-	local arg app method=normal result status=0
-	local tmpdir fifo pid i
-	local -a apps=() methods=() pids=()
-
-	# Parse each app with the method active at its position
-	for arg in "$@"; do
-		case "$arg" in
-			-c | --clone) method=clone ;;
-			-r | --repo) method=repo ;;
-			-t | --template) method=template ;;
-			-u | --update) method=update ;;
-			-d | --debug) dev_mode=keep ;;
-			-dt) dev_mode=keep,trace ;;
-			--*)
-				printf 'Unknown option: %s\n' "$arg" >&2
-				return 2
-				;;
-			*)
-				apps+=("$arg")
-				methods+=("$method")
-				;;
-		esac
-	done
-
-	# Usage instructions
-	if ((${#apps[@]} == 0)); then
-		printf '%s\n' \
-			"Usage: ${0##*/} [OPTIONS] app ..." \
-			"" \
-			"Options:" \
-			"  -c,	--clone			Clone an existing container" \
-			"  -r,	--repo			Create from Community Scripts Repo" \
-			"  -t,	--template		Create a template" \
-			"  -u,	--update		Update an existing container" \
-			"  -d,	--debug			Keep development files" \
-			"  -dt				Keep development files and enable tracing" >&2
-		return 2
-	fi
+	# local app result status=0
+	# local tmpdir fifo pid i
+	# local -a pids=()
 
 	# Single app
 	if ((${#apps[@]} == 1)); then
@@ -166,11 +169,7 @@ _main() {
 
 	# Run all requested apps in parallel, retaining each app's method
 	for ((i = 0; i < ${#apps[@]}; i++)); do
-		app="${apps[i]}"
-		method="${methods[i]}"
-
-		(run_bootstrap "$app" "$method" > "${tmpdir}/$BASHPID.log" 2>&1) &
-
+		(run_bootstrap "${apps[i]}" "${methods[i]}" > "${tmpdir}/$BASHPID.log" 2>&1) &
 		pids+=("$!")
 	done
 
@@ -183,15 +182,13 @@ _main() {
 		fi
 
 		((result == 0)) || status=1
-		cat "${tmpdir}/${pid}.log" 2> /dev/null || true
+		tail -n 8 "${tmpdir}/${pid}.log" 2> /dev/null || true
 	done
 
 	rm -rf "$tmpdir"
 	trap - EXIT
 	return "$status"
 }
+# endregion
 
 _main "$@"
-
-# endregion
-# ============================================================================
