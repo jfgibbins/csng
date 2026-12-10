@@ -169,24 +169,55 @@ Restorable schema SQL: db-schema.sql
 === CSNG CONFIGURATION DATA ===
 
 --- SELECT * FROM csng.appdata_mounts; ---
- id | dataset |   username    | purpose |             destination             | description | enabled 
-----+---------+---------------+---------+-------------------------------------+-------------+---------
-  1 | guest   | seerr         | config  | /etc/seerr                          |             | t
-  2 | storage | seerr         | data    | /opt/seerr/config                   |             | t
- 56 | perf    | seerr         | cache   | /opt/seerr/config/cache             |             | t
- 57 | guest   | seerr         | logs    | /opt/seerr/config/logs              |             | t
-  3 | storage | listsync      | data    | /opt/listsync/data                  |             | t
- 59 | perf    | listsync      | cache   | /opt/listsync/data/images           |             | t
- 60 | guest   | suggestarr    | config  | /opt/suggestarr/config/config_files |             | t
-  4 | storage | suggestarr    | data    | /opt/suggestarr_data                |             | t
-  5 | guest   | radarr        | config  | /var/lib/radarr                     |             | t
-  6 | guest   | sonarr        | config  | /var/lib/sonarr                     |             | t
- 42 | guest   | sportarr      | data    | /opt/sportarr-data                  |             | t
-  9 | guest   | whisparr      | config  | /var/lib/whisparr                   |             | t
- 10 | guest   | whisparr-eros | config  | /var/lib/whisparr-eros              |             | t
-  7 | guest   | lidarr        | config  | /var/lib/lidarr                     |             | t
- 11 | guest   | listenarr     | config  | /opt/listenarr_data                 |             | t
-(15 rows)
+ id  | dataset |     username     | purpose |             destination             | description | enabled 
+-----+---------+------------------+---------+-------------------------------------+-------------+---------
+  42 | guest   | sportarr         | data    | /opt/sportarr-data                  |             | t
+  11 | guest   | listenarr        | config  | /opt/listenarr_data                 |             | t
+ 162 | guest   | postgres         | config  | /etc/postgresql                     |             | t
+ 163 | storage | postgres         | data    | /var/lib/postgresql                 |             | t
+ 164 | guest   | postgres         | logs    | /var/log/postgresql                 |             | t
+   3 | storage | listsync         | data    | /opt/listsync/data                  |             | t
+  59 | perf    | listsync         | cache   | /opt/listsync/data/images           |             | t
+   1 | guest   | seerr            | config  | /etc/seerr                          |             | t
+   2 | storage | seerr            | data    | /opt/seerr/config                   |             | t
+  56 | perf    | seerr            | cache   | /opt/seerr/config/cache             |             | t
+  57 | guest   | seerr            | logs    | /opt/seerr/config/logs              |             | t
+  60 | guest   | suggestarr       | config  | /opt/suggestarr/config/config_files |             | t
+   4 | storage | suggestarr       | data    | /opt/suggestarr_data                |             | t
+   7 | guest   | lidarr           | config  | /var/lib/lidarr                     |             | t
+ 174 | perf    | lidarr           | cache   | /var/lib/lidarr/MediaCover          |             | t
+ 175 | guest   | lidarr           | logs    | /var/lib/lidarr/logs                |             | t
+ 176 | guest   | listenarr        | config  | /opt/listenarr                      |             | t
+ 177 | guest   | listenarr        | data    | /opt/listenarr/database             |             | t
+ 178 | perf    | listenarr        | cache   | /opt/listenarr/cache                |             | t
+ 179 | guest   | listenarr        | logs    | /opt/listenarr/logs                 |             | t
+   5 | guest   | radarr           | config  | /var/lib/radarr                     |             | t
+ 181 | perf    | radarr           | cache   | /var/lib/radarr/MediaCover          |             | t
+ 182 | guest   | radarr           | logs    | /var/lib/radarr/logs                |             | t
+   6 | guest   | sonarr           | config  | /var/lib/sonarr                     |             | t
+ 184 | perf    | sonarr           | cache   | /var/lib/sonarr/MediaCover          |             | t
+ 185 | guest   | sonarr           | logs    | /var/lib/sonarr/logs                |             | t
+ 186 | guest   | sportarr         | config  | /opt/sportarr                       |             | t
+ 187 | guest   | sportarr         | logs    | /opt/sportarr/logs                  |             | t
+   9 | guest   | whisparr         | config  | /var/lib/whisparr                   |             | t
+ 189 | perf    | whisparr         | cache   | /var/lib/whisparr/MediaCover        |             | t
+ 190 | guest   | whisparr         | logs    | /var/lib/whisparr/logs              |             | t
+  10 | guest   | whisparr-eros    | config  | /var/lib/whisparr-eros              |             | t
+ 192 | perf    | whisparr-eros    | cache   | /var/lib/whisparr-eros/MediaCover   |             | t
+ 193 | guest   | whisparr-eros    | logs    | /var/lib/whisparr-eros/logs         |             | t
+ 194 | guest   | deluge           | config  | /var/lib/deluge/.config/deluge      |             | t
+ 195 | guest   | deluge           | logs    | /var/log/deluge                     |             | t
+ 196 | guest   | nzbfast          | config  | /var/lib/nzbfast                    |             | t
+ 197 | storage | nzbfast          | data    | /storage/data                       |             | t
+ 198 | guest   | qbittorrent      | config  | /var/lib/qBittorrent                |             | t
+ 199 | guest   | qbittorrent      | data    | ~/.local/share/qBittorrent          |             | t
+ 200 | guest   | sabnzbd          | config  | ~/.sabnzbd                          |             | t
+ 201 | guest   | apt-cacher-ng    | config  | /etc/apt-cacher-ng                  |             | t
+ 202 | storage | apt-cacher-ng    | data    | /var/cache/apt-cacher-ng            |             | t
+ 203 | guest   | apt-cacher-ng    | logs    | /var/log/apt-cacher-ng              |             | t
+ 204 | guest   | apt-cacher-ultra | config  | /etc/apt-cacher-ultra               |             | t
+ 205 | storage | apt-cacher-ultra | data    | /var/cache/apt-cacher-ultra         |             | t
+(46 rows)
 
 
 --- SELECT * FROM csng.component_dependencies; ---
@@ -196,35 +227,67 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.component_users; ---
-   component   |   username    
----------------+---------------
- seerr         | seerr
- listsync      | listsync
- suggestarr    | suggestarr
- radarr        | radarr
- sonarr        | sonarr
- lidarr        | lidarr
- sportarr      | sportarr
- whisparr      | whisparr
- whisparr-eros | whisparr-eros
- listenarr     | listenarr
-(10 rows)
+    component     |     username     
+------------------+------------------
+ seerr            | seerr
+ listsync         | listsync
+ suggestarr       | suggestarr
+ radarr           | radarr
+ sonarr           | sonarr
+ lidarr           | lidarr
+ sportarr         | sportarr
+ whisparr         | whisparr
+ whisparr-eros    | whisparr-eros
+ listenarr        | listenarr
+ postgres         | postgres
+ deluge           | deluge
+ nzbFast          | nzbfast
+ qbittorrent      | qbittorrent
+ sabnzbd          | sabnzbd
+ apt-cacher-ng    | apt-cacher-ng
+ apt-cacher-ultra | apt-cacher-ultra
+(17 rows)
 
 
 --- SELECT * FROM csng.components; ---
-   component   |               description                | cores | memory | disk | enabled 
----------------+------------------------------------------+-------+--------+------+---------
- seerr         | Seerr media request management           |     1 |      2 |    4 | t
- listsync      | ListSync service                         |     1 |      2 |    4 | t
- suggestarr    | SuggestArr service                       |     1 |      2 |    4 | t
- radarr        | Radarr movie management service          |     2 |      4 |    8 | t
- sonarr        | Sonarr TV management service             |     2 |      4 |    8 | t
- sportarr      | Sportarr sports media management service |     2 |      4 |    8 | t
- whisparr      | Whisparr v2 media management service     |     2 |      4 |    8 | t
- whisparr-eros | Whisparr Eros media management service   |     2 |      4 |    8 | t
- lidarr        | Lidarr music management service          |     2 |      4 |    8 | t
- listenarr     | Listenarr service account                |     2 |      4 |    8 | t
-(10 rows)
+     component      |                                  description                                  | cores | memory | disk | enabled 
+--------------------+-------------------------------------------------------------------------------+-------+--------+------+---------
+ postgres           | PostgreSQL relational database server                                         |     2 |      4 |    8 | t
+ listsync           | List synchronization service                                                  |     1 |      2 |    8 | t
+ seerr              | Media discovery and request management                                        |     1 |      2 |    8 | t
+ suggestarr         | Media recommendation and discovery service                                    |     1 |      2 |    8 | t
+ autobrr            | Real-time torrent release monitoring and download automation                  |     0 |      0 |    0 | t
+ bitMagnet          | BitTorrent DHT crawler, indexer, and search engine                            |     0 |      0 |    0 | t
+ byparr             | Anti-bot challenge-solving proxy for indexers and web services                |     0 |      0 |    0 | t
+ jackett            | Torrent tracker search proxy and indexer API                                  |     0 |      0 |    0 | t
+ ntpMux             | NTP time synchronization and server multiplexing                              |     0 |      0 |    0 | t
+ NzbHydra2          | Usenet and torrent indexer meta-search                                        |     0 |      0 |    0 | t
+ prowlarr           | Usenet and torrent indexer management and synchronization                     |     0 |      0 |    0 | t
+ spottarr           | Spotnet indexer providing Newznab search for *arr applications                |     0 |      0 |    0 | t
+ lidarr             | Music collection management and download automation                           |     2 |      4 |    8 | t
+ listenarr          | Audiobook collection management and download automation                       |     2 |      4 |    8 | t
+ radarr             | Movie collection management and download automation                           |     2 |      4 |    8 | t
+ sonarr             | TV series collection management and download automation                       |     2 |      4 |    8 | t
+ sportarr           | Sports media collection management and download automation                    |     2 |      4 |    8 | t
+ whisparr           | Adult video collection management and download automation                     |     2 |      4 |    8 | t
+ whisparr-eros      | Adult video collection management and download automation                     |     2 |      4 |    8 | t
+ deluge             | BitTorrent download client                                                    |     2 |      4 |    8 | t
+ nzbFast            | Usenet download client                                                        |     2 |      4 |    8 | t
+ qbittorrent        | BitTorrent download client                                                    |     2 |      4 |    8 | t
+ sabnzbd            | Usenet download client                                                        |     2 |      4 |    8 | t
+ pieria             | Self-hosted digital art curation and display server                           |     0 |      0 |    0 | t
+ plex               | Media server for organizing and streaming personal media libraries            |     0 |      0 |    0 | t
+ freeipa            | Centralized identity, authentication, and directory management                |     0 |      0 |    0 | t
+ samba              | SMB/CIFS file and printer sharing server                                      |     0 |      0 |    0 | t
+ bind9              | Authoritative and recursive DNS server                                        |     0 |      0 |    0 | t
+ haproxy            | High-availability load balancer and reverse proxy                             |     0 |      0 |    0 | t
+ haproxy-openmanage | HAProxy configuration and management interface                                |     0 |      0 |    0 | t
+ kea                | DHCP server for dynamic IP address allocation                                 |     0 |      0 |    0 | t
+ technitium-dns     | DNS server with authoritative, recursive, and forwarding capabilities         |     0 |      0 |    0 | t
+ apt-cacher-ng      | APT package download cache and proxy                                          |     1 |      2 |    8 | t
+ apt-cacher-ultra   | APT package download cache and proxy                                          |     1 |      2 |    8 | t
+ gitlab             | Self-hosted DevOps platform for source control, CI/CD, and project management |     0 |      0 |    0 | t
+(35 rows)
 
 
 --- SELECT * FROM csng.container_components; ---
@@ -250,13 +313,17 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.containers; ---
-  hostname  | container_id |      description       | notes | operating_system_id | profile_id | network_id | storage_id |     ip      | interface | unprivileged | template_id 
-------------+--------------+------------------------+-------+---------------------+------------+------------+------------+-------------+-----------+--------------+-------------
- request    |          510 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
- seerr      |          511 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
- listsync   |          512 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
- suggestarr |          513 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
-(4 rows)
+     hostname     | container_id |       description        | notes | operating_system_id | profile_id | network_id | storage_id |     ip      | interface | unprivileged | template_id 
+------------------+--------------+--------------------------+-------+---------------------+------------+------------+------------+-------------+-----------+--------------+-------------
+ request          |          510 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
+ seerr            |          511 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
+ listsync         |          512 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
+ suggestarr       |          513 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
+ apt-cacher-ng    |          404 | Apt-cacher-NG service    |       |                   6 | standard   | default    | guest-lxc  | 10.0.4.4/8  | eth0      | t            | images
+ apt-cacher-ultra |          405 | Apt-cacher-Ultra service |       |                   6 | standard   | default    | guest-lxc  | 10.0.4.5/8  | eth0      | t            | images
+ radarr           |          521 | Radarr                   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.21/8 | eth0      | t            | images
+ sonarr           |          522 | Sonarr                   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.22/8 | eth0      | t            | images
+(8 rows)
 
 
 --- SELECT * FROM csng.deployment_defaults; ---
@@ -408,7 +475,8 @@ Restorable schema SQL: db-schema.sql
  calibre          | 1282 | Calibre content server                   |       | f    | f     | f     | t
  pieria           | 1283 | Pieria art display service               |       | f    | f     | f     | t
  homarr           | 1291 | Homarr service account                   |       | f    | f     | f     | t
-(33 rows)
+ postgres         | 1100 | Postrgres database service               |       | f    | f     | f     | t
+(34 rows)
 
 
 --- SELECT * FROM csng.zfs_datasets; ---
