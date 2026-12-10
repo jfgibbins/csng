@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict E4yRdxR6CuADFr0tWmUD7oRWbOzgMuI0xRjfb0slxFhD8inlb3jYzhCbiy2sJq7
+\restrict ea8h4iJp0nBU47idOi197x9GQpOe8l4gj9MRHQ4UYoNDpRL5Mflu55rsKG2y6b5
 
 -- Dumped from database version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
@@ -107,14 +107,14 @@ CREATE TABLE csng.container_components (
 --
 
 CREATE TABLE csng.users (
-    username text CONSTRAINT users_new_username_not_null NOT NULL,
-    uid integer CONSTRAINT users_new_uid_not_null NOT NULL,
+    username text NOT NULL,
+    uid integer NOT NULL,
     description text,
     email text,
-    home boolean DEFAULT false CONSTRAINT users_new_home_not_null NOT NULL,
-    login boolean DEFAULT false CONSTRAINT users_new_login_not_null NOT NULL,
-    admin boolean DEFAULT false CONSTRAINT users_new_admin_not_null NOT NULL,
-    enabled boolean DEFAULT true CONSTRAINT users_new_enabled_not_null NOT NULL
+    home boolean DEFAULT false NOT NULL,
+    login boolean DEFAULT false NOT NULL,
+    admin boolean DEFAULT false NOT NULL,
+    enabled boolean DEFAULT true NOT NULL
 );
 
 
@@ -178,10 +178,10 @@ CREATE TABLE csng.containers (
     profile_id text,
     network_id text,
     storage_id text,
+    template_id text,
     ip inet,
     interface text DEFAULT 'eth0'::text NOT NULL,
-    unprivileged boolean DEFAULT true NOT NULL,
-    template_id text
+    unprivileged boolean DEFAULT true NOT NULL
 );
 
 
@@ -195,13 +195,12 @@ CREATE VIEW api.ct_appdata_mounts AS
     am.username,
     am.purpose,
     am.destination
-   FROM (((csng.containers c
+   FROM ((((csng.containers c
      JOIN csng.container_components cc ON ((cc.hostname = c.hostname)))
      JOIN csng.component_users cu ON ((cu.component = cc.component)))
      JOIN csng.appdata_mounts am ON ((am.username = cu.username)))
-  WHERE ((cc.component IN ( SELECT components.component
-           FROM csng.components
-          WHERE components.enabled)) AND am.enabled);
+     JOIN csng.components component ON ((component.component = cc.component)))
+  WHERE (component.enabled AND am.enabled);
 
 
 --
@@ -226,9 +225,7 @@ CREATE TABLE csng.directories (
     destination text NOT NULL,
     username text,
     groupname text,
-    mode text,
     read_only boolean DEFAULT false NOT NULL,
-    backup boolean DEFAULT false NOT NULL,
     description text,
     enabled boolean DEFAULT true NOT NULL
 );
@@ -393,7 +390,7 @@ CREATE VIEW api.ct_resources AS
 CREATE VIEW api.ct_storage AS
  SELECT hostname,
     jsonb_build_array(storage_id, template_id) AS storage_args
-   FROM csng.containers c
+   FROM csng.containers
   WHERE ((storage_id IS NOT NULL) AND (template_id IS NOT NULL));
 
 
@@ -537,16 +534,6 @@ CREATE TABLE csng.storage (
     description text,
     content text[] NOT NULL,
     enabled boolean DEFAULT true NOT NULL
-);
-
-
---
--- Name: storage_template; Type: TABLE; Schema: csng; Owner: -
---
-
-CREATE TABLE csng.storage_template (
-    storage_id text NOT NULL,
-    template_storage_id text NOT NULL
 );
 
 
@@ -749,14 +736,6 @@ ALTER TABLE ONLY csng.resource_profiles
 
 ALTER TABLE ONLY csng.storage
     ADD CONSTRAINT storage_pkey PRIMARY KEY (storage_id);
-
-
---
--- Name: storage_template storage_template_pkey; Type: CONSTRAINT; Schema: csng; Owner: -
---
-
-ALTER TABLE ONLY csng.storage_template
-    ADD CONSTRAINT storage_template_pkey PRIMARY KEY (storage_id);
 
 
 --
@@ -1023,22 +1002,6 @@ ALTER TABLE ONLY csng.package_components
 
 
 --
--- Name: storage_template storage_template_storage_id_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
---
-
-ALTER TABLE ONLY csng.storage_template
-    ADD CONSTRAINT storage_template_storage_id_fkey FOREIGN KEY (storage_id) REFERENCES csng.storage(storage_id);
-
-
---
--- Name: storage_template storage_template_template_storage_id_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
---
-
-ALTER TABLE ONLY csng.storage_template
-    ADD CONSTRAINT storage_template_template_storage_id_fkey FOREIGN KEY (template_storage_id) REFERENCES csng.storage(storage_id);
-
-
---
 -- Name: user_groups user_groups_groupname_fkey; Type: FK CONSTRAINT; Schema: csng; Owner: -
 --
 
@@ -1058,5 +1021,5 @@ ALTER TABLE ONLY csng.user_groups
 -- PostgreSQL database dump complete
 --
 
-\unrestrict E4yRdxR6CuADFr0tWmUD7oRWbOzgMuI0xRjfb0slxFhD8inlb3jYzhCbiy2sJq7
+\unrestrict ea8h4iJp0nBU47idOi197x9GQpOe8l4gj9MRHQ4UYoNDpRL5Mflu55rsKG2y6b5
 

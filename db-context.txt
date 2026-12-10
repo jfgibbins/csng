@@ -32,106 +32,104 @@ Restorable schema SQL: db-schema.sql
  csng   | packages               | table
  csng   | resource_profiles      | table
  csng   | storage                | table
- csng   | storage_template       | table
  csng   | tags                   | table
  csng   | user_groups            | table
  csng   | users                  | table
  csng   | zfs_datasets           | table
-(34 rows)
+(33 rows)
 
- schemaname |     viewname      |                                 definition                                 
-------------+-------------------+----------------------------------------------------------------------------
- api        | ct_accounts       |  SELECT DISTINCT cc.hostname,                                             +
-            |                   |     u.username,                                                           +
-            |                   |     u.uid,                                                                +
-            |                   |     u.description,                                                        +
-            |                   |     u.email,                                                              +
-            |                   |     u.home,                                                               +
-            |                   |     u.login,                                                              +
-            |                   |     u.admin                                                               +
-            |                   |    FROM (((csng.container_components cc                                   +
-            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
-            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
-            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                   +
+ schemaname |     viewname      |                                   definition                                   
+------------+-------------------+--------------------------------------------------------------------------------
+ api        | ct_accounts       |  SELECT DISTINCT cc.hostname,                                                 +
+            |                   |     u.username,                                                               +
+            |                   |     u.uid,                                                                    +
+            |                   |     u.description,                                                            +
+            |                   |     u.email,                                                                  +
+            |                   |     u.home,                                                                   +
+            |                   |     u.login,                                                                  +
+            |                   |     u.admin                                                                   +
+            |                   |    FROM (((csng.container_components cc                                       +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))                +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))         +
+            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                       +
             |                   |   WHERE (c.enabled AND u.enabled);
- api        | ct_admins         |  SELECT username,                                                         +
-            |                   |     uid,                                                                  +
-            |                   |     description                                                           +
-            |                   |    FROM csng.users                                                        +
+ api        | ct_admins         |  SELECT username,                                                             +
+            |                   |     uid,                                                                      +
+            |                   |     description                                                               +
+            |                   |    FROM csng.users                                                            +
             |                   |   WHERE ((admin = true) AND (enabled = true));
- api        | ct_appdata_mounts |  SELECT c.hostname,                                                       +
-            |                   |     am.dataset,                                                           +
-            |                   |     am.username,                                                          +
-            |                   |     am.purpose,                                                           +
-            |                   |     am.destination                                                        +
-            |                   |    FROM (((csng.containers c                                              +
-            |                   |      JOIN csng.container_components cc ON ((cc.hostname = c.hostname)))   +
-            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
-            |                   |      JOIN csng.appdata_mounts am ON ((am.username = cu.username)))        +
-            |                   |   WHERE ((cc.component IN ( SELECT components.component                   +
-            |                   |            FROM csng.components                                           +
-            |                   |           WHERE components.enabled)) AND am.enabled);
- api        | ct_apps           |  SELECT cc.hostname,                                                      +
-            |                   |     cc.component                                                          +
-            |                   |    FROM (csng.container_components cc                                     +
-            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
+ api        | ct_appdata_mounts |  SELECT c.hostname,                                                           +
+            |                   |     am.dataset,                                                               +
+            |                   |     am.username,                                                              +
+            |                   |     am.purpose,                                                               +
+            |                   |     am.destination                                                            +
+            |                   |    FROM ((((csng.containers c                                                 +
+            |                   |      JOIN csng.container_components cc ON ((cc.hostname = c.hostname)))       +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))         +
+            |                   |      JOIN csng.appdata_mounts am ON ((am.username = cu.username)))            +
+            |                   |      JOIN csng.components component ON ((component.component = cc.component)))+
+            |                   |   WHERE (component.enabled AND am.enabled);
+ api        | ct_apps           |  SELECT cc.hostname,                                                          +
+            |                   |     cc.component                                                              +
+            |                   |    FROM (csng.container_components cc                                         +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))                +
             |                   |   WHERE c.enabled;
- api        | ct_directories    |  SELECT source,                                                           +
-            |                   |     destination,                                                          +
-            |                   |     read_only                                                             +
-            |                   |    FROM csng.directories                                                  +
+ api        | ct_directories    |  SELECT source,                                                               +
+            |                   |     destination,                                                              +
+            |                   |     read_only                                                                 +
+            |                   |    FROM csng.directories                                                      +
             |                   |   WHERE enabled;
- api        | ct_groups         |  SELECT DISTINCT cc.hostname,                                             +
-            |                   |     g.groupname,                                                          +
-            |                   |     g.gid,                                                                +
-            |                   |     g.description                                                         +
-            |                   |    FROM (((((csng.container_components cc                                 +
-            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
-            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
-            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                   +
-            |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))            +
-            |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                +
+ api        | ct_groups         |  SELECT DISTINCT cc.hostname,                                                 +
+            |                   |     g.groupname,                                                              +
+            |                   |     g.gid,                                                                    +
+            |                   |     g.description                                                             +
+            |                   |    FROM (((((csng.container_components cc                                     +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))                +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))         +
+            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                       +
+            |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))                +
+            |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                    +
             |                   |   WHERE (c.enabled AND u.enabled AND g.enabled);
- api        | ct_id             |  SELECT hostname,                                                         +
-            |                   |     container_id                                                          +
+ api        | ct_id             |  SELECT hostname,                                                             +
+            |                   |     container_id                                                              +
             |                   |    FROM csng.containers;
- api        | ct_network        |  SELECT n.bridge,                                                         +
-            |                   |     c.ip AS address,                                                      +
-            |                   |     n.gateway,                                                            +
-            |                   |     n.vlan,                                                               +
-            |                   |     c.interface,                                                          +
-            |                   |     c.hostname                                                            +
-            |                   |    FROM (csng.containers c                                                +
-            |                   |      JOIN csng.networks n ON ((n.network_id = c.network_id)))             +
+ api        | ct_network        |  SELECT n.bridge,                                                             +
+            |                   |     c.ip AS address,                                                          +
+            |                   |     n.gateway,                                                                +
+            |                   |     n.vlan,                                                                   +
+            |                   |     c.interface,                                                              +
+            |                   |     c.hostname                                                                +
+            |                   |    FROM (csng.containers c                                                    +
+            |                   |      JOIN csng.networks n ON ((n.network_id = c.network_id)))                 +
             |                   |   WHERE (c.network_id IS NOT NULL);
- api        | ct_os             |  SELECT os.os,                                                            +
-            |                   |     os.version,                                                           +
-            |                   |     os.build,                                                             +
-            |                   |     c.hostname                                                            +
-            |                   |    FROM (csng.containers c                                                +
+ api        | ct_os             |  SELECT os.os,                                                                +
+            |                   |     os.version,                                                               +
+            |                   |     os.build,                                                                 +
+            |                   |     c.hostname                                                                +
+            |                   |    FROM (csng.containers c                                                    +
             |                   |      JOIN csng.operating_systems os ON ((os.id = c.operating_system_id)));
- api        | ct_resources      |  SELECT rp.cores,                                                         +
-            |                   |     rp.memory,                                                            +
-            |                   |     rp.disk,                                                              +
-            |                   |     c.hostname                                                            +
-            |                   |    FROM (csng.containers c                                                +
+ api        | ct_resources      |  SELECT rp.cores,                                                             +
+            |                   |     rp.memory,                                                                +
+            |                   |     rp.disk,                                                                  +
+            |                   |     c.hostname                                                                +
+            |                   |    FROM (csng.containers c                                                    +
             |                   |      JOIN csng.resource_profiles rp ON ((rp.profile_id = c.profile_id)));
- api        | ct_storage        |  SELECT hostname,                                                         +
-            |                   |     jsonb_build_array(storage_id, template_id) AS storage_args            +
-            |                   |    FROM csng.containers c                                                 +
+ api        | ct_storage        |  SELECT hostname,                                                             +
+            |                   |     jsonb_build_array(storage_id, template_id) AS storage_args                +
+            |                   |    FROM csng.containers                                                       +
             |                   |   WHERE ((storage_id IS NOT NULL) AND (template_id IS NOT NULL));
- api        | ct_tags           |  SELECT hostname,                                                         +
-            |                   |     tag                                                                   +
+ api        | ct_tags           |  SELECT hostname,                                                             +
+            |                   |     tag                                                                       +
             |                   |    FROM csng.container_tags;
- api        | ct_user_groups    |  SELECT DISTINCT cc.hostname,                                             +
-            |                   |     ug.username,                                                          +
-            |                   |     ug.groupname                                                          +
-            |                   |    FROM (((((csng.container_components cc                                 +
-            |                   |      JOIN csng.components c ON ((c.component = cc.component)))            +
-            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))     +
-            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                   +
-            |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))            +
-            |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                +
+ api        | ct_user_groups    |  SELECT DISTINCT cc.hostname,                                                 +
+            |                   |     ug.username,                                                              +
+            |                   |     ug.groupname                                                              +
+            |                   |    FROM (((((csng.container_components cc                                     +
+            |                   |      JOIN csng.components c ON ((c.component = cc.component)))                +
+            |                   |      JOIN csng.component_users cu ON ((cu.component = cc.component)))         +
+            |                   |      JOIN csng.users u ON ((u.username = cu.username)))                       +
+            |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))                +
+            |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                    +
             |                   |   WHERE (c.enabled AND u.enabled AND g.enabled);
 (13 rows)
 
@@ -169,55 +167,53 @@ Restorable schema SQL: db-schema.sql
 === CSNG CONFIGURATION DATA ===
 
 --- SELECT * FROM csng.appdata_mounts; ---
- id  | dataset |     username     | purpose |             destination             | description | enabled 
------+---------+------------------+---------+-------------------------------------+-------------+---------
-  42 | guest   | sportarr         | data    | /opt/sportarr-data                  |             | t
-  11 | guest   | listenarr        | config  | /opt/listenarr_data                 |             | t
- 162 | guest   | postgres         | config  | /etc/postgresql                     |             | t
- 163 | storage | postgres         | data    | /var/lib/postgresql                 |             | t
- 164 | guest   | postgres         | logs    | /var/log/postgresql                 |             | t
-   3 | storage | listsync         | data    | /opt/listsync/data                  |             | t
-  59 | perf    | listsync         | cache   | /opt/listsync/data/images           |             | t
-   1 | guest   | seerr            | config  | /etc/seerr                          |             | t
-   2 | storage | seerr            | data    | /opt/seerr/config                   |             | t
-  56 | perf    | seerr            | cache   | /opt/seerr/config/cache             |             | t
-  57 | guest   | seerr            | logs    | /opt/seerr/config/logs              |             | t
-  60 | guest   | suggestarr       | config  | /opt/suggestarr/config/config_files |             | t
-   4 | storage | suggestarr       | data    | /opt/suggestarr_data                |             | t
-   7 | guest   | lidarr           | config  | /var/lib/lidarr                     |             | t
- 174 | perf    | lidarr           | cache   | /var/lib/lidarr/MediaCover          |             | t
- 175 | guest   | lidarr           | logs    | /var/lib/lidarr/logs                |             | t
- 176 | guest   | listenarr        | config  | /opt/listenarr                      |             | t
- 177 | guest   | listenarr        | data    | /opt/listenarr/database             |             | t
- 178 | perf    | listenarr        | cache   | /opt/listenarr/cache                |             | t
- 179 | guest   | listenarr        | logs    | /opt/listenarr/logs                 |             | t
-   5 | guest   | radarr           | config  | /var/lib/radarr                     |             | t
- 181 | perf    | radarr           | cache   | /var/lib/radarr/MediaCover          |             | t
- 182 | guest   | radarr           | logs    | /var/lib/radarr/logs                |             | t
-   6 | guest   | sonarr           | config  | /var/lib/sonarr                     |             | t
- 184 | perf    | sonarr           | cache   | /var/lib/sonarr/MediaCover          |             | t
- 185 | guest   | sonarr           | logs    | /var/lib/sonarr/logs                |             | t
- 186 | guest   | sportarr         | config  | /opt/sportarr                       |             | t
- 187 | guest   | sportarr         | logs    | /opt/sportarr/logs                  |             | t
-   9 | guest   | whisparr         | config  | /var/lib/whisparr                   |             | t
- 189 | perf    | whisparr         | cache   | /var/lib/whisparr/MediaCover        |             | t
- 190 | guest   | whisparr         | logs    | /var/lib/whisparr/logs              |             | t
-  10 | guest   | whisparr-eros    | config  | /var/lib/whisparr-eros              |             | t
- 192 | perf    | whisparr-eros    | cache   | /var/lib/whisparr-eros/MediaCover   |             | t
- 193 | guest   | whisparr-eros    | logs    | /var/lib/whisparr-eros/logs         |             | t
- 194 | guest   | deluge           | config  | /var/lib/deluge/.config/deluge      |             | t
- 195 | guest   | deluge           | logs    | /var/log/deluge                     |             | t
- 196 | guest   | nzbfast          | config  | /var/lib/nzbfast                    |             | t
- 197 | storage | nzbfast          | data    | /storage/data                       |             | t
- 198 | guest   | qbittorrent      | config  | /var/lib/qBittorrent                |             | t
- 199 | guest   | qbittorrent      | data    | ~/.local/share/qBittorrent          |             | t
- 200 | guest   | sabnzbd          | config  | ~/.sabnzbd                          |             | t
- 201 | guest   | apt-cacher-ng    | config  | /etc/apt-cacher-ng                  |             | t
- 202 | storage | apt-cacher-ng    | data    | /var/cache/apt-cacher-ng            |             | t
- 203 | guest   | apt-cacher-ng    | logs    | /var/log/apt-cacher-ng              |             | t
- 204 | guest   | apt-cacher-ultra | config  | /etc/apt-cacher-ultra               |             | t
- 205 | storage | apt-cacher-ultra | data    | /var/cache/apt-cacher-ultra         |             | t
-(46 rows)
+ id | dataset |     username     | purpose |             destination             | description | enabled 
+----+---------+------------------+---------+-------------------------------------+-------------+---------
+  1 | guest   | postgres         | config  | /etc/postgresql                     |             | t
+  2 | storage | postgres         | data    | /var/lib/postgresql                 |             | t
+  3 | guest   | postgres         | logs    | /var/log/postgresql                 |             | t
+  4 | storage | listsync         | data    | /opt/listsync/data                  |             | t
+  5 | perf    | listsync         | cache   | /opt/listsync/data/images           |             | t
+  6 | guest   | seerr            | config  | /etc/seerr                          |             | t
+  7 | storage | seerr            | data    | /opt/seerr/config                   |             | t
+  8 | perf    | seerr            | cache   | /opt/seerr/config/cache             |             | t
+  9 | guest   | seerr            | logs    | /opt/seerr/config/logs              |             | t
+ 10 | guest   | suggestarr       | config  | /opt/suggestarr/config/config_files |             | t
+ 11 | storage | suggestarr       | data    | /opt/suggestarr_data                |             | t
+ 12 | guest   | lidarr           | config  | /var/lib/lidarr                     |             | t
+ 13 | perf    | lidarr           | cache   | /var/lib/lidarr/MediaCover          |             | t
+ 14 | guest   | lidarr           | logs    | /var/lib/lidarr/logs                |             | t
+ 15 | guest   | listenarr        | config  | /opt/listenarr                      |             | t
+ 16 | guest   | listenarr        | data    | /opt/listenarr/database             |             | t
+ 17 | perf    | listenarr        | cache   | /opt/listenarr/cache                |             | t
+ 18 | guest   | listenarr        | logs    | /opt/listenarr/logs                 |             | t
+ 19 | guest   | radarr           | config  | /var/lib/radarr                     |             | t
+ 20 | perf    | radarr           | cache   | /var/lib/radarr/MediaCover          |             | t
+ 21 | guest   | radarr           | logs    | /var/lib/radarr/logs                |             | t
+ 22 | guest   | sonarr           | config  | /var/lib/sonarr                     |             | t
+ 23 | perf    | sonarr           | cache   | /var/lib/sonarr/MediaCover          |             | t
+ 24 | guest   | sonarr           | logs    | /var/lib/sonarr/logs                |             | t
+ 25 | guest   | sportarr         | config  | /opt/sportarr                       |             | t
+ 26 | guest   | sportarr         | logs    | /opt/sportarr/logs                  |             | t
+ 27 | guest   | whisparr         | config  | /var/lib/whisparr                   |             | t
+ 28 | perf    | whisparr         | cache   | /var/lib/whisparr/MediaCover        |             | t
+ 29 | guest   | whisparr         | logs    | /var/lib/whisparr/logs              |             | t
+ 30 | guest   | whisparr-eros    | config  | /var/lib/whisparr-eros              |             | t
+ 31 | perf    | whisparr-eros    | cache   | /var/lib/whisparr-eros/MediaCover   |             | t
+ 32 | guest   | whisparr-eros    | logs    | /var/lib/whisparr-eros/logs         |             | t
+ 33 | guest   | deluge           | config  | /var/lib/deluge/.config/deluge      |             | t
+ 34 | guest   | deluge           | logs    | /var/log/deluge                     |             | t
+ 35 | guest   | nzbfast          | config  | /var/lib/nzbfast                    |             | t
+ 36 | storage | nzbfast          | data    | /storage/data                       |             | t
+ 37 | guest   | qbittorrent      | config  | /var/lib/qBittorrent                |             | t
+ 38 | guest   | qbittorrent      | data    | ~/.local/share/qBittorrent          |             | t
+ 39 | guest   | sabnzbd          | config  | ~/.sabnzbd                          |             | t
+ 40 | guest   | apt-cacher-ng    | config  | /etc/apt-cacher-ng                  |             | t
+ 41 | storage | apt-cacher-ng    | data    | /var/cache/apt-cacher-ng            |             | t
+ 42 | guest   | apt-cacher-ng    | logs    | /var/log/apt-cacher-ng              |             | t
+ 43 | guest   | apt-cacher-ultra | config  | /etc/apt-cacher-ultra               |             | t
+ 44 | storage | apt-cacher-ultra | data    | /var/cache/apt-cacher-ultra         |             | t
+(44 rows)
 
 
 --- SELECT * FROM csng.component_dependencies; ---
@@ -229,17 +225,17 @@ Restorable schema SQL: db-schema.sql
 --- SELECT * FROM csng.component_users; ---
     component     |     username     
 ------------------+------------------
- seerr            | seerr
+ postgres         | postgres
  listsync         | listsync
+ seerr            | seerr
  suggestarr       | suggestarr
+ lidarr           | lidarr
+ listenarr        | listenarr
  radarr           | radarr
  sonarr           | sonarr
- lidarr           | lidarr
  sportarr         | sportarr
  whisparr         | whisparr
  whisparr-eros    | whisparr-eros
- listenarr        | listenarr
- postgres         | postgres
  deluge           | deluge
  nzbFast          | nzbfast
  qbittorrent      | qbittorrent
@@ -291,39 +287,59 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.container_components; ---
-  hostname  | component  
-------------+------------
- request    | seerr
- request    | listsync
- request    | suggestarr
- seerr      | seerr
- listsync   | listsync
- suggestarr | suggestarr
-(6 rows)
+ hostname | component 
+----------+-----------
+(0 rows)
 
 
 --- SELECT * FROM csng.container_tags; ---
-  hostname  |       tag       
-------------+-----------------
- request    | htpc-1a-request
- seerr      | htpc-1a-request
- listsync   | htpc-1a-request
- suggestarr | htpc-1a-request
-(4 rows)
+ hostname | tag 
+----------+-----
+(0 rows)
 
 
 --- SELECT * FROM csng.containers; ---
-     hostname     | container_id |       description        | notes | operating_system_id | profile_id | network_id | storage_id |     ip      | interface | unprivileged | template_id 
-------------------+--------------+--------------------------+-------+---------------------+------------+------------+------------+-------------+-----------+--------------+-------------
- request          |          510 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
- seerr            |          511 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
- listsync         |          512 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
- suggestarr       |          513 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
- apt-cacher-ng    |          404 | Apt-cacher-NG service    |       |                   6 | standard   | default    | guest-lxc  | 10.0.4.4/8  | eth0      | t            | images
- apt-cacher-ultra |          405 | Apt-cacher-Ultra service |       |                   6 | standard   | default    | guest-lxc  | 10.0.4.5/8  | eth0      | t            | images
- radarr           |          521 | Radarr                   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.21/8 | eth0      | t            | images
- sonarr           |          522 | Sonarr                   |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.22/8 | eth0      | t            | images
-(8 rows)
+     hostname     | container_id |       description        | notes | operating_system_id | profile_id | network_id | storage_id | template_id |      ip      | interface | unprivileged 
+------------------+--------------+--------------------------+-------+---------------------+------------+------------+------------+-------------+--------------+-----------+--------------
+ apt-cacher-ng    |          404 | Apt-cacher-NG service    |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.4.4/8   | eth0      | t
+ apt-cacher-ultra |          405 | Apt-cacher-Ultra service |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.4.5/8   | eth0      | t
+ homarr           |         1510 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.10/8 | eth0      | t
+ seerr            |         1511 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.11/8 | eth0      | t
+ listsync         |         1512 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.12/8 | eth0      | t
+ suggestarr       |         1513 | Media request services   |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.13/8 | eth0      | t
+ prowlarr         |         1521 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.21/8 | eth0      | t
+ jackett          |         1522 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.22/8 | eth0      | t
+ bitmagnet        |         1523 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.23/8 | eth0      | t
+ nzbhydra2        |         1524 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.24/8 | eth0      | t
+ ntpmux           |         1525 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.25/8 | eth0      | t
+ autobrr          |         1526 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.26/8 | eth0      | t
+ proxarr          |         1527 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.27/8 | eth0      | t
+ byparr           |         1528 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.28/8 | eth0      | t
+ spotarr          |         1529 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.29/8 | eth0      | t
+ scryer           |         1530 | Scryer                   |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.30/8 | eth0      | t
+ radarr           |         1531 | Radarr                   |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.31/8 | eth0      | t
+ sonarr           |         1532 | Sonarr                   |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.32/8 | eth0      | t
+ sportarr         |         1533 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.33/8 | eth0      | t
+ whisparr         |         1534 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.34/8 | eth0      | t
+ whisparr-eros    |         1535 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.35/8 | eth0      | t
+ lidarr           |         1536 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.36/8 | eth0      | t
+ listenarr        |         1537 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.37/8 | eth0      | t
+ weaver           |         1540 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.40/8 | eth0      | t
+ sabnzbd          |         1541 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.41/8 | eth0      | t
+ nzbfast          |         1542 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.42/8 | eth0      | t
+ qbittorrent      |         1543 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.43/8 | eth0      | t
+ deluge           |         1544 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.44/8 | eth0      | t
+ tidarr           |         1569 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.69/8 | eth0      | t
+ bazarr           |         1579 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.79/8 | eth0      | t
+ pieria           |         1589 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.89/8 | eth0      | t
+ plex             |         1591 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.91/8 | eth0      | t
+ emby             |         1592 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.92/8 | eth0      | t
+ jellyfin         |         1593 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.93/8 | eth0      | t
+ calibre          |         1594 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.94/8 | eth0      | t
+ dispatcharr      |         1595 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.95/8 | eth0      | t
+ ersatztv         |         1596 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.96/8 | eth0      | t
+ tunarr           |         1597 |                          |       |                   6 | standard   | default    | guest-lxc  | images      | 10.0.15.97/8 | eth0      | t
+(38 rows)
 
 
 --- SELECT * FROM csng.deployment_defaults; ---
@@ -333,10 +349,12 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.directories; ---
- id | source | destination | username | groupname | mode | read_only | backup | description | enabled 
-----+--------+-------------+----------+-----------+------+-----------+--------+-------------+---------
-  1 | /media | /media      |          | media     |      | f         | f      |             | t
-(1 row)
+ id |       source       |  destination  | username | groupname | read_only | description | enabled 
+----+--------------------+---------------+----------+-----------+-----------+-------------+---------
+  1 | /media             | /media        |          | media     | f         |             | t
+  2 | /media/plex/movies | /media/movies | plex     |           | f         |             | t
+  3 | /media/plex/tv     | /media/tv     | plex     |           | f         |             | t
+(3 rows)
 
 
 --- SELECT * FROM csng.groups; ---
@@ -393,10 +411,10 @@ Restorable schema SQL: db-schema.sql
  profile_id |   name   |         description         | cores | memory | disk | enabled 
 ------------+----------+-----------------------------+-------+--------+------+---------
  nano       | Spark    | Minimal workloads           |     1 |      1 |    4 | t
- micro      | Ember    | Lightweight workloads       |     2 |      2 |    8 | t
- standard   | Atlas    | General-purpose workloads   |     4 |      4 |   16 | t
- advanced   | Titan    | Compute-intensive workloads |     6 |      6 |   24 | t
- extreme    | Colossus | Heavy workloads             |     8 |      8 |   32 | t
+ micro      | Ember    | Lightweight workloads       |     1 |      2 |    8 | t
+ standard   | Atlas    | General-purpose workloads   |     2 |      4 |   16 | t
+ advanced   | Titan    | Compute-intensive workloads |     3 |      6 |   24 | t
+ extreme    | Colossus | Heavy workloads             |     4 |      8 |   32 | t
 (5 rows)
 
 
@@ -411,17 +429,12 @@ Restorable schema SQL: db-schema.sql
 (5 rows)
 
 
---- SELECT * FROM csng.storage_template; ---
- storage_id | template_storage_id 
-------------+---------------------
-(0 rows)
-
-
 --- SELECT * FROM csng.tags; ---
          tag          |        description        | enabled 
 ----------------------+---------------------------+---------
+ infra                | Infrastructure services   | t
  htpc-1a-request      | Request services          | t
- htpc-1b-indexer      | Indexer services          | t
+ htpc-1b-index        | Indexer services          | t
  htpc-1c-mediamanager | Media management services | t
  htpc-1d-download     | Download services         | t
  htpc-2a-preprocess   | Pre-processing services   | t
@@ -429,7 +442,7 @@ Restorable schema SQL: db-schema.sql
  htpc-2c-postprocess  | Post-processing services  | t
  htpc-3a-library      | Media library services    | t
  htpc-3b-mediaserver  | Media server services     | t
-(9 rows)
+(10 rows)
 
 
 --- SELECT * FROM csng.user_groups; ---
