@@ -72,9 +72,7 @@ CREATE TABLE IF NOT EXISTS csng.directories (
     destination         text NOT NULL,
     username            text REFERENCES csng.users(username) ON DELETE RESTRICT,
     groupname           text REFERENCES csng.groups(groupname) ON DELETE RESTRICT,
-    mode                text,
     read_only           boolean NOT NULL DEFAULT false,
-    backup              boolean NOT NULL DEFAULT false,
     description         text,
     enabled             boolean NOT NULL DEFAULT true,
     UNIQUE (source, destination)

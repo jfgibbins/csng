@@ -9,7 +9,7 @@ var_ctid="691"
 var_net="10.0.0.91/8"
 
 # Service accounts
-create_service_account postgres 1100 "PostreSQL sevice account"
+create_service_account postgres 1100 "PostgreSQL sevice account"
 
 # Bind mounts
 create_bind_mount postgres \

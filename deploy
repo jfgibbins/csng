@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# region UPDATE MANIFEST
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/vars/csng.env"
+find "$CSNG_APP_DIR" -type f \
+	\( -name '*.sh' -o -name '*.svc' -o -name '*.lib' \) \
+	! -path '*/files/*' \
+	-printf '%f %P\n' |
+	sort > "$CSNG_APP_DIR/.manifest"
+# endregion
 
 # region ARGUMENT PARSING
 method=normal
@@ -44,8 +53,6 @@ fi
 # endregion
 
 # region CSNG BOOTSTRAP ORCHESTRATOR
-source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/vars/csng.env"
-
 run_bootstrap() {
 	local app="${1:?Usage: ${0##*/} <app>}"
 	local var_method="${2:-normal}"
@@ -86,7 +93,7 @@ run_bootstrap() {
 
 	# Normal mode: use the universal installer when no exact match exists
 	if [[ -z "$script" && "$var_method" == normal ]]; then
-		script=("${CSNG_SCRIPTS_DIR}/ct/install.sh" "$app")
+		script=("${CSNG_SCRIPTS_DIR}/ct/universal.sh" "$app")
 	fi
 
 	# Pattern-based fallback for explicit template operations

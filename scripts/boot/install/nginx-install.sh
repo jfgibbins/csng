@@ -331,15 +331,10 @@ server {
 
 	server_tokens off;
 
-	location ^~ /app/ {
+	location ^~ /apps/ {
 		limit_except GET HEAD {
 			deny all;
 		}
-
-		autoindex on;
-		autoindex_format json;
-		autoindex_exact_size off;
-		autoindex_localtime on;
 	}
 
 	location / {

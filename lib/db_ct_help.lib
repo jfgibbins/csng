@@ -1,3 +1,24 @@
+# Database deployment configuration
+CSNG_POSTGREST_URL="${CSNG_POSTGREST_URL:-http://10.0.0.91:3000}"
+: "${CSNG_API_URL:=${CSNG_POSTGREST_URL}}"
+
+cs_api_get() {
+	local resource="$1"
+	local filter="$2"
+
+	http_get "${CSNG_API_URL}/${resource}" \
+		--get \
+		--data-urlencode "select=*" \
+		--data-urlencode "$filter"
+}
+
+db_ct_id() {
+	local d
+
+	d="$(cs_api_get ct_id "hostname=eq.${APP}")" || return $?
+	ct_id "$(jq -er '.[0].container_id' <<< "$d")"
+}
+
 # db_ct_network BRIDGE ADDRESS GATEWAY VLAN INTERFACE SUBNET
 db_ct_network() {
 	local d

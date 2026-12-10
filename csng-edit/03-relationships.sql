@@ -37,9 +37,4 @@ CREATE TABLE IF NOT EXISTS csng.user_groups (
     PRIMARY KEY (username, groupname)
 );
 
-CREATE TABLE IF NOT EXISTS csng.storage_template (
-    storage_id          text PRIMARY KEY REFERENCES csng.storage(storage_id) ON DELETE CASCADE,
-    template_storage_id text NOT NULL REFERENCES csng.storage(storage_id) ON DELETE RESTRICT
-);
-
 COMMIT;

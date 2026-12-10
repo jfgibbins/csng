@@ -12,6 +12,10 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE VIEW api.ct_id AS
+SELECT hostname, container_id
+FROM csng.containers;
+
 CREATE OR REPLACE VIEW api.ct_os AS
 SELECT os.os, os.version, os.build, c.hostname
 FROM csng.containers c

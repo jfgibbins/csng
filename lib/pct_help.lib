@@ -601,7 +601,6 @@ build_container() {
 
 			_pct_remove "$id" || return 1
 		done
-		ct_tag "test"
 		cs_reserve_ctid $var_ctid
 	fi
 

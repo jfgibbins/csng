@@ -41,6 +41,7 @@ cs_script_header() {
 }
 
 cs_script_body() {
+	db_ct_id
 	db_ct_os
 	db_ct_resources
 	db_ct_tag

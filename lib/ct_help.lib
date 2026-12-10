@@ -1,3 +1,8 @@
+# ct_id CONTAINER_ID
+ct_id() {
+	var_ctid="$1"
+}
+
 # ct_network BRIDGE ADDRESS GATEWAY VLAN INTERFACE
 ct_network() {
 	local bridge="$1" address="$2"

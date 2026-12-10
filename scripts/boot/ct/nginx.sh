@@ -19,7 +19,7 @@ create_bind_mount www-data \
 	guest homepage /var/lib/homepage
 
 add_bind_mount \
-	"${CSNG_APP_DIR}" /var/www/app ro \
+	"${CSNG_APP_DIR}" /var/www/apps ro \
 	"${CSNG_SCRIPTS_DIR}/ct" /var/www/ct ro \
 	"${CSNG_SCRIPTS_DIR}/install" /var/www/install ro
 
