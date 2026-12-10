@@ -9,6 +9,7 @@ Restorable schema SQL: db-schema.sql
  api    | ct_apps                | view
  api    | ct_directories         | view
  api    | ct_groups              | view
+ api    | ct_id                  | view
  api    | ct_network             | view
  api    | ct_os                  | view
  api    | ct_resources           | view
@@ -36,7 +37,7 @@ Restorable schema SQL: db-schema.sql
  csng   | user_groups            | table
  csng   | users                  | table
  csng   | zfs_datasets           | table
-(33 rows)
+(34 rows)
 
  schemaname |     viewname      |                                 definition                                 
 ------------+-------------------+----------------------------------------------------------------------------
@@ -91,6 +92,9 @@ Restorable schema SQL: db-schema.sql
             |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))            +
             |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                +
             |                   |   WHERE (c.enabled AND u.enabled AND g.enabled);
+ api        | ct_id             |  SELECT hostname,                                                         +
+            |                   |     container_id                                                          +
+            |                   |    FROM csng.containers;
  api        | ct_network        |  SELECT n.bridge,                                                         +
             |                   |     c.ip AS address,                                                      +
             |                   |     n.gateway,                                                            +
@@ -129,7 +133,7 @@ Restorable schema SQL: db-schema.sql
             |                   |      JOIN csng.user_groups ug ON ((ug.username = u.username)))            +
             |                   |      JOIN csng.groups g ON ((g.groupname = ug.groupname)))                +
             |                   |   WHERE (c.enabled AND u.enabled AND g.enabled);
-(12 rows)
+(13 rows)
 
 
 === TRIGGER DEFINITIONS ===
@@ -165,20 +169,24 @@ Restorable schema SQL: db-schema.sql
 === CSNG CONFIGURATION DATA ===
 
 --- SELECT * FROM csng.appdata_mounts; ---
- id | dataset |   username    | purpose |      destination       | description | enabled 
-----+---------+---------------+---------+------------------------+-------------+---------
-  1 | guest   | seerr         | config  | /etc/seerr             |             | t
-  2 | storage | seerr         | data    | /opt/seerr/config      |             | t
-  3 | storage | listsync      | data    | /opt/listsync/data     |             | t
-  4 | storage | suggestarr    | data    | /opt/suggestarr_data   |             | t
-  5 | guest   | radarr        | config  | /var/lib/radarr        |             | t
-  6 | guest   | sonarr        | config  | /var/lib/sonarr        |             | t
-  7 | guest   | lidarr        | config  | /var/lib/lidarr        |             | t
-  9 | guest   | whisparr      | config  | /var/lib/whisparr      |             | t
- 10 | guest   | whisparr-eros | config  | /var/lib/whisparr-eros |             | t
- 11 | guest   | listenarr     | config  | /opt/listenarr_data    |             | t
- 42 | guest   | sportarr      | data    | /opt/sportarr-data     |             | t
-(11 rows)
+ id | dataset |   username    | purpose |             destination             | description | enabled 
+----+---------+---------------+---------+-------------------------------------+-------------+---------
+  1 | guest   | seerr         | config  | /etc/seerr                          |             | t
+  2 | storage | seerr         | data    | /opt/seerr/config                   |             | t
+ 56 | perf    | seerr         | cache   | /opt/seerr/config/cache             |             | t
+ 57 | guest   | seerr         | logs    | /opt/seerr/config/logs              |             | t
+  3 | storage | listsync      | data    | /opt/listsync/data                  |             | t
+ 59 | perf    | listsync      | cache   | /opt/listsync/data/images           |             | t
+ 60 | guest   | suggestarr    | config  | /opt/suggestarr/config/config_files |             | t
+  4 | storage | suggestarr    | data    | /opt/suggestarr_data                |             | t
+  5 | guest   | radarr        | config  | /var/lib/radarr                     |             | t
+  6 | guest   | sonarr        | config  | /var/lib/sonarr                     |             | t
+ 42 | guest   | sportarr      | data    | /opt/sportarr-data                  |             | t
+  9 | guest   | whisparr      | config  | /var/lib/whisparr                   |             | t
+ 10 | guest   | whisparr-eros | config  | /var/lib/whisparr-eros              |             | t
+  7 | guest   | lidarr        | config  | /var/lib/lidarr                     |             | t
+ 11 | guest   | listenarr     | config  | /opt/listenarr_data                 |             | t
+(15 rows)
 
 
 --- SELECT * FROM csng.component_dependencies; ---
@@ -220,26 +228,35 @@ Restorable schema SQL: db-schema.sql
 
 
 --- SELECT * FROM csng.container_components; ---
- hostname | component  
-----------+------------
- request  | seerr
- request  | listsync
- request  | suggestarr
-(3 rows)
+  hostname  | component  
+------------+------------
+ request    | seerr
+ request    | listsync
+ request    | suggestarr
+ seerr      | seerr
+ listsync   | listsync
+ suggestarr | suggestarr
+(6 rows)
 
 
 --- SELECT * FROM csng.container_tags; ---
- hostname |       tag       
-----------+-----------------
- request  | htpc-1a-request
-(1 row)
+  hostname  |       tag       
+------------+-----------------
+ request    | htpc-1a-request
+ seerr      | htpc-1a-request
+ listsync   | htpc-1a-request
+ suggestarr | htpc-1a-request
+(4 rows)
 
 
 --- SELECT * FROM csng.containers; ---
- hostname | container_id |      description       | notes | operating_system_id | profile_id | network_id | storage_id |     ip      | interface | unprivileged | template_id 
-----------+--------------+------------------------+-------+---------------------+------------+------------+------------+-------------+-----------+--------------+-------------
- request  |          511 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
-(1 row)
+  hostname  | container_id |      description       | notes | operating_system_id | profile_id | network_id | storage_id |     ip      | interface | unprivileged | template_id 
+------------+--------------+------------------------+-------+---------------------+------------+------------+------------+-------------+-----------+--------------+-------------
+ request    |          510 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
+ seerr      |          511 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.11/8 | eth0      | t            | images
+ listsync   |          512 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
+ suggestarr |          513 | Media request services |       |                   6 | standard   | default    | guest-lxc  | 10.0.5.12/8 | eth0      | t            | images
+(4 rows)
 
 
 --- SELECT * FROM csng.deployment_defaults; ---
@@ -359,31 +376,12 @@ Restorable schema SQL: db-schema.sql
      username     | uid  |               description                | email | home | login | admin | enabled 
 ------------------+------+------------------------------------------+-------+------+-------+-------+---------
  jfgibbins        | 1000 | Administrator user account               |       | t    | t     | t     | t
+ plex             |  900 | Plex Media Server                        |       | f    | f     | f     | t
+ seerr            |  511 | Seerr media request service              |       | f    | f     | f     | t
+ listsync         |  512 | ListSync synchronization service         |       | f    | f     | f     | t
+ suggestarr       |  513 | SuggestArr service                       |       | f    | f     | f     | t
  apt-cacher-ng    | 1203 | apt-cacher-ng cache daemon               |       | f    | f     | f     | t
  apt-cacher-ultra | 1204 | apt-cacher-ultra cache daemon            |       | f    | f     | f     | t
- autobrr          | 1231 | Autobrr service account                  |       | f    | f     | f     | t
- bazarr           | 1238 | Bazarr service account                   |       | f    | f     | f     | t
- bitmagnet        | 1236 | bitmagnet service account                |       | f    | f     | f     | t
- byparr           | 1232 | Byparr service account                   |       | f    | f     | f     | t
- calibre          | 1282 | Calibre content server                   |       | f    | f     | f     | t
- deluge           | 1243 | Deluge service account                   |       | f    | f     | f     | t
- dispatcharr      | 1253 | Dispatcharr service account              |       | f    | f     | f     | t
- ersatztv         | 1251 | ErsatzTV service account                 |       | f    | f     | f     | t
- homarr           | 1291 | Homarr service account                   |       | f    | f     | f     | t
- jackett          | 1233 | Jackett service account                  |       | f    | f     | f     | t
- listsync         | 1206 | ListSync synchronization service         |       | f    | f     | f     | t
- nntmux           | 1237 | NNTmux service account                   |       | f    | f     | f     | t
- nzbfast          | 1242 | nzbFast Usenet download service          |       | f    | f     | f     | t
- nzbhydra2        | 1234 | NZBHydra2 service account                |       | f    | f     | f     | t
- pieria           | 1283 | Pieria art display service               |       | f    | f     | f     | t
- plex             |  900 | Plex Media Server                        |       | f    | f     | f     | t
- prowlarr         | 1235 | Prowlarr service account                 |       | f    | f     | f     | t
- qbittorrent      | 1244 | qBittorrent service account              |       | f    | f     | f     | t
- sabnzbd          | 1241 | SABnzbd download service                 |       | f    | f     | f     | t
- seerr            | 1205 | Seerr media request service              |       | f    | f     | f     | t
- spottarr         | 1613 | Spottarr indexer service                 |       | f    | f     | f     | t
- suggestarr       | 1207 | SuggestArr service                       |       | f    | f     | f     | t
- tunarr           | 1252 | Tunarr service account                   |       | f    | f     | f     | t
  radarr           | 1221 | Radarr movie management service          |       | f    | f     | f     | t
  sonarr           | 1222 | Sonarr TV management service             |       | f    | f     | f     | t
  sportarr         | 1223 | Sportarr sports media management service |       | f    | f     | f     | t
@@ -391,6 +389,25 @@ Restorable schema SQL: db-schema.sql
  whisparr-eros    | 1225 | Whisparr Eros media management service   |       | f    | f     | f     | t
  lidarr           | 1228 | Lidarr music management service          |       | f    | f     | f     | t
  listenarr        | 1229 | Listenarr service account                |       | f    | f     | f     | t
+ autobrr          | 1231 | Autobrr service account                  |       | f    | f     | f     | t
+ byparr           | 1232 | Byparr service account                   |       | f    | f     | f     | t
+ jackett          | 1233 | Jackett service account                  |       | f    | f     | f     | t
+ nzbhydra2        | 1234 | NZBHydra2 service account                |       | f    | f     | f     | t
+ prowlarr         | 1235 | Prowlarr service account                 |       | f    | f     | f     | t
+ bitmagnet        | 1236 | bitmagnet service account                |       | f    | f     | f     | t
+ nntmux           | 1237 | NNTmux service account                   |       | f    | f     | f     | t
+ bazarr           | 1238 | Bazarr service account                   |       | f    | f     | f     | t
+ sabnzbd          | 1241 | SABnzbd download service                 |       | f    | f     | f     | t
+ nzbfast          | 1242 | nzbFast Usenet download service          |       | f    | f     | f     | t
+ deluge           | 1243 | Deluge service account                   |       | f    | f     | f     | t
+ qbittorrent      | 1244 | qBittorrent service account              |       | f    | f     | f     | t
+ ersatztv         | 1251 | ErsatzTV service account                 |       | f    | f     | f     | t
+ tunarr           | 1252 | Tunarr service account                   |       | f    | f     | f     | t
+ dispatcharr      | 1253 | Dispatcharr service account              |       | f    | f     | f     | t
+ spottarr         | 1613 | Spottarr indexer service                 |       | f    | f     | f     | t
+ calibre          | 1282 | Calibre content server                   |       | f    | f     | f     | t
+ pieria           | 1283 | Pieria art display service               |       | f    | f     | f     | t
+ homarr           | 1291 | Homarr service account                   |       | f    | f     | f     | t
 (33 rows)
 
 

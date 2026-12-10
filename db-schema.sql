@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict HrlUWQn9MixYy7Am6Hlab4M2tLUoqXCrreF6f44QZkjyhrgEOuW7hLtu0vWthFA
+\restrict trlBTNaa2TtLskJMCHPzAnZDs3IlgtehpzJ7dwdjTbDjcYpqK7Tal1IlKcYvAFC
 
 -- Dumped from database version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
@@ -284,6 +284,16 @@ CREATE VIEW api.ct_groups AS
      JOIN csng.user_groups ug ON ((ug.username = u.username)))
      JOIN csng.groups g ON ((g.groupname = ug.groupname)))
   WHERE (c.enabled AND u.enabled AND g.enabled);
+
+
+--
+-- Name: ct_id; Type: VIEW; Schema: api; Owner: -
+--
+
+CREATE VIEW api.ct_id AS
+ SELECT hostname,
+    container_id
+   FROM csng.containers;
 
 
 --
@@ -1048,5 +1058,5 @@ ALTER TABLE ONLY csng.user_groups
 -- PostgreSQL database dump complete
 --
 
-\unrestrict HrlUWQn9MixYy7Am6Hlab4M2tLUoqXCrreF6f44QZkjyhrgEOuW7hLtu0vWthFA
+\unrestrict trlBTNaa2TtLskJMCHPzAnZDs3IlgtehpzJ7dwdjTbDjcYpqK7Tal1IlKcYvAFC
 
