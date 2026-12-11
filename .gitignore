@@ -1,8 +1,4 @@
 # Secrets and instance configuration
-.env
-.env.*
-*.env
-!.env.example
 *.secret
 *.key
 *.pem

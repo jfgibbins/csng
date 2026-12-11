@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # region UPDATE MANIFEST
 
-source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/vars/csng.env"
+# Resolve framework root from this file, independent of working directory.
+CSNG_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+source "${CSNG_ROOT}/vars/csng.env"
+
 find "$CSNG_APP_DIR" -type f \
 	\( -name '*.sh' -o -name '*.svc' -o -name '*.lib' \) \
 	! -path '*/files/*' \
