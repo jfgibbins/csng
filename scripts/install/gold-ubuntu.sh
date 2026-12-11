@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+for proxy in $(shuf -e 10.0.4.4 10.0.4.5); do
+	if timeout 2 bash -c "exec 3<>/dev/tcp/${proxy}/3142" 2> /dev/null; then
+		printf 'Acquire::http::Proxy "http://%s:3142/";\n' "$proxy" \
+			> /etc/apt/apt.conf.d/99proxy
+		break
+	fi
+done
 cs_container_header
 
 export LANG=C.UTF-8
@@ -6,7 +13,7 @@ export LANG=C.UTF-8
 # Configure template policy before updating or installing packages.
 msg_info "Preventing snapd installation"
 install -d -m 0755 /etc/apt/preferences.d
-cat >/etc/apt/preferences.d/no-snapd.pref <<'SNAP_PIN'
+cat > /etc/apt/preferences.d/no-snapd.pref << 'SNAP_PIN'
 Package: snapd snapd-* snap-confine
 Pin: version *
 Pin-Priority: -1
@@ -15,7 +22,7 @@ msg_ok "Prevented snapd installation"
 
 msg_info "Configuring package documentation and locale exclusions"
 install -d -m 0755 /etc/dpkg/dpkg.cfg.d
-cat >/etc/dpkg/dpkg.cfg.d/01-slim-template <<'DPKG_CFG'
+cat > /etc/dpkg/dpkg.cfg.d/01-slim-template << 'DPKG_CFG'
 path-exclude=/usr/share/doc/*
 path-exclude=/usr/share/man/*
 path-exclude=/usr/share/groff/*
@@ -30,7 +37,7 @@ msg_ok "Configured package documentation and locale exclusions"
 
 # These APT defaults also apply to packages installed in CTs cloned from this template.
 msg_info "Configuring lean APT defaults"
-cat >/etc/apt/apt.conf.d/99slim-template <<'APT_CFG'
+cat > /etc/apt/apt.conf.d/99slim-template << 'APT_CFG'
 APT::Install-Recommends "false";
 APT::Install-Suggests "false";
 Acquire::Languages "none";
@@ -71,7 +78,7 @@ for file in /etc/skel/.bashrc /root/.bashrc; do
 			-e 's/^#fi$/fi/' \
 			"$file"
 	elif ! grep -qF '. /etc/bash_completion' "$file"; then
-		cat >>"$file" <<'EOF'
+		cat >> "$file" << 'EOF'
 
 # Enable bash completion
 if [ -f /etc/bash_completion ] && ! shopt -oq posix; then
@@ -86,7 +93,7 @@ for profile in /etc/skel/.profile /root/.profile; do
 	[[ -f "$profile" ]] || continue
 
 	if ! grep -qF '. "$HOME/.bashrc"' "$profile" && ! grep -qF '. ~/.bashrc' "$profile"; then
-		cat >>"$profile" <<'EOF'
+		cat >> "$profile" << 'EOF'
 
 # Force reading of bashrc for non-login shells like pct enter
 if [ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ]; then
@@ -97,7 +104,7 @@ EOF
 done
 
 msg_info "Generating the en_US.UTF-8 locale"
-printf 'en_US.UTF-8 UTF-8\n' >/etc/locale.gen
+printf 'en_US.UTF-8 UTF-8\n' > /etc/locale.gen
 if LOCALE_GEN_OUTPUT="$(locale-gen --purge 2>&1)"; then
 	:
 else
@@ -105,14 +112,14 @@ else
 	msg_error "Failed to generate en_US.UTF-8"
 	exit 1
 fi
-if ! LC_ALL=en_US.UTF-8 locale charmap >/dev/null 2>&1; then
+if ! LC_ALL=en_US.UTF-8 locale charmap > /dev/null 2>&1; then
 	printf "%s\n" "$LOCALE_GEN_OUTPUT" >&2
 	msg_error "en_US.UTF-8 was not generated; refusing to set an unavailable default locale"
 	exit 1
 fi
 unset LOCALE_GEN_OUTPUT
 install -d -m 0755 /etc/default
-printf 'LANG=en_US.UTF-8\n' >/etc/default/locale
+printf 'LANG=en_US.UTF-8\n' > /etc/default/locale
 msg_ok "Generated en_US.UTF-8 and set it as the default locale"
 
 msg_info "Checking installed optional packages"
@@ -169,7 +176,7 @@ TEMPLATE_REMOVE_PACKAGES=(
 )
 TEMPLATE_INSTALLED_REMOVE_PACKAGES=()
 for package in "${TEMPLATE_REMOVE_PACKAGES[@]}"; do
-	if dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null | grep -q '^ii'; then
+	if dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2> /dev/null | grep -q '^ii'; then
 		TEMPLATE_INSTALLED_REMOVE_PACKAGES+=("$package")
 	fi
 done
@@ -182,7 +189,7 @@ else
 	msg_ok "No optional packages were installed"
 fi
 
-if dpkg-query -W -f='${db:Status-Abbrev}' locales 2>/dev/null | grep -q '^ii'; then
+if dpkg-query -W -f='${db:Status-Abbrev}' locales 2> /dev/null | grep -q '^ii'; then
 	$STD apt-mark manual locales
 fi
 msg_info "Removing unused package dependencies"

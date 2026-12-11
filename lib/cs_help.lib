@@ -16,19 +16,19 @@ cs_script_footer() {
 	mode=${mode:-userdefaults} start
 	build_container
 
-	# case "${var_method:-normal}" in
-	# 	clone)
-	# 		pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc" || return 1
-	# 		pct stop "$CTID" || return 1
-	# 		pct template "$CTID" || return 1
-	# 		;;
-	# 	template | update)
-	# 		pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc" || return 1
-	# 		tpl_template_export "$CTID" "$(tpl_template_name)" || return 1
-	# 		msg_ok "Builder container ${CTID} is stopped and available as $(tpl_template_name)."
-	# 		;;
-	# esac
-	# description
+	case "${var_method:-normal}" in
+	clone)
+		pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+		pct stop "$CTID" || return 1
+		pct template "$CTID" || return 1
+		;;
+	template | update)
+		pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+		tpl_template_export "$CTID" "$(tpl_template_name)" || return 1
+		msg_ok "Builder container ${CTID} is stopped and available as $(tpl_template_name)."
+		;;
+	esac
+	description
 
 	msg_ok "Completed successfully!\n"
 	echo -e "${CREATING}${GN}${APP} setup has been successfully Completed!${CL}"

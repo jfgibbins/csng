@@ -10,29 +10,270 @@ tpl_os() {
 	codename="${OS_CODENAME["$os:$ver"]:-${OS_CODENAME["$os:${OS_LATEST_VERSION[$os]}"]:-$ver}}"
 
 	case "$build" in
-	"")
-		var_os="$os"
-		var_version="$ver"
-		APP="${APP:-${os}-${ver}}"
-		;;
-	gold)
-		var_os="$os"
-		var_version="$ver"
-		APP="${APP:-${os}-${codename}-${build}}"
-		;;
-	dotnet | nodejs | go | uv)
-		var_os="${os}_${codename}"
-		var_version="gold"
-		APP="${APP:-${os}-${codename}-${build}}"
-		;;
-	*)
-		var_os="${os}_${codename}"
-		var_version="gold"
-		APP="${APP:-${os}-${codename}-${build}}"
-		;;
+		"")
+			var_os="$os"
+			var_version="$ver"
+			APP="${APP:-${os}-${ver}}"
+			;;
+		gold)
+			var_os="$os"
+			var_version="$ver"
+			APP="${APP:-${os}-${codename}-${build}}"
+			;;
+		dotnet | nodejs | go | uv)
+			var_os="${os}_${codename}"
+			var_version="gold"
+			APP="${APP:-${os}-${codename}-${build}}"
+			;;
+		*)
+			var_os="${os}_${codename}"
+			var_version="gold"
+			APP="${APP:-${os}-${codename}-${build}}"
+			;;
 	esac
 
 	[[ "${DEBUG:-0}" == "1" ]] || return 0
 	printf '\033[1;36m  OS:\033[0m       %s\n\033[1;36m  Build:\033[0m    %s\n\033[1;36m  Version:\033[0m  %s\n\033[1;36m  APP:\033[0m      %s\n' \
 		"$var_os" "$build" "$var_version" "$APP"
 }
+
+tpl_resolve_template() {
+	local os="${var_os%%_*}" release="${var_version:-latest}" codename="${var_os#*_}"
+	local key pattern="" storage="$TEMPLATE_STORAGE"
+	local arch="${ARCH:-$(dpkg --print-architecture)}"
+
+	if [[ "$var_os" == *_* ]]; then
+		for key in "${!OS_CODENAME[@]}"; do
+			[[ "${key%%:*}" == "$os" && "${OS_CODENAME[$key]}" == "$codename" ]] || continue
+			release="${key#*:}"
+			break
+		done
+	fi
+
+	[[ "$release" == "latest" ]] && release="${OS_LATEST_VERSION[$os]:-$release}"
+	TEMPLATE_SEARCH="${os}-${release}"
+
+	case "$os" in
+		debian | ubuntu) pattern="-standard_" ;;
+		alpine | fedora | rocky | rockylinux | centos) pattern="-default_" ;;
+	esac
+
+	[[ -n "${TEMPLATE:-}" ]] && return 0
+
+	if [[ -n "$storage" ]]; then
+		TEMPLATE="$(pveam list "$storage" 2> /dev/null |
+			awk -v search="$TEMPLATE_SEARCH" -v pattern="$pattern" -v arch="$arch" \
+				'$1 ~ ("^vztmpl/" search pattern) && $1 ~ ("_" arch "\\.(tar\\.zst|tar\\.xz|tar\\.gz)$") {print $1}' |
+			sed 's|.*/||' |
+			sort -V |
+			tail -n1)"
+	fi
+
+	if [[ -z "$TEMPLATE" ]]; then
+		_pveam_update || true
+		TEMPLATE="$(_list_templates "$TEMPLATE_SEARCH" "$pattern" | sort -V | tail -n1)"
+	fi
+
+	[[ -n "$TEMPLATE" ]] && return 0
+	msg_error "Could not resolve source template for ${TEMPLATE_SEARCH}."
+	return 1
+}
+
+tpl_template_name() {
+	tpl_resolve_template || return 1
+
+	local source="${TEMPLATE##*/}" image_os="$var_os"
+	local prefix="${TEMPLATE_SEARCH}-"
+	local version_prefix source_prefix release
+
+	if [[ -z "${var_build:-}" ]]; then
+		printf '%s\n' "$source"
+		return 0
+	fi
+
+	if [[ "$var_os" != *_* ]]; then
+		release="${TEMPLATE_SEARCH#"$var_os"-}"
+		image_os="${var_os}_${OS_CODENAME["$var_os:$release"]:-$release}"
+	fi
+
+	version_prefix="${image_os}-${var_version}-"
+	source_prefix="${image_os}-${var_build}-"
+	if [[ "$source" == "$source_prefix"* ]]; then
+		:
+	elif [[ -n "${var_version:-}" && "$source" == "$version_prefix"* ]]; then
+		source_prefix="$version_prefix"
+	elif [[ "$source" == "$prefix"* ]]; then
+		source_prefix="$prefix"
+	else
+		msg_error "Source template '${source}' does not match ${source_prefix}, ${version_prefix}, or ${prefix}."
+		return 1
+	fi
+
+	printf '%s-%s-%s\n' "$image_os" "$var_build" "${source#"$source_prefix"}"
+}
+
+tpl_template_export() {
+	local ctid="${1:-${CTID:-}}"
+	local filename="${2:-}"
+	local storage="$TEMPLATE_STORAGE"
+	local template_path template_dir backup_path publish_path
+
+	if [[ ! "$ctid" =~ ^[0-9]+$ || -z "$filename" || "$filename" == */* ]]; then
+		msg_error "Usage: tpl_template_export CTID TEMPLATE_FILENAME"
+		return 1
+	fi
+
+	template_path="$(pvesm path "${storage}:vztmpl/${filename}")" || {
+		msg_error "Could not resolve template storage path '${storage}:vztmpl/${filename}'."
+		return 1
+	}
+	template_dir="${template_path%/*}"
+	mkdir -p -- "$template_dir" || return 1
+
+	case "$filename" in
+		*.tar.zst | *.tar.xz) ;;
+		*)
+			msg_error "Unsupported template archive format: ${filename}"
+			return 1
+			;;
+	esac
+
+	if [[ "$(pct status "$ctid")" != "status: stopped" ]] && ! pct stop "$ctid"; then
+		msg_error "Could not stop builder container ${ctid}."
+		return 1
+	fi
+
+	if ! ${STD:-} vzdump "$ctid" --mode stop --compress zstd --dumpdir "$template_dir"; then
+		msg_error "vzdump failed; existing template left unchanged."
+		return 1
+	fi
+
+	backup_path="$(find "$template_dir" -maxdepth 1 -type f \
+		-name "vzdump-lxc-${ctid}-*.tar.zst" -printf '%T@ %p\n' |
+		sort -nr | head -n1 | cut -d' ' -f2-)"
+
+	if [[ -z "$backup_path" || ! -f "$backup_path" ]]; then
+		msg_error "vzdump completed, but its archive was not found."
+		return 1
+	fi
+
+	if ! zstd -t "$backup_path" > /dev/null; then
+		msg_error "Generated vzdump archive failed Zstandard validation."
+		return 1
+	fi
+
+	publish_path="$backup_path"
+	if [[ "$filename" == *.tar.xz ]]; then
+		publish_path="$(mktemp "${template_path}.XXXXXX")" || return 1
+		if ! (
+			set -o pipefail
+			zstd -q -d -c -- "$backup_path" |
+				xz -T0 -c > "$publish_path"
+		) || ! xz -t "$publish_path"; then
+			msg_error "Could not create XZ template; existing template left unchanged."
+			rm -f -- "$publish_path"
+			return 1
+		fi
+	fi
+
+	if ! mv -f -- "$publish_path" "$template_path"; then
+		msg_error "Could not publish template archive."
+		[[ "$publish_path" != "$backup_path" ]] && rm -f -- "$publish_path"
+		return 1
+	fi
+
+	[[ "$publish_path" != "$backup_path" ]] && rm -f -- "$backup_path"
+	rm -f -- "${backup_path%.tar.zst}.log"
+	msg_ok "Published ${filename}"
+}
+
+sysprep_lxc() {
+	# Prevent shell from writing history on exit
+	unset HISTFILE
+	rm -f /root/.bash_history /root/.ash_history
+
+	# Remove SSH host keys ONLY if the OS auto-regenerates them on boot
+	# (Alpine and RHEL/Fedora do natively; Debian/Ubuntu/Arch do NOT unless a first-boot hook exists)
+	# if [ -f /etc/alpine-release ] || [ -f /etc/redhat-release ] || [ -f /etc/systemd/system/sshd-keygen.service ]; then
+	rm -f /etc/ssh/ssh_host_*
+	# fi
+
+	# Reset machine identity & random seeds
+	rm -f /etc/machine-id
+	rm -f /var/lib/dbus/machine-id /var/lib/systemd/random-seed /etc/random-seed
+	rm -rf /var/lib/seedrng/*
+
+	# Clear cloud-init state, if installed
+	if command -v cloud-init > /dev/null 2>&1; then
+		cloud-init clean --logs --machine-id
+	fi
+
+	# Clear DHCP leases across distros
+	rm -f /var/lib/dhcp/*.lease \
+		/var/lib/dhclient/* \
+		/var/lib/dhcpcd/* \
+		/var/lib/udhcpd/* \
+		/var/lib/NetworkManager/*.lease
+
+	# OS Package Managers (ZFS-CoW safe: purge .deb/.rpm/.pkg archives, keep repo indexes)
+	if command -v apt-get > /dev/null 2>&1; then
+		rm -f /etc/apt/apt.conf.d/99proxy
+		apt-get -y autoremove --purge > /dev/null 2>&1 || true
+		apt-get -y autoclean > /dev/null 2>&1 || true
+		apt-get -y clean > /dev/null 2>&1 || true
+		# Intentionally keep /var/lib/apt/lists/* so ZFS clones share base repo metadata
+	elif command -v apk > /dev/null 2>&1; then
+		# Delete cached .apk packages while preserving APKINDEX for ZFS CoW
+		find /var/cache/apk -type f -name '*.apk' -delete 2> /dev/null || true
+	elif command -v dnf > /dev/null 2>&1; then
+		dnf -y autoremove > /dev/null 2>&1 || true
+		# Keep metadata cache intact; only strip cached RPM packages
+		find /var/cache/dnf -type f -name '*.rpm' -delete 2> /dev/null || true
+	elif command -v pacman > /dev/null 2>&1; then
+		# -Sc removes uninstalled packages/tarballs while keeping sync DB (/var/lib/pacman/sync)
+		pacman -Sc --noconfirm > /dev/null 2>&1 || true
+	elif command -v zypper > /dev/null 2>&1; then
+		zypper clean --packages > /dev/null 2>&1 || true
+	fi
+
+	# Language & Build Caches (matching Community Scripts' cleanup_lxc)
+	if command -v pip > /dev/null 2>&1; then
+		rm -rf /root/.cache/pip 2> /dev/null || true
+	fi
+	if command -v uv > /dev/null 2>&1; then
+		rm -rf /root/.cache/uv 2> /dev/null || true
+	fi
+	if command -v npm > /dev/null 2>&1; then
+		rm -rf /root/.npm/_cacache /root/.npm/_logs 2> /dev/null || true
+	fi
+	if command -v yarn > /dev/null 2>&1; then
+		rm -rf /root/.cache/yarn /root/.yarn/cache 2> /dev/null || true
+	fi
+	if command -v pnpm > /dev/null 2>&1; then
+		pnpm store prune > /dev/null 2>&1 || true
+	fi
+	if command -v go > /dev/null 2>&1; then
+		go clean -cache > /dev/null 2>&1 || true
+	fi
+	if command -v cargo > /dev/null 2>&1; then
+		rm -rf /root/.cargo/registry/cache /root/.cargo/.package-cache 2> /dev/null || true
+		declare -f rust_prune_toolchains > /dev/null 2>&1 && rust_prune_toolchains
+	fi
+	if command -v gem > /dev/null 2>&1; then
+		rm -rf /root/.gem/cache 2> /dev/null || true
+	fi
+	if command -v composer > /dev/null 2>&1; then
+		rm -rf /root/.composer/cache 2> /dev/null || true
+	fi
+
+	# Clear logs & systemd journal
+	if command -v journalctl > /dev/null 2>&1; then
+		journalctl --rotate > /dev/null 2>&1 || true
+		journalctl --vacuum-time=1s > /dev/null 2>&1 || true
+	fi
+	find /var/log -type f -exec truncate -s 0 {} + 2> /dev/null || true
+
+	# Clear temporary files (including dotfiles, safe right before template shutdown)
+	find /tmp /var/tmp -mindepth 1 -delete 2> /dev/null || true
+}
+export -f sysprep_lxc

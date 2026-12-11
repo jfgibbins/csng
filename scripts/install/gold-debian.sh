@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+for proxy in $(shuf -e 10.0.4.4 10.0.4.5); do
+	if timeout 2 bash -c "exec 3<>/dev/tcp/${proxy}/3142" 2> /dev/null; then
+		printf 'Acquire::http::Proxy "http://%s:3142/";\n' "$proxy" \
+			> /etc/apt/apt.conf.d/99proxy
+		break
+	fi
+done
+
 cs_container_header
 
 export LANG=C.UTF-8
@@ -6,7 +14,7 @@ export LANG=C.UTF-8
 # Configure package policy before updating or installing packages.
 msg_info "Configuring package documentation and locale exclusions"
 install -d -m 0755 /etc/dpkg/dpkg.cfg.d
-cat >/etc/dpkg/dpkg.cfg.d/01-slim-template <<'DPKG_CFG'
+cat > /etc/dpkg/dpkg.cfg.d/01-slim-template << 'DPKG_CFG'
 path-exclude=/usr/share/doc/*
 path-exclude=/usr/share/man/*
 path-exclude=/usr/share/groff/*
@@ -21,7 +29,7 @@ msg_ok "Configured package documentation and locale exclusions"
 
 # These APT defaults also apply to packages installed in CTs cloned from this template.
 msg_info "Configuring lean APT defaults"
-cat >/etc/apt/apt.conf.d/99slim-template <<'APT_CFG'
+cat > /etc/apt/apt.conf.d/99slim-template << 'APT_CFG'
 APT::Install-Recommends "false";
 APT::Install-Suggests "false";
 Acquire::Languages "none";
@@ -34,7 +42,7 @@ customize
 
 # Ensure the locale package is available before removing optional packages.
 msg_info "Checking locale package"
-if ! dpkg-query -W -f='${db:Status-Abbrev}' locales 2>/dev/null | grep -q '^ii'; then
+if ! dpkg-query -W -f='${db:Status-Abbrev}' locales 2> /dev/null | grep -q '^ii'; then
 	$STD apt-get install -y --no-install-recommends locales
 fi
 $STD apt-mark manual locales
@@ -113,7 +121,7 @@ TEMPLATE_REMOVE_PACKAGES=(
 
 TEMPLATE_INSTALLED_REMOVE_PACKAGES=()
 for package in "${TEMPLATE_REMOVE_PACKAGES[@]}"; do
-	if dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null | grep -q '^ii'; then
+	if dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2> /dev/null | grep -q '^ii'; then
 		TEMPLATE_INSTALLED_REMOVE_PACKAGES+=("$package")
 	fi
 done
@@ -132,7 +140,7 @@ $STD apt-get autoremove --purge -y
 msg_ok "Removed unused package dependencies"
 
 msg_info "Generating the en_US.UTF-8 locale"
-printf 'en_US.UTF-8 UTF-8\n' >/etc/locale.gen
+printf 'en_US.UTF-8 UTF-8\n' > /etc/locale.gen
 
 if LOCALE_GEN_OUTPUT="$(locale-gen --purge 2>&1)"; then
 	:
@@ -142,7 +150,7 @@ else
 	exit 1
 fi
 
-if ! LC_ALL=en_US.UTF-8 locale charmap >/dev/null 2>&1; then
+if ! LC_ALL=en_US.UTF-8 locale charmap > /dev/null 2>&1; then
 	printf "%s\n" "$LOCALE_GEN_OUTPUT" >&2
 	msg_error "en_US.UTF-8 was not generated; refusing to set an unavailable default locale"
 	exit 1
@@ -150,7 +158,7 @@ fi
 
 unset LOCALE_GEN_OUTPUT
 install -d -m 0755 /etc/default
-printf 'LANG=en_US.UTF-8\n' >/etc/default/locale
+printf 'LANG=en_US.UTF-8\n' > /etc/default/locale
 msg_ok "Generated en_US.UTF-8 and set it as the default locale"
 
 msg_info "Removing existing documentation and non-English translations"
