@@ -10,7 +10,7 @@ function_not_implemented() {
 }
 export -f function_not_implemented
 
-cs_wrap_function() {
+csng_wrap_function() {
 	local function_name="${1:?Function name required}"
 
 	local extglob_state
@@ -31,7 +31,7 @@ cs_wrap_function() {
 
 	eval "$(declare -f "$function_name" | sed "1s/${function_name}/${original_name}/")"
 }
-export -f cs_wrap_function
+export -f csng_wrap_function
 
 # ------------------------------------------------------------------------------
 # APT progress display

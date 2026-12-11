@@ -226,9 +226,9 @@ while IFS= read -r -d '' file; do
 			}
 
 			# Record CSNG wrapper declarations.
-			if (trimmed ~ /^cs_wrap_function[[:space:]]+/) {
+			if (trimmed ~ /^csng_wrap_function[[:space:]]+/) {
 				wrapped = trimmed
-				sub(/^cs_wrap_function[[:space:]]+/, "", wrapped)
+				sub(/^csng_wrap_function[[:space:]]+/, "", wrapped)
 				gsub(/["'\'']/, "", wrapped)
 				printf "%s\t%s\t%d\n", wrapped, file, NR >> wrappers
 			}
