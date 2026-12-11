@@ -1,0 +1,87 @@
+# ct_id CONTAINER_ID
+ct_id() {
+	var_ctid="$1"
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  CTID:\033[0m      %s\n' "$var_ctid"
+}
+
+# ct_network ADDRESS GATEWAY BRIDGE INTERFACE VLAN
+ct_network() {
+	var_net="${1:-dhcp}"
+	var_gateway="${2:-}"
+	var_brg="${3:-vmbr0}"
+	var_vlan="${4:-}"
+	var_netif="${5:-eth0}"
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  Bridge:\033[0m    %s\n\033[1;36m  Address:\033[0m   %s\n\033[1;36m  Gateway:\033[0m   %s\n\033[1;36m  VLAN:\033[0m      %s\n\033[1;36m  Interface:\033[0m %s\n' \
+		"$var_brg" "${var_net:-}" "$var_gateway" "$var_vlan" "$var_netif"
+}
+
+# ct_os {ubuntu,debian,alpine,*} {gold,dotnet,nodejs,python,go,mono} {latest,26.04,13,3.24.*}
+ct_os() {
+	local os="${1:-${var_os:-ubuntu}}"
+	local build="${2-${var_build-}}"
+	local ver="${3:-${var_version:-latest}}"
+	local codename
+	# unset var_os var_version var_build APP
+	# local var_os var_version var_build APP
+
+	[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
+	codename="${OS_CODENAME["$os:$ver"]:-$ver}"
+
+	if [[ -n "$build" && "$build" != "null" ]]; then
+		[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
+		codename="${OS_CODENAME["$os:$ver"]:-$ver}"
+
+		var_os="${os}_${codename}"
+		var_version="$build"
+	else
+		var_os="$os"
+		var_version="$ver"
+	fi
+
+	unset build
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  OS:\033[0m        %s\n\033[1;36m  Version:\033[0m   %s\n' \
+		"$var_os" "$var_version"
+}
+
+ct_resources() {
+	export var_cpu="${1:-2}"
+	export var_ram="$((${2:-4} * 1024))"
+	export var_disk="${3:-8}"
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  CPU:\033[0m       %s\n\033[1;36m  RAM:\033[0m       %s MiB\n\033[1;36m  Disk:\033[0m      %s GiB\n' \
+		"$var_cpu" "$var_ram" "$var_disk"
+}
+
+# ct_storage CONTAINER_STORAGE TEMPLATE_STORAGE
+ct_storage() {
+	export CONTAINER_STORAGE="${1:-guest-lxc}"
+	export TEMPLATE_STORAGE="${2:-images}"
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  Container:\033[0m %s\n\033[1;36m  Template:\033[0m  %s\n' \
+		"$CONTAINER_STORAGE" "$TEMPLATE_STORAGE"
+}
+
+ct_tag() {
+	local tag
+
+	for tag in "$@"; do
+		[[ -n "$tag" ]] || continue
+
+		case ";${var_tags:-};" in
+		*";${tag};"*) ;;
+		";;") var_tags="$tag" ;;
+		*) var_tags="${var_tags};${tag}" ;;
+		esac
+	done
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  Tags:\033[0m      %s\n' "${var_tags:-}"
+}

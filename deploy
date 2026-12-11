@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
-# region UPDATE MANIFEST
 
 # Resolve framework root from this file, independent of working directory.
 CSNG_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${CSNG_ROOT}/vars/csng.env"
-
-find "$CSNG_APP_DIR" -type f \
-	\( -name '*.sh' -o -name '*.svc' -o -name '*.lib' \) \
-	! -path '*/files/*' \
-	-printf '%f %P\n' |
-	sort > "$CSNG_APP_DIR/.manifest"
-# endregion
 
 # region ARGUMENT PARSING
 method=normal
@@ -20,21 +12,21 @@ methods=()
 # Parse each app with the method active at its position
 for arg in "$@"; do
 	case "$arg" in
-		-c | --clone) method=clone ;;
-		-r | --repo) method=repo ;;
-		-t | --template) method=template ;;
-		-u | --update) method=update ;;
-		-d | --debug) dev_mode=keep ;;
-		-dt) dev_mode=keep,trace ;;
-		-dm) dev_mode= ;;
-		-* | --*)
-			printf 'Unknown option: %s\n' "$arg" >&2
-			exit 1
-			;;
-		*)
-			apps+=("$arg")
-			methods+=("$method")
-			;;
+	-c | --clone) method=clone ;;
+	-r | --repo) method=repo ;;
+	-t | --template) method=template ;;
+	-u | --update) method=update ;;
+	-d | --debug) dev_mode=keep ;;
+	-dt) dev_mode=keep,trace ;;
+	-dm) dev_mode= ;;
+	-* | --*)
+		printf 'Unknown option: %s\n' "$arg" >&2
+		exit 1
+		;;
+	*)
+		apps+=("$arg")
+		methods+=("$method")
+		;;
 	esac
 done
 
@@ -61,86 +53,61 @@ run_bootstrap() {
 	local var_method="${2:-normal}"
 	local script="" dir="" lib file url
 	local var_os var_build var_version install
-	local -a dirs
-
-	# # Set operation method
-	# case "$method" in
-	# 	update | template | clone) var_method="$method" ;;
-	# 	*) var_method="normal" ;;
-	# esac
-
-	# Determine directories per method
-	case "$var_method" in
-		update | clone | template) dirs=(tpl/ct) ;;
-		repo) dirs=() ;;
-		*) dirs=(boot/ct ct) ;;
-	esac
 
 	# Search for an exact application script (case-insensitive)
-	for dir in "${dirs[@]}"; do
-		script=""
-
-		while IFS= read -r -d '' file; do
-			script="$file"
-			break
-		done < <(
-			find "${CSNG_SCRIPTS_DIR}/${dir}" \
-				-maxdepth 1 \
-				-type f \
-				-iname "${app}.sh" \
-				-print0
-		)
-
-		[[ -n "$script" ]] && break
-	done
+	IFS= read -r -d '' script < <(
+		find "${CSNG_SCRIPTS_CT_DIR}" \
+			-maxdepth 1 \
+			-type f \
+			-iname "${app}.sh" \
+			-print0
+	)
 
 	# Normal mode: use the universal installer when no exact match exists
-	if [[ -z "$script" && "$var_method" == normal ]]; then
-		script=("${CSNG_SCRIPTS_DIR}/ct/universal.sh" "$app")
+	if [[ -z "$script" && "$var_method" =~ ^(normal)$ ]]; then
+		script=("${CSNG_SCRIPTS_CT_DIR}/universal.sh" "$app")
 	fi
 
 	# Pattern-based fallback for explicit template operations
 	if [[ -z "$script" && "$var_method" =~ ^(update|clone|template)$ ]]; then
-		IFS=- read -r var_os var_build var_version <<< "$app"
+		IFS=- read -r var_os var_build var_version <<<"$app"
 
 		case "${var_build,,}" in
-			"" | gold | dotnet | nodejs | go | uv) install="update" ;;
-			*) install="${var_os}-${var_build}" ;;
+		"" | gold | dotnet | nodejs | go | uv) install="template" ;;
+		*) install="${var_os}-${var_build}" ;;
 		esac
 
-		script="${CSNG_SCRIPTS_DIR}/${dir}/${install}.sh"
+		script="${CSNG_SCRIPTS_DIR}/ct/${install}.sh"
 		[[ -f "$script" ]] || script=""
 	fi
 
 	# Community Scripts repository
 	if [[ -z "$script" && "$var_method" =~ ^(repo)$ ]]; then
-		url="https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/${app}.sh"
-		script="$(curl -fsSL "$url")" || script=""
-	fi
-
-	# No match found: do not load CS or execute anything
-	if [[ -z "$script" ]]; then
-		printf '\033[31m  ✖️  Script not found: %s\033[0m\n' "$app" >&2
-		return 1
+		if (
+			set -o pipefail
+			curl -fs "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/${app}.sh" | {
+				script=$(cat)
+				[[ -n "$script" ]] && bash -c "$script"
+			}
+		); then
+			return 0
+		fi
+		printf '\033[31m  ✖️  Script not found in community scripts repository: %s\033[0m\n' "$app" >&2 && return 0
 	fi
 
 	# Source CS core and CSNG libraries only after resolving the script
 	source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL}/core/build.func") || return 1
 	for lib in "${CSNG_LIB_DIR}"/*.{lib,func}; do
 		[[ "${lib##*/}" == _* ]] && continue
-		source "$lib" || return 1
+		source "$lib"
 	done
 
 	# Set environment and source script
 	# var_os var_build var_version var_method available to CSNG
 	if [[ -f "$script" ]]; then
-		case "$dir" in
-			boot/ct) COMMUNITY_SCRIPTS_URL="file://${CSNG_SCRIPTS_BOOT_DIR}" source "$script" || return 1 ;;
-			ct) COMMUNITY_SCRIPTS_URL="${CSNG_WWW_URL}" source "${script[@]}" || return 1 ;;
-			tpl/ct) COMMUNITY_SCRIPTS_URL="file://${CSNG_SCRIPTS_TPL_DIR}" source "$script" || return 1 ;;
-		esac
+		COMMUNITY_SCRIPTS_URL="file://${CSNG_SCRIPTS_DIR}" source "${script[@]}"
 	else
-		mode=default source <(printf '%s\n' "$script") || return 1
+		printf '\033[31m  ✖️  Script not found in local repository: %s\033[0m\n' "$app" >&2
 	fi
 }
 
@@ -152,7 +119,7 @@ if [[ "${CSNG_BACKGROUND:-0}" == "1" || "${1:-}" == "--background" ]]; then
 		[[ "${1:-}" == "--background" ]] && shift
 		CSNG_BACKGROUND=running
 		export CSNG_BACKGROUND
-		nohup "$0" "$@" > /dev/null 2>&1 &
+		nohup "$0" "$@" >/dev/null 2>&1 &
 		exit 0
 	fi
 fi
@@ -175,7 +142,7 @@ _main() {
 
 	# Run all requested apps in parallel, retaining each app's method
 	for ((i = 0; i < ${#apps[@]}; i++)); do
-		(run_bootstrap "${apps[i]}" "${methods[i]}" > "${tmpdir}/$BASHPID.log" 2>&1) &
+		(run_bootstrap "${apps[i]}" "${methods[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
 		pids+=("$!")
 	done
 
@@ -188,7 +155,7 @@ _main() {
 		fi
 
 		((result == 0)) || status=1
-		tail -n 8 "${tmpdir}/${pid}.log" 2> /dev/null || true
+		tail -n 8 "${tmpdir}/${pid}.log" 2>/dev/null || true
 	done
 
 	rm -rf "$tmpdir"

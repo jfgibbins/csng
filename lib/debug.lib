@@ -1,0 +1,6 @@
+# Only load debugging helpers when enabled.
+[[ "${DEBUG:-0}" == "1" ]] || return 0
+
+clear
+
+header_info() { :; }

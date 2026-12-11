@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd /perf/appdata/vscode/vscode/csng
-
 CTID=691
 DB=csng
-SCHEMA=db-schema.sql
-OUTPUT=db-context.txt
+SCHEMA=database/db-schema.sql
+OUTPUT=database/db-context.txt
 
 pct exec "$CTID" -- runuser -u postgres -- \
 	pg_dump -d "$DB" --schema-only --no-owner --no-privileges >"$SCHEMA"

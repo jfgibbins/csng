@@ -1,0 +1,38 @@
+tpl_os() {
+	local os="${1:-${var_os:-ubuntu}}"
+	local build="${2-${var_build-}}"
+	local ver="${3:-${var_version:-latest}}"
+	local codename
+	# unset var_os var_version var_build APP
+	# local var_os var_version var_build APP
+
+	[[ "$ver" == "latest" ]] && ver="${OS_LATEST_VERSION[$os]:-$ver}"
+	codename="${OS_CODENAME["$os:$ver"]:-${OS_CODENAME["$os:${OS_LATEST_VERSION[$os]}"]:-$ver}}"
+
+	case "$build" in
+	"")
+		var_os="$os"
+		var_version="$ver"
+		APP="${APP:-${os}-${ver}}"
+		;;
+	gold)
+		var_os="$os"
+		var_version="$ver"
+		APP="${APP:-${os}-${codename}-${build}}"
+		;;
+	dotnet | nodejs | go | uv)
+		var_os="${os}_${codename}"
+		var_version="gold"
+		APP="${APP:-${os}-${codename}-${build}}"
+		;;
+	*)
+		var_os="${os}_${codename}"
+		var_version="gold"
+		APP="${APP:-${os}-${codename}-${build}}"
+		;;
+	esac
+
+	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	printf '\033[1;36m  OS:\033[0m       %s\n\033[1;36m  Build:\033[0m    %s\n\033[1;36m  Version:\033[0m  %s\n\033[1;36m  APP:\033[0m      %s\n' \
+		"$var_os" "$build" "$var_version" "$APP"
+}
