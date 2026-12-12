@@ -2,12 +2,29 @@
 cs_container_header
 
 msg_info "Installing Squid"
-$STD apt install -y squid squid-openssl goaccess nginx openssl ca-certificates openssh-client sshpass
+$STD apt install -y squid squid-openssl nginx openssl ca-certificates openssh-client sshpass curl gnupg
 update-alternatives --set squid /usr/sbin/squid-openssl || {
 	msg_error "Could not select Squid's OpenSSL build, required for SSL bump."
 	exit 1
 }
 msg_ok "Installed Squid"
+
+msg_info "Installing GoAccess"
+. /etc/os-release
+install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://deb.goaccess.io/gnugpg.key |
+	gpg --dearmor --yes -o /usr/share/keyrings/goaccess.gpg
+cat > /etc/apt/sources.list.d/goaccess.sources <<- EOF
+	Types: deb
+	URIs: https://deb.goaccess.io/
+	Suites: ${VERSION_CODENAME}
+	Components: main
+	Architectures: $(dpkg --print-architecture)
+	Signed-By: /usr/share/keyrings/goaccess.gpg
+EOF
+$STD apt update
+$STD apt install -y goaccess
+msg_ok "Installed GoAccess"
 
 configure_squid_ssl_bump() (
 	local squid_ssl_dir="/etc/squid/ssl_cert"
@@ -232,7 +249,7 @@ cat > /etc/systemd/system/goaccess.service <<- EOF
 
 	[Service]
 	Type=simple
-	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format='%x.%^ %^ %h %^/%s %b %m %U %^ %^/%^ %^' --datetime-format='%s' --real-time-html --addr=127.0.0.1 --port=7890 --ws-url=10.0.4.3:8080/ws -o /var/www/html/squid/index.html
+	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format='%%x.%%^ %%~%%L %%h %%^/%%s %%b %%m %%U' --datetime-format='%%s' --real-time-html --addr=127.0.0.1 --port=7890 --ws-url=${LOCAL_IP}:8080/ws -o /var/www/html/squid/index.html
 	Restart=always
 	RestartSec=5
 
