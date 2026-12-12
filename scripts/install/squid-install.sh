@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+cs_container_header
+echo "CSNG_HTML_DIR: "
+echo $CSNG_HTML_DIR
+
+msg_info "Installing Squid"
+$STD apt install -y squid squid-openssl goaccess nginx openssl ca-certificates openssh-client sshpass
+update-alternatives --set squid /usr/sbin/squid-openssl || {
+	msg_error "Could not select Squid's OpenSSL build, required for SSL bump."
+	exit 1
+}
+msg_ok "Installed Squid"
+
+configure_squid_ssl_bump() (
+	local squid_ssl_dir="/etc/squid/ssl_cert"
+	local squid_key="${squid_ssl_dir}/squid-bump.key"
+	local ssl_db="/var/lib/ssl_db"
+	local certgen="/usr/lib/squid/security_file_certgen"
+	local remote ca_request ca_certificate temp_dir ca_passphrase_b64 key_tmp key_pub cert_pub
+	local name
+	set -o pipefail
+
+	for name in CA_ROOT_IP CA_ROOT_USER CA_ROOT_DIR CA_ROOT_PASSPHRASE CSNG_ADMIN_PASSWORD; do
+		if [[ -z "${!name:-}" ]]; then
+			msg_error "Required CA access setting is missing: ${name}"
+			return 1
+		fi
+	done
+	remote="${CA_ROOT_USER}@${CA_ROOT_IP}"
+	ca_request="${CA_ROOT_DIR}/requests/squid-intermediate.csr"
+	ca_certificate="${CA_ROOT_DIR}/certs/squid-intermediate.crt"
+
+	[[ -x "$certgen" ]] || {
+		msg_error "Squid certificate helper is missing: ${certgen}"
+		return 1
+	}
+
+	temp_dir="$(mktemp -d)" || return 1
+	trap 'rm -rf -- "$temp_dir"' EXIT
+
+	install -d -o root -g proxy -m 0750 "$squid_ssl_dir" || return 1
+	if [[ ! -s "$squid_key" ]]; then
+		key_tmp="${temp_dir}/squid-bump.key"
+		openssl genrsa -out "$key_tmp" 3072 || return 1
+		install -o root -g proxy -m 0640 "$key_tmp" "$squid_key" || return 1
+	fi
+
+	openssl req -new -key "$squid_key" \
+		-subj "/CN=CSNG Squid TLS Inspection Intermediate" \
+		-out "${temp_dir}/squid-intermediate.csr" || return 1
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e ssh \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=accept-new \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"$remote" \
+		"install -d -m 0700 -- $(printf '%q' "${CA_ROOT_DIR}/requests") $(printf '%q' "${CA_ROOT_DIR}/certs")" || {
+		msg_error "Could not prepare the Squid certificate request on the CA host."
+		return 1
+	}
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e scp \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=accept-new \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${temp_dir}/squid-intermediate.csr" \
+		"${remote}:${ca_request}" || {
+		msg_error "Could not copy the Squid certificate request to the CA host."
+		return 1
+	}
+
+	ca_passphrase_b64="$(printf '%s' "$CA_ROOT_PASSPHRASE" | base64 -w 0)"
+	{
+		printf 'CA_ROOT_DIR=%q\nCA_ROOT_REQUEST=%q\nCA_ROOT_CERT=%q\n' \
+			"$CA_ROOT_DIR" "$ca_request" "$ca_certificate"
+		printf 'CA_ROOT_PASSPHRASE_B64=%q\n' "$ca_passphrase_b64"
+		cat << 'REMOTE'
+set -euo pipefail
+CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
+export CA_ROOT_PASSPHRASE
+unset CA_ROOT_PASSPHRASE_B64
+
+openssl req -in "$CA_ROOT_REQUEST" -verify -noout
+csr_pub="$(openssl req -in "$CA_ROOT_REQUEST" -pubkey -noout |
+	openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+cert_pub=""
+if [[ -s "$CA_ROOT_CERT" ]]; then
+	cert_pub="$(openssl x509 -in "$CA_ROOT_CERT" -pubkey -noout |
+		openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+fi
+
+if [[ "$csr_pub" != "$cert_pub" ]]; then
+	cert_tmp="$(mktemp "${CA_ROOT_CERT}.XXXXXX")"
+	trap 'rm -f -- "$cert_tmp"' EXIT
+	openssl ca \
+		-config "${CA_ROOT_DIR}/ca-issuance.cnf" \
+		-extensions intermediate_ca \
+		-in "$CA_ROOT_REQUEST" \
+		-out "$cert_tmp" \
+		-notext -batch \
+		-passin env:CA_ROOT_PASSPHRASE
+	openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$cert_tmp"
+	mv -f -- "$cert_tmp" "$CA_ROOT_CERT"
+	trap - EXIT
+fi
+
+openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$CA_ROOT_CERT"
+REMOTE
+	} | SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e ssh \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=accept-new \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"$remote" \
+		"bash -s" || {
+		msg_error "The CA host could not sign the Squid intermediate certificate."
+		return 1
+	}
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e scp \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=accept-new \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${remote}:${ca_certificate}" "${temp_dir}/squid-intermediate.crt" || {
+		msg_error "Could not retrieve the Squid intermediate certificate."
+		return 1
+	}
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e scp \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=accept-new \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${remote}:${CA_ROOT_DIR}/root-ca.crt" "${temp_dir}/root-ca.crt" || {
+		msg_error "Could not retrieve the public root CA certificate."
+		return 1
+	}
+
+	openssl verify -CAfile "${temp_dir}/root-ca.crt" "${temp_dir}/squid-intermediate.crt" > /dev/null || {
+		msg_error "Squid intermediate certificate does not verify against the root CA."
+		return 1
+	}
+	key_pub="$(openssl pkey -in "$squid_key" -pubout -outform DER |
+		sha256sum | awk '{print $1}')" || return 1
+	cert_pub="$(openssl x509 -in "${temp_dir}/squid-intermediate.crt" -pubkey -noout |
+		openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')" || return 1
+	if [[ "$key_pub" != "$cert_pub" ]]; then
+		msg_error "Squid intermediate certificate does not match its private key."
+		return 1
+	fi
+
+	cat "${temp_dir}/squid-intermediate.crt" "${temp_dir}/root-ca.crt" \
+		> "${temp_dir}/squid-bump-chain.pem" || return 1
+	install -o root -g proxy -m 0644 \
+		"${temp_dir}/squid-bump-chain.pem" "${squid_ssl_dir}/squid-bump-chain.pem" || return 1
+	install -o root -g root -m 0644 \
+		"${temp_dir}/root-ca.crt" "${squid_ssl_dir}/root-ca.crt" || return 1
+
+	if [[ ! -d "${ssl_db}/certs" ]]; then
+		"$certgen" -c -s "$ssl_db" -M 16MB || {
+			msg_error "Could not initialize Squid's generated certificate database."
+			return 1
+		}
+	fi
+	chown -R proxy:proxy "$ssl_db" || return 1
+)
+
+msg_info "Configuring Squid TLS inspection"
+configure_squid_ssl_bump || exit $?
+msg_ok "Prepared a Squid signing intermediate without copying the root private key"
+
+msg_info "Configuring Squid"
+cat > /etc/squid/squid.conf <<- EOF
+	acl localnet src 10.0.0.0/8
+	acl manager proto cache_object
+	acl SSL_ports port 443
+	acl Safe_ports port 80
+	acl Safe_ports port 21
+	acl Safe_ports port 443
+	acl Safe_ports port 70
+	acl Safe_ports port 210
+	acl Safe_ports port 1025-65535
+	acl Safe_ports port 280
+	acl Safe_ports port 488
+	acl Safe_ports port 591
+	acl Safe_ports port 777
+	acl CONNECT method CONNECT
+
+	http_access deny !Safe_ports
+	http_access deny CONNECT !SSL_ports
+	http_access allow manager localhost
+	http_access allow manager localnet
+	http_access deny manager
+	http_access allow localnet
+	http_access deny all
+
+	http_port 3128 ssl-bump \
+		cert=/etc/squid/ssl_cert/squid-bump-chain.pem \
+		key=/etc/squid/ssl_cert/squid-bump.key \
+		generate-host-certificates=on \
+		dynamic_cert_mem_cache_size=16MB
+	sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/ssl_db -M 16MB
+	sslcrtd_children 8 startup=1 idle=1
+	acl bump_step1 at_step SslBump1
+	ssl_bump peek bump_step1
+	ssl_bump bump all
+	coredump_dir /var/spool/squid
+
+	refresh_pattern ^ftp:        1440    20%    10080
+	refresh_pattern ^gopher:     1440    0%     1440
+	refresh_pattern -i (/cgi-bin/|\\?) 0  0%     0
+	refresh_pattern .            0       20%    4320
+
+	httpd_suppress_version_string on
+	visible_hostname $(hostname)
+	forwarded_for delete
+	request_header_access X-Forwarded-For deny all
+EOF
+
+$STD squid -k parse
+systemctl enable -q --now squid
+systemctl restart -q squid
+msg_ok "Configured Squid"
+
+msg_info "Configuring GoAccess Dashboard"
+mkdir -p /var/www/html/squid
+install -m 0644 /etc/squid/ssl_cert/root-ca.crt /var/www/html/squid/csng-root-ca.crt
+cat > /etc/systemd/system/goaccess.service <<- EOF
+	[Unit]
+	Description=GoAccess Squid Dashboard
+	After=network.target squid.service
+
+	[Service]
+	Type=simple
+	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format=SQUID --real-time-html --addr=${LOCAL_IP} --port=7890 -o /var/www/html/squid/index.html
+	Restart=always
+	RestartSec=5
+
+	[Install]
+	WantedBy=multi-user.target
+EOF
+
+cat > /etc/nginx/sites-available/squid-stats <<- EOF
+	server {
+		listen 8080;
+		server_name _;
+		root /var/www/html/squid;
+		index index.html;
+
+		location / {
+			allow 10.0.0.0/8;
+			deny all;
+			try_files \$uri \$uri/ =404;
+		}
+	}
+EOF
+
+rm -f /etc/nginx/sites-enabled/default
+ln -sf /etc/nginx/sites-available/squid-stats /etc/nginx/sites-enabled/squid-stats
+
+$STD nginx -t
+$STD systemctl daemon-reload
+systemctl enable -q nginx
+systemctl restart nginx
+systemctl enable -q --now goaccess
+msg_ok "Configured GoAccess Dashboard"
+
+msg_custom "📦" "${GN}" "${app} container initialized successfully!"
+msg_custom "⚙️" "${BL}" "Application URL"
+msg_custom "⚙️" "${BL}" "Proxy: http://${LOCAL_IP}:3128"
+msg_url "📊" "Statistics Dashboard" "http://${LOCAL_IP}:8080/"
+msg_url "🔐" "Root CA certificate for managed clients" "http://${LOCAL_IP}:8080/csng-root-ca.crt"
+
+cs_container_footer

@@ -1,0 +1,273 @@
+# ============================================================================
+# USERS AND GROUPS
+# ============================================================================
+
+create_group() {
+	local group="${1:?Missing group name}"
+	local gid="${2:?Missing group GID}"
+	local description="${3:-$group service group}"
+	local entry
+
+	BOOTSTRAP_PAYLOAD+="$(printf 'groupadd --gid %q %q' \
+		"$gid" "$group")"$'\n'
+
+	if entry=$(getent group "$gid") && [[ "${entry%%:*}" != "$group" ]]; then
+		$STD groupdel "${entry%%:*}" || return $?
+	fi
+
+	if entry=$(getent group "$group"); then
+		$STD groupmod --gid "$gid" "$group"
+	else
+		$STD groupadd --gid "$gid" "$group"
+	fi
+}
+
+create_service_account() {
+	local account="${1:?Missing service account name}"
+	local uid="${2:?Missing service account UID:GID}"
+	local description="${3:-$account service account}"
+	local home="${4:-false}"
+	local entry
+	local -a args=(--uid "$uid" --gid "$uid" --shell /usr/sbin/nologin --comment "$description")
+
+	create_group "$account" "$uid" "$description" || return $?
+
+	[[ "$home" == "true" ]] && args+=(--create-home) || args+=(--no-create-home)
+
+	printf -v entry ' %q' "${args[@]}"
+	BOOTSTRAP_PAYLOAD+="useradd${entry} ${account}"$'\n'
+
+	if entry=$(getent passwd "$uid") && [[ "${entry%%:*}" != "$account" ]]; then
+		$STD userdel "${entry%%:*}" || return $?
+	fi
+
+	if entry=$(getent passwd "$account"); then
+		$STD usermod --uid "$uid" --gid "$uid" \
+			--shell /usr/sbin/nologin \
+			--comment "$description" "$account"
+	else
+		$STD useradd "${args[@]}" "$account"
+	fi
+}
+
+create_user_account() {
+	local account="${1:?Missing user account name}"
+	local uid="${2:?Missing user account UID:GID}"
+	local description="${3:-$account user account}"
+	local entry
+	local -a args=(--uid "$uid" --gid "$uid" --create-home --shell /bin/bash --comment "$description")
+
+	create_group "$account" "$uid" "$description" || return $?
+
+	printf -v entry ' %q' "${args[@]}"
+	BOOTSTRAP_PAYLOAD+="useradd${entry} ${account}"$'\n'
+
+	if entry=$(getent passwd "$uid") && [[ "${entry%%:*}" != "$account" ]]; then
+		$STD userdel "${entry%%:*}" || return $?
+	fi
+
+	if entry=$(getent passwd "$account"); then
+		$STD usermod --uid "$uid" --gid "$uid" \
+			--shell /bin/bash --comment "$description" "$account"
+	else
+		$STD useradd "${args[@]}" "$account"
+	fi
+}
+
+create_admin_account() {
+	local account="${1:?Missing admin account name}"
+	local uid="${2:?Missing admin account UID:GID}"
+	local description="${3:-$account admin account}"
+	local sudoers="/etc/sudoers.d/${account}"
+	local rule
+	local entry
+
+	create_user_account "$account" "$uid" "$description" || return $?
+
+	BOOTSTRAP_PAYLOAD+="usermod --append --groups sudo ${account}"$'\n'
+
+	printf -v rule '%s ALL=(ALL:ALL) NOPASSWD: ALL' "$account"
+	printf -v entry 'printf "%%s\\n" %q > %q && chmod 0440 %q && chown root:root %q && visudo --check --file=%q' \
+		"$rule" "$sudoers" "$sudoers" "$sudoers" "$sudoers"
+	BOOTSTRAP_PAYLOAD+="${entry}"$'\n'
+}
+
+export -f create_admin_account create_group create_service_account create_user_account
+
+# ============================================================================
+# STORAGE AND BIND MOUNTS
+# ============================================================================
+declare -ga MOUNTS_ARGS=()
+
+create_bind_mount() {
+	local service="$1"
+	shift
+
+	local ct_name="${var_hostname:-$NSAPP}"
+	local pool type mountpoint host_path index
+	local -a mounts=()
+
+	[[ -n "$service" && -n "$ct_name" ]] || {
+		echo "ERROR: Service and container name are required" >&2
+		return 1
+	}
+
+	(($# >= 3 && $# % 3 == 0)) || {
+		echo "ERROR: Expected POOL TYPE MOUNTPOINT triplets" >&2
+		return 1
+	}
+
+	ct_name="${ct_name,,}"
+	ct_name="${ct_name// /}"
+
+	index=$((${#MOUNTS_ARGS[@]} / 2))
+
+	while (($#)); do
+		pool="$1"
+		type="$2"
+		mountpoint="$3"
+		shift 3
+
+		[[ "$pool" =~ ^(storage|perf|guest)$ ]] || {
+			echo "ERROR: Invalid storage pool: ${pool}" >&2
+			return 1
+		}
+
+		host_path="/${pool}/appdata/${ct_name}/${service}/${type}"
+
+		install -d -o "$service" -g "$service" -m 750 "$host_path" || return 1
+		chown -R $service:$service $host_path || return 1
+
+		mounts+=("--mp${index}" "${host_path},mp=${mountpoint},idmap=passthrough")
+		((index += 1))
+	done
+
+	MOUNTS_ARGS+=("${mounts[@]}")
+}
+
+add_bind_mount() {
+	local source dest mode index
+	local -a mounts=()
+
+	(($# >= 3 && $# % 3 == 0)) || {
+		echo "ERROR: Expected SOURCE DEST MODE triplets" >&2
+		return 1
+	}
+
+	index=$((${#MOUNTS_ARGS[@]} / 2))
+
+	while (($#)); do
+		source="$1"
+		dest="$2"
+		mode="$3"
+		shift 3
+
+		[[ -d "$source" ]] || {
+			echo "ERROR: Source directory does not exist: $source" >&2
+			return 1
+		}
+
+		case "$mode" in
+			ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1") ;;
+			rw) mounts+=("--mp${index}" "${source},mp=${dest}") ;;
+			*)
+				echo "ERROR: Invalid mount mode: $mode" >&2
+				return 1
+				;;
+		esac
+
+		((index += 1))
+	done
+
+	MOUNTS_ARGS+=("${mounts[@]}")
+}
+
+# root:x:0:0:root:/root:/bin/bash
+# daemon:x:1:1:daemon:/usr/sbin/nologin
+# bin:x:2:2:bin:/usr/sbin/nologin
+# sys:x:3:3:sys:/dev:/usr/sbin/nologin
+# sync:x:4:65534:sync:/bin:/bin/sync
+# games:x:5:60:games:/usr/games:/usr/sbin/nologin
+# man:x:6:12:man:/var/cache/man:/usr/sbin/nologin
+# lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin
+# mail:x:8:8:mail:/var/mail:/usr/sbin/nologin
+# news:x:9:9:news:/var/spool/news:/usr/sbin/nologin
+# uucp:x:10:10:uucp:/var/spool/uucp:/usr/sbin/nologin
+# proxy:x:13:13:proxy:/bin:/usr/sbin/nologin
+# www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+# backup:x:34:34:backup:/var/backups:/usr/sbin/nologin
+# list:x:38:38:Mailing List Manager:/var/list:/usr/sbin/nologin
+# irc:x:39:39:ircd:/run/ircd:/usr/sbin/nologin
+# _apt:x:42:65534::/nonexistent:/usr/sbin/nologin
+# _chrony:x:100:102:Chrony daemon:/var/lib/chrony:/usr/sbin/nologin
+# dhcpcd:x:101:65534:DHCP Client Daemon:/usr/lib/dhcpcd:/bin/false
+# tcpdump:x:102:103::/nonexistent:/usr/sbin/nologin
+# _rpc:x:103:65534::/run/rpcbind:/usr/sbin/nologin
+# statd:x:104:65534::/var/lib/nfs:/usr/sbin/nologin
+# postfix:x:105:104:Postfix MTA:/var/spool/postfix:/usr/sbin/nologin
+# frr:x:106:107:FRR routing suite:/nonexistent:/usr/sbin/nologin
+# tss:x:107:109:TPM software stack:/var/lib/tpm:/bin/false
+# sshd:x:990:65534:sshd user:/run/sshd:/usr/sbin/nologin
+# messagebus:x:992:992:System Message Bus:/nonexistent:/usr/sbin/nologin
+# systemd-network:x:998:998:systemd Network Management:/:/usr/sbin/nologin
+# ceph:x:64045:64045:Ceph storage service:/var/lib/ceph:/usr/sbin/nologin
+# nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
+
+# root:x:0:
+# daemon:x:1:
+# bin:x:2:
+# sys:x:3:
+# adm:x:4:
+# tty:x:5:
+# disk:x:6:
+# lp:x:7:
+# mail:x:8:
+# news:x:9:
+# uucp:x:10:
+# man:x:12:
+# proxy:x:13:
+# kmem:x:15:
+# dialout:x:20:
+# fax:x:21:
+# voice:x:22:
+# cdrom:x:24:
+# floppy:x:25:
+# tape:x:26:
+# sudo:x:27:
+# audio:x:29:
+# dip:x:30:
+# www-data:x:33:
+# backup:x:34:
+# operator:x:37:
+# list:x:38:
+# irc:x:39:
+# src:x:40:
+# shadow:x:42:
+# utmp:x:43:
+# video:x:44:
+# sasl:x:45:
+# plugdev:x:46:
+# staff:x:50:
+# games:x:60:
+# users:x:100:
+# _ssh:x:101:
+# _chrony:x:102:
+# tcpdump:x:103:
+# postfix:x:104:
+# postdrop:x:105:
+# frrvty:x:106:frr
+# frr:x:107:
+# rdma:x:108:
+# tss:x:109:
+# netdev:x:111:
+# crontab:x:991:
+# messagebus:x:992:
+# render:x:993:
+# kvm:x:994:
+# clock:x:995:
+# sgx:x:996:
+# input:x:997:
+# systemd-network:x:998:
+# systemd-journal:x:999:
+# ceph:x:64045:
+# nogroup:x:65534:
