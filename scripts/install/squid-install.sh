@@ -254,6 +254,17 @@ cat > /etc/nginx/sites-available/squid-stats <<- EOF
 			deny all;
 			try_files \$uri \$uri/ =404;
 		}
+		location /ws {
+			auth_basic "Restricted";
+			auth_basic_user_file /etc/nginx/.htpasswd;
+
+			proxy_pass http://10.0.4.3:7890;
+			proxy_http_version 1.1;
+			proxy_set_header Upgrade $http_upgrade;
+			proxy_set_header Connection "upgrade";
+			proxy_set_header Host $host;
+			proxy_read_timeout 86400;
+		}
 	}
 EOF
 
