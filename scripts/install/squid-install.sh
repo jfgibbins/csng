@@ -199,7 +199,7 @@ configure_stats_certificate() (
 			return 1
 		fi
 	done
-	[[ "$LOCAL_IP" =~ ^([0-9]{1,3}\\.){3}[0-9]{1,3}$ ]] || {
+	[[ "$LOCAL_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || {
 		msg_error "Dashboard certificate requires a valid IPv4 LOCAL_IP: ${LOCAL_IP}"
 		return 1
 	}
