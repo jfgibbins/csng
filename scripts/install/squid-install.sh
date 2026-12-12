@@ -326,6 +326,7 @@ msg_info "Configuring Squid"
 cat > /etc/squid/squid.conf <<- EOF
 	acl localnet src 10.0.0.0/8
 	acl localdst dst 10.0.0.0/8
+	acl squid_dashboard dst ${LOCAL_IP}
 	acl manager proto cache_object
 
 	http_access allow manager localhost
@@ -342,6 +343,7 @@ cat > /etc/squid/squid.conf <<- EOF
 	sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/ssl_db -M 16MB
 	sslcrtd_children 8 startup=1 idle=1
 	acl bump_step1 at_step SslBump1
+	ssl_bump splice squid_dashboard
 	ssl_bump peek bump_step1
 	ssl_bump bump all
 	sslproxy_cert_error allow localdst
