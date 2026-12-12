@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 cs_container_header
-echo "CSNG_HTML_DIR: "
-echo $CSNG_HTML_DIR
 
 msg_info "Installing Squid"
 $STD apt install -y squid squid-openssl goaccess nginx openssl ca-certificates openssh-client sshpass
@@ -234,7 +232,7 @@ cat > /etc/systemd/system/goaccess.service <<- EOF
 
 	[Service]
 	Type=simple
-	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format=SQUID --real-time-html --addr=${LOCAL_IP} --port=7890 -o /var/www/html/squid/index.html
+	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format=SQUID --real-time-html --addr=127.0.0.1 --port=7890 -o /var/www/html/squid/index.html
 	Restart=always
 	RestartSec=5
 
@@ -255,14 +253,14 @@ cat > /etc/nginx/sites-available/squid-stats <<- EOF
 			try_files \$uri \$uri/ =404;
 		}
 		location /ws {
-			auth_basic "Restricted";
-			auth_basic_user_file /etc/nginx/.htpasswd;
+			allow 10.0.0.0/8;
+			deny all;
 
-			proxy_pass http://10.0.4.3:7890;
+			proxy_pass http://127.0.0.1:7890;
 			proxy_http_version 1.1;
-			proxy_set_header Upgrade $http_upgrade;
+			proxy_set_header Upgrade \$http_upgrade;
 			proxy_set_header Connection "upgrade";
-			proxy_set_header Host $host;
+			proxy_set_header Host \$host;
 			proxy_read_timeout 86400;
 		}
 	}
