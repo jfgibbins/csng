@@ -369,6 +369,12 @@ msg_ok "Configured Squid"
 msg_info "Configuring GoAccess Dashboard"
 mkdir -p /var/www/html/squid
 install -m 0644 /etc/squid/ssl_cert/root-ca.crt /var/www/html/squid/csng-root-ca.crt
+cat > /var/www/html/squid/proxy.pac <<'PAC'
+function FindProxyForURL(url, host) {
+    return "PROXY 10.0.4.3:3128; DIRECT";
+}
+PAC
+chmod 0644 /var/www/html/squid/proxy.pac
 cat > /etc/systemd/system/goaccess.service <<- EOF
 	[Unit]
 	Description=GoAccess Squid Dashboard
@@ -395,6 +401,11 @@ cat > /etc/nginx/sites-available/squid-stats <<- EOF
 		ssl_certificate /etc/nginx/ssl/squid-stats.crt;
 		ssl_certificate_key /etc/nginx/ssl/squid-stats.key;
 
+		location = /proxy.pac {
+			default_type application/x-ns-proxy-autoconfig;
+			allow 10.0.0.0/8;
+			deny all;
+		}
 		location / {
 			allow 10.0.0.0/8;
 			deny all;
