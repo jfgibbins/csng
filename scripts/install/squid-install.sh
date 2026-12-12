@@ -249,7 +249,7 @@ cat > /etc/systemd/system/goaccess.service <<- EOF
 
 	[Service]
 	Type=simple
-	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format='%%x.%%^ %%~%%L %%h %%^/%%s %%b %%m %%U' --datetime-format='%%s' --real-time-html --addr=127.0.0.1 --port=7890 --ws-url=${LOCAL_IP}:8080/ws -o /var/www/html/squid/index.html
+	ExecStart=/usr/bin/goaccess /var/log/squid/access.log --log-format='%%x.%%^ %%~%%L %%h %%^/%%s %%b %%m %%U' --datetime-format='%%s' --real-time-html --addr=127.0.0.1 --port=7890 --ws-url=ws://${LOCAL_IP}:8080/ws -o /var/www/html/squid/index.html
 	Restart=always
 	RestartSec=5
 
