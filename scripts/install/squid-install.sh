@@ -325,6 +325,7 @@ msg_ok "Issued the Squid dashboard HTTPS certificate from Greywolfe CA"
 msg_info "Configuring Squid"
 cat > /etc/squid/squid.conf <<- EOF
 	acl localnet src 10.0.0.0/8
+	acl localdst dst 10.0.0.0/8
 	acl manager proto cache_object
 
 	http_access allow manager localhost
@@ -343,6 +344,8 @@ cat > /etc/squid/squid.conf <<- EOF
 	acl bump_step1 at_step SslBump1
 	ssl_bump peek bump_step1
 	ssl_bump bump all
+	sslproxy_cert_error allow localdst
+	sslproxy_cert_sign signTrusted localdst
 	coredump_dir /var/spool/squid
 
 	refresh_pattern ^ftp:        1440    20%    10080
