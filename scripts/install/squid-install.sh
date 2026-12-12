@@ -326,7 +326,7 @@ msg_info "Configuring Squid"
 cat > /etc/squid/squid.conf <<- EOF
 	acl localnet src 10.0.0.0/8
 	acl manager proto cache_object
-	acl SSL_ports port 443
+	acl SSL_ports port 443 8006
 	acl Safe_ports port 80
 	acl Safe_ports port 21
 	acl Safe_ports port 443
