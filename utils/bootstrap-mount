@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATASET="storage/bootstrap"
+
+zfs load-key "$DATASET"
+zfs mount "$DATASET"
+
+echo "Mounted $DATASET"

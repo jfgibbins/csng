@@ -91,38 +91,38 @@ configure_squid_ssl_bump() (
 		printf 'CA_ROOT_DIR=%q\nCA_ROOT_REQUEST=%q\nCA_ROOT_CERT=%q\n' \
 			"$CA_ROOT_DIR" "$ca_request" "$ca_certificate"
 		printf 'CA_ROOT_PASSPHRASE_B64=%q\n' "$ca_passphrase_b64"
-		cat << 'REMOTE'
-set -euo pipefail
-CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
-export CA_ROOT_PASSPHRASE
-unset CA_ROOT_PASSPHRASE_B64
+		cat <<- 'REMOTE'
+			set -euo pipefail
+			CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
+			export CA_ROOT_PASSPHRASE
+			unset CA_ROOT_PASSPHRASE_B64
 
-openssl req -in "$CA_ROOT_REQUEST" -verify -noout
-csr_pub="$(openssl req -in "$CA_ROOT_REQUEST" -pubkey -noout |
-	openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
-cert_pub=""
-if [[ -s "$CA_ROOT_CERT" ]]; then
-	cert_pub="$(openssl x509 -in "$CA_ROOT_CERT" -pubkey -noout |
-		openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
-fi
+			openssl req -in "$CA_ROOT_REQUEST" -verify -noout
+			csr_pub="$(openssl req -in "$CA_ROOT_REQUEST" -pubkey -noout |
+				openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+			cert_pub=""
+			if [[ -s "$CA_ROOT_CERT" ]]; then
+				cert_pub="$(openssl x509 -in "$CA_ROOT_CERT" -pubkey -noout |
+					openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+			fi
 
-if [[ "$csr_pub" != "$cert_pub" ]]; then
-	cert_tmp="$(mktemp "${CA_ROOT_CERT}.XXXXXX")"
-	trap 'rm -f -- "$cert_tmp"' EXIT
-	openssl ca \
-		-config "${CA_ROOT_DIR}/ca-issuance.cnf" \
-		-extensions intermediate_ca \
-		-in "$CA_ROOT_REQUEST" \
-		-out "$cert_tmp" \
-		-notext -batch \
-		-passin env:CA_ROOT_PASSPHRASE
-	openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$cert_tmp"
-	mv -f -- "$cert_tmp" "$CA_ROOT_CERT"
-	trap - EXIT
-fi
+			if [[ "$csr_pub" != "$cert_pub" ]]; then
+				cert_tmp="$(mktemp "${CA_ROOT_CERT}.XXXXXX")"
+				trap 'rm -f -- "$cert_tmp"' EXIT
+				openssl ca \
+					-config "${CA_ROOT_DIR}/ca-issuance.cnf" \
+					-extensions intermediate_ca \
+					-in "$CA_ROOT_REQUEST" \
+					-out "$cert_tmp" \
+					-notext -batch \
+					-passin env:CA_ROOT_PASSPHRASE
+				openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$cert_tmp"
+				mv -f -- "$cert_tmp" "$CA_ROOT_CERT"
+				trap - EXIT
+			fi
 
-openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$CA_ROOT_CERT"
-REMOTE
+			openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$CA_ROOT_CERT"
+		REMOTE
 	} | SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e ssh \
 		-o BatchMode=no \
 		-o StrictHostKeyChecking=accept-new \
@@ -248,41 +248,41 @@ configure_stats_certificate() (
 			"$CA_ROOT_DIR" "$ca_request" "$ca_certificate"
 		printf 'CA_ROOT_PASSPHRASE_B64=%q\nCA_STATS_IP=%q\n' \
 			"$ca_passphrase_b64" "$LOCAL_IP"
-		cat << 'REMOTE'
-set -euo pipefail
-CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
-export CA_ROOT_PASSPHRASE
-unset CA_ROOT_PASSPHRASE_B64
+		cat <<- 'REMOTE'
+			set -euo pipefail
+			CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
+			export CA_ROOT_PASSPHRASE
+			unset CA_ROOT_PASSPHRASE_B64
 
-openssl req -in "$CA_ROOT_REQUEST" -verify -noout
-ext_file="$(mktemp)"
-cert_tmp="$(mktemp "${CA_ROOT_CERT}.XXXXXX")"
-trap 'rm -f -- "$ext_file" "$cert_tmp"' EXIT
-cat > "$ext_file" <<EOF
-[server_cert]
-basicConstraints = critical,CA:FALSE
-keyUsage = critical,digitalSignature,keyEncipherment
-extendedKeyUsage = serverAuth
-subjectAltName = DNS:squid.gw,IP:$CA_STATS_IP
-subjectKeyIdentifier = hash
-authorityKeyIdentifier = keyid,issuer
-EOF
+			openssl req -in "$CA_ROOT_REQUEST" -verify -noout
+			ext_file="$(mktemp)"
+			cert_tmp="$(mktemp "${CA_ROOT_CERT}.XXXXXX")"
+			trap 'rm -f -- "$ext_file" "$cert_tmp"' EXIT
+			cat > "$ext_file" <<EOF
+			[server_cert]
+			basicConstraints = critical,CA:FALSE
+			keyUsage = critical,digitalSignature,keyEncipherment
+			extendedKeyUsage = serverAuth
+			subjectAltName = DNS:squid.gw,IP:$CA_STATS_IP
+			subjectKeyIdentifier = hash
+			authorityKeyIdentifier = keyid,issuer
+			EOF
 
-openssl ca \
-	-config "${CA_ROOT_DIR}/ca-issuance.cnf" \
-	-extfile "$ext_file" \
-	-extensions server_cert \
-	-in "$CA_ROOT_REQUEST" \
-	-out "$cert_tmp" \
-	-notext -batch \
-	-passin env:CA_ROOT_PASSPHRASE
+			openssl ca \
+				-config "${CA_ROOT_DIR}/ca-issuance.cnf" \
+				-extfile "$ext_file" \
+				-extensions server_cert \
+				-in "$CA_ROOT_REQUEST" \
+				-out "$cert_tmp" \
+				-notext -batch \
+				-passin env:CA_ROOT_PASSPHRASE
 
-openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$cert_tmp"
-openssl x509 -in "$cert_tmp" -noout -checkhost squid.gw
-openssl x509 -in "$cert_tmp" -noout -checkip "$CA_STATS_IP"
-mv -f -- "$cert_tmp" "$CA_ROOT_CERT"
-trap - EXIT
-REMOTE
+			openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "$cert_tmp"
+			openssl x509 -in "$cert_tmp" -noout -checkhost squid.gw
+			openssl x509 -in "$cert_tmp" -noout -checkip "$CA_STATS_IP"
+			mv -f -- "$cert_tmp" "$CA_ROOT_CERT"
+			trap - EXIT
+		REMOTE
 	} | SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e ssh \
 		-o BatchMode=no \
 		-o StrictHostKeyChecking=accept-new \
@@ -369,10 +369,10 @@ msg_ok "Configured Squid"
 msg_info "Configuring GoAccess Dashboard"
 mkdir -p /var/www/html/squid
 install -m 0644 /etc/squid/ssl_cert/root-ca.crt /var/www/html/squid/csng-root-ca.crt
-cat > /var/www/html/squid/proxy.pac <<'PAC'
-function FindProxyForURL(url, host) {
-    return "PROXY 10.0.4.3:3128; DIRECT";
-}
+cat > /var/www/html/squid/proxy.pac <<- 'PAC'
+	function FindProxyForURL(url, host) {
+	    return "PROXY 10.0.4.3:3128; DIRECT";
+	}
 PAC
 chmod 0644 /var/www/html/squid/proxy.pac
 cat > /etc/systemd/system/goaccess.service <<- EOF

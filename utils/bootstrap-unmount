@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATASET="storage/bootstrap"
+
+zfs unmount "$DATASET"
+zfs unload-key "$DATASET"
+
+echo "Unmounted and locked $DATASET"
+

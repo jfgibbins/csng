@@ -1,0 +1,43 @@
+csng_wrap_function _pct_create
+_pct_create() {
+	local i tags rc
+	local -a pct_args=("$1" "$2")
+
+	pct_args+=("${MOUNTS_ARGS[@]}")
+	pct_args+=("${@:3}")
+
+	# Remove only the upstream community-script tag.
+	for ((i = 0; i < ${#pct_args[@]}; i++)); do
+		if [[ "${pct_args[i]}" == "--tags" || "${pct_args[i]}" == "-tags" ]]; then
+			tags="${pct_args[i + 1]//,/;}"
+			tags="$(tr ';' '\n' <<< "$tags" | grep -vx 'community-script' | paste -sd ';' -)"
+
+			if [[ -n "$tags" ]]; then
+				pct_args[i + 1]="$tags"
+			else
+				unset 'pct_args[i]' 'pct_args[i+1]'
+			fi
+			break
+		fi
+	done
+
+	if [[ "${DEBUG_PCT:-0}" == "1" ]]; then
+		{
+			printf '\n========== ACTUAL PCT CREATE ARGUMENTS ==========\n'
+			for i in "${!pct_args[@]}"; do
+				printf '[%02d] %q\n' "$i" "${pct_args[i]}"
+			done
+			printf '=================================================\n\n'
+		} > /dev/tty
+	fi
+
+	# if [[ "${var_linked_clone:-0}" == "1" ]]; then
+	# 	_pct_clone "${pct_args[@]}"
+	# 	rc=$?
+	# else
+	cs_original_pct_create "${pct_args[@]}"
+	rc=$?
+	# fi
+
+	return "$rc"
+}

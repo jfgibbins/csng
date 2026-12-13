@@ -9,7 +9,7 @@ ct_resources 1 2 8
 ct_tag infra
 
 # Service accounts
-create_service_account proxy 1403 "squid proxy daemon"
+create_service_account proxy 13 "proxy"
 
 # Bind mounts
 create_bind_mount proxy \

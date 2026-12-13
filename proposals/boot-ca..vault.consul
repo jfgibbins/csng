@@ -1,0 +1,2045 @@
+
+GREYWOLFE CERTIFICATE AUTHORITY, OPENBAO AND CONSUL
+===================================================
+
+INFRASTRUCTURE ARCHITECTURE PROPOSAL
+====================================
+
+Document status: Proposed architecture and implementation plan
+Environment: Proxmox VE / native LXC / systemd
+Domain: gw
+Root CA: Greywolfe Root CA X1
+Root CA platform: UCM
+Online CA platform: UCM
+Secrets platform: OpenBao
+Service discovery platform: Consul
+Certificate protocols: X.509, ACME, SSH certificates
+Primary objective: Establish a secure, automated certificate and
+                   secrets infrastructure with a workable bootstrap
+                   process and no circular startup dependencies.
+
+
+1. EXECUTIVE SUMMARY
+====================
+
+The objective is to establish a private certificate authority hierarchy
+and supporting infrastructure for the Greywolfe environment.
+
+The design uses:
+
+- An offline UCM Root CA.
+- An online UCM Intermediate CA.
+- OpenBao for secrets management, cryptographic services, and its
+  own PKI intermediate authority.
+- Consul for service registration, discovery, and service coordination.
+- ACME for automated X.509 certificate enrollment and renewal.
+- SSH host and user certificate authorities for SSH authentication.
+- A defined bootstrap process that permits the entire system to start
+  without depending on services that have not yet been initialized.
+
+The Root CA is the trust anchor. It is not used for routine certificate
+issuance and is kept offline except when signing subordinate CA
+requests or performing other explicitly authorized root operations.
+
+The online UCM Intermediate CA provides the certificate lifecycle
+management interface and automated enrollment services. It manages
+ACME issuance and SSH host/user CA operations.
+
+OpenBao provides the secrets and cryptographic services required by
+the infrastructure. Its PKI engine can also operate an independent
+issuing CA under the same root hierarchy.
+
+Consul provides service discovery and registration for UCM, OpenBao,
+and other infrastructure services.
+
+The design must distinguish between:
+
+1. Certificate authority hierarchy.
+2. Cryptographic key protection.
+3. Secrets management.
+4. Service discovery.
+5. Initial bootstrap credentials.
+6. Normal automated certificate issuance and renewal.
+
+These are related functions, but they are not interchangeable.
+
+
+2. ARCHITECTURE OVERVIEW
+========================
+
+2.1 Infrastructure roles
+
+A. GREYWOLFE ROOT CA
+
+Platform:
+  UCM
+
+Role:
+  Offline root certificate authority.
+
+Responsibilities:
+
+- Maintain the Greywolfe Root CA X1 trust anchor.
+- Sign subordinate CA certificate signing requests.
+- Establish the trust hierarchy.
+- Sign the UCM Intermediate CA certificate.
+- Sign the OpenBao PKI Intermediate CA certificate.
+- Maintain root CA revocation and certificate records.
+- Publish the root certificate and applicable revocation information.
+- Provide a controlled process for signing and returning CA certificates.
+- Maintain an audit record of root signing operations.
+
+The root CA does not issue normal server or user certificates.
+
+The root CA does not participate in routine service discovery.
+
+The root CA does not need OpenBao or Consul to be operational.
+
+The root CA is powered on only for authorized root operations and
+then returned to offline storage.
+
+B. UCM INTERMEDIATE CA
+
+Platform:
+  UCM
+
+Role:
+  Online certificate lifecycle manager and issuing CA.
+
+Responsibilities:
+
+- Maintain its root-signed intermediate CA certificate.
+- Issue and manage X.509 certificates.
+- Provide ACME enrollment.
+- Support DNS-01 and HTTP-01 validation as appropriate.
+- Support automated certificate renewal.
+- Manage certificate profiles and issuance policies.
+- Maintain certificate records and revocation information.
+- Operate SSH host and user certificate authorities.
+- Provide a web interface and API for certificate management.
+- Support deployment hooks and certificate distribution.
+- Register itself with Consul.
+- Obtain required secrets or cryptographic services from OpenBao
+  where that integration is supported and configured.
+
+This is the primary online certificate management interface.
+
+C. OPENBAO
+
+Role:
+  Secrets management and cryptographic services.
+
+Responsibilities:
+
+- Store and manage infrastructure secrets.
+- Provide Transit cryptographic operations.
+- Protect application credentials and sensitive configuration.
+- Provide controlled machine authentication and authorization.
+- Manage its own PKI issuing authority if the OpenBao PKI engine
+  remains part of the design.
+- Issue certificates through its PKI engine when configured to do so.
+- Support ACME issuance through its PKI engine if that is selected
+  for a particular certificate class.
+- Provide controlled access to keys and secrets for UCM, Consul,
+  and other authorized services.
+
+OpenBao must not be confused with Transit.
+
+Transit provides cryptographic operations, including signing and
+verification. It is not itself an X.509 certificate authority.
+
+OpenBao's PKI secrets engine is the component that creates and manages
+X.509 certificate authorities and issues certificates.
+
+D. CONSUL
+
+Role:
+  Service registry and discovery.
+
+Responsibilities:
+
+- Register infrastructure services.
+- Provide service discovery.
+- Maintain service health information.
+- Provide DNS and API-based service discovery.
+- Secure agent and service communication.
+- Use TLS for RPC and HTTPS interfaces.
+- Enforce ACL policies.
+- Register UCM and OpenBao after they become operational.
+- Allow other infrastructure components to discover services without
+  requiring hard-coded service addresses in their normal operation.
+
+Consul is not a certificate authority and does not sign certificates.
+
+Consul must not be required to discover itself or obtain the initial
+certificate required to start its own server.
+
+
+3. CERTIFICATE AUTHORITY HIERARCHY
+==================================
+
+The intended X.509 hierarchy is:
+
+                 GREYWOLFE ROOT CA X1
+                    UCM - OFFLINE
+                         |
+             +-----------+-----------+
+             |                       |
+             v                       v
+       UCM INTERMEDIATE         OPENBAO PKI
+       ONLINE ISSUING CA       INTERMEDIATE CA
+             |                       |
+       +-----+------+          +-----+------+
+       |            |          |            |
+       v            v          v            v
+    ACME TLS    Other X.509  OpenBao     OpenBao
+    issuance    certificates services   certificates
+       |
+       v
+    Managed infrastructure services
+
+
+3.1 Root CA
+
+The root CA is the ultimate trust anchor.
+
+Its private key must remain offline except during authorized signing
+operations.
+
+The root certificate is distributed to trusted clients and systems.
+
+The root certificate is not used directly to issue ordinary leaf
+certificates.
+
+3.2 UCM Intermediate CA
+
+The UCM Intermediate CA is signed by Greywolfe Root CA X1.
+
+Its private key remains on the online UCM system, subject to the
+selected key-protection architecture.
+
+It provides:
+
+- ACME issuance.
+- Certificate profiles.
+- Routine certificate issuance.
+- Renewal.
+- Revocation.
+- Certificate inventory.
+- SSH CA management.
+
+3.3 OpenBao Intermediate CA
+
+OpenBao generates its intermediate private key and CSR.
+
+The private key remains in OpenBao.
+
+The CSR is exported to the Root CA for signing.
+
+The Root CA signs the CSR and returns the signed intermediate
+certificate and chain.
+
+The signed certificate is installed into OpenBao.
+
+OpenBao then uses that intermediate to issue certificates according
+to its PKI roles and policies.
+
+This preserves OpenBao's independent PKI issuance capability without
+placing the root private key in OpenBao.
+
+3.4 Separate issuing authorities
+
+The UCM and OpenBao intermediate authorities are separate subordinate
+CAs.
+
+They may share the same root trust anchor, but they do not share
+private keys.
+
+Their issuance policies should reflect their separate responsibilities.
+
+For example:
+
+UCM:
+  ACME-managed server certificates.
+  Infrastructure certificate lifecycle management.
+  SSH host and user CA management.
+  Certificates requiring UCM approval workflows or deployment hooks.
+
+OpenBao:
+  Certificates issued through OpenBao PKI roles.
+  Applications authenticated directly against OpenBao.
+  Services requiring OpenBao-managed short-lived credentials.
+  Certificates for workflows that should not depend on UCM ACME.
+
+The exact division of certificate issuance is a policy decision that
+must be finalized before implementation.
+
+Do not configure both issuing authorities to issue the same certificate
+class without an explicit reason and documented ownership.
+
+
+4. SSH CERTIFICATE AUTHORITY DESIGN
+===================================
+
+SSH certificates are separate from X.509 certificates.
+
+An SSH certificate is not a TLS certificate and is not issued through
+ACME.
+
+The UCM SSH CA functionality is intended to manage SSH host and user
+certificates.
+
+The SSH CA keys must be treated as separate signing authorities.
+
+4.1 SSH host CA
+
+The SSH host CA signs host public keys.
+
+Each SSH server generates its own host key pair.
+
+The server submits its public key for signing.
+
+The SSH CA signs the host public key and returns an SSH host
+certificate.
+
+The private host key remains on the server.
+
+Clients trust the SSH host CA through their SSH known-hosts
+configuration.
+
+A typical trust declaration is:
+
+  @cert-authority *.gw ssh-ed25519 AAAA...
+
+The actual CA public key and host matching patterns must be established
+during implementation.
+
+Host certificates should contain the appropriate principals.
+
+For example:
+
+  htpc.gw
+  consul.gw
+  openbao.gw
+  ucm.gw
+
+The host certificate principal list must correspond to the names
+clients actually use.
+
+Host certificate validity should be limited according to the expected
+renewal and availability model.
+
+4.2 SSH user CA
+
+The SSH user CA signs user public keys.
+
+The user generates their own SSH key pair.
+
+The private key remains with the user.
+
+The public key is submitted for certificate signing.
+
+The CA issues a user certificate containing:
+
+- User identity.
+- Validity interval.
+- Principals.
+- Permitted extensions.
+- Optional critical options.
+
+Servers trust the SSH user CA through their SSH configuration.
+
+A typical configuration is:
+
+  TrustedUserCAKeys /etc/ssh/user_ca.pub
+
+The authorized principals file or AuthorizedPrincipalsCommand can
+restrict which user identities are accepted.
+
+4.3 SSH certificate restrictions
+
+User certificates may use:
+
+- Principals.
+- Source address restrictions.
+- Force command restrictions.
+- Permit-PTY restrictions.
+- Agent forwarding restrictions.
+- Port forwarding restrictions.
+- X11 forwarding restrictions.
+
+ForceCommand and source-address restrictions are authorization
+controls, not substitutes for correct key management.
+
+The intended user access policy must be designed separately from
+certificate issuance.
+
+4.4 SSH CA key protection
+
+The SSH host CA and SSH user CA must use separate keys.
+
+Their keys must not be reused for X.509 signing.
+
+The root CA should not be used as an SSH CA.
+
+The online UCM SSH CA should be treated as an independent signing
+authority with its own issuance policy, key protection, audit trail,
+and revocation procedures.
+
+The precise UCM mechanism for SSH key storage and any OpenBao Transit
+integration must be verified before deciding where the private keys
+reside.
+
+
+5. ACME DESIGN
+==============
+
+The online UCM Intermediate CA provides ACME services.
+
+ACME clients request certificates using the normal ACME protocol.
+
+Potential clients include:
+
+- acme.sh
+- Certbot
+- Caddy
+- cert-manager
+- Other RFC 8555-compatible clients
+
+5.1 ACME flow
+
+1. A client contacts the UCM ACME directory.
+
+2. The client creates or uses an ACME account.
+
+3. The client requests a certificate for one or more identifiers.
+
+4. UCM evaluates the requested certificate profile and authorization.
+
+5. The ACME challenge is completed.
+
+6. UCM validates the challenge.
+
+7. UCM issues the certificate using the UCM Intermediate CA.
+
+8. The certificate and chain are returned to the ACME client.
+
+9. The client installs the certificate.
+
+10. The client renews the certificate according to its renewal policy.
+
+5.2 DNS-01
+
+DNS-01 is appropriate when certificate issuance needs to be independent
+of inbound HTTP connectivity.
+
+The ACME client or validation integration creates the required DNS TXT
+record.
+
+The ACME server validates the record.
+
+DNS-01 is particularly useful for:
+
+- Wildcard certificates.
+- Internal services.
+- Services not directly reachable over HTTP.
+- Certificates for services behind private networks.
+
+The DNS provider integration and credentials must be restricted to
+the required DNS zones and record operations.
+
+5.3 HTTP-01
+
+HTTP-01 requires the ACME validation service to reach the challenge
+endpoint over HTTP.
+
+It is appropriate only when the validation path is reachable and
+correctly routed.
+
+5.4 ACME profiles
+
+Separate profiles should be defined for different certificate classes.
+
+Examples:
+
+  infrastructure-server
+  internal-service
+  web-service
+  short-lived-service
+  client-authentication
+
+Each profile must define:
+
+- Permitted names.
+- Permitted key algorithms.
+- Key sizes or curves.
+- Extended key usages.
+- Maximum certificate lifetime.
+- Approval requirements.
+- Renewal policy.
+- Applicable CA.
+
+5.5 ACME availability
+
+The ACME service must be online for new issuance and renewal.
+
+Previously issued certificates continue working until expiration,
+assuming their private keys and certificate chains remain valid.
+
+The bootstrap certificates for Consul and OpenBao must not depend on
+the ACME service being operational.
+
+
+6. OPENBAO DESIGN
+=================
+
+OpenBao provides two distinct capabilities relevant to this design:
+
+A. Transit secrets engine.
+B. PKI secrets engine.
+
+They must be configured and evaluated separately.
+
+6.1 Transit
+
+Transit provides cryptographic operations through an API.
+
+It can perform operations such as:
+
+- Encrypt.
+- Decrypt.
+- Sign.
+- Verify.
+- Generate hashes.
+- Generate HMACs.
+
+Transit does not independently create an X.509 CA hierarchy.
+
+Transit signing must not be confused with OpenBao PKI certificate
+issuance.
+
+The UCM integration with OpenBao Transit must be verified against the
+exact UCM release and documented integration capabilities.
+
+If UCM delegates CA key operations to Transit, the following must be
+established:
+
+- Which UCM CA keys can use Transit.
+- Which algorithms are supported.
+- Whether key generation occurs in OpenBao.
+- Whether the private key can ever leave OpenBao.
+- How UCM invokes signing operations.
+- How OpenBao authenticates UCM.
+- How Transit permissions are restricted.
+- How UCM behaves if Transit is unavailable.
+- Whether UCM can continue issuing certificates during a Transit
+  outage.
+- How key backup and recovery are performed.
+
+This integration must be proven with a test CA before it is used for
+production signing.
+
+6.2 OpenBao PKI
+
+OpenBao PKI is a separate certificate authority capability.
+
+The intended OpenBao intermediate is generated within OpenBao.
+
+The CSR is signed by Greywolfe Root CA X1.
+
+The signed intermediate certificate is returned to OpenBao and
+installed into its PKI engine.
+
+OpenBao then issues certificates using configured roles.
+
+6.3 OpenBao authentication
+
+OpenBao must have a secure initial authentication method.
+
+The initial root token is a bootstrap credential, not a permanent
+service credential.
+
+After initialization:
+
+- Enable appropriate authentication methods.
+- Create narrowly scoped policies.
+- Create service-specific identities.
+- Avoid sharing the root token.
+- Restrict access to Transit keys.
+- Restrict access to PKI operations.
+- Enable audit logging.
+- Store recovery material securely.
+
+6.4 OpenBao TLS
+
+OpenBao must have a valid server certificate before it is exposed
+as a normal HTTPS service.
+
+Its initial server certificate must be issued through the offline
+bootstrap process.
+
+It must not require its own PKI engine to be operational before
+it can establish its initial TLS endpoint.
+
+6.5 OpenBao unseal
+
+OpenBao must be initialized and unsealed before its secrets engines
+can provide service.
+
+The unseal mechanism and recovery-key process must be established
+before UCM or other dependent services are configured to use OpenBao.
+
+The exact unseal automation must preserve the security properties
+of the chosen seal configuration.
+
+A service that requires OpenBao must have a defined response to
+OpenBao being sealed or unavailable.
+
+
+7. CONSUL DESIGN
+===============
+
+Consul provides service registration and discovery.
+
+It is not the source of certificate authority trust.
+
+7.1 Consul server
+
+The Consul server must have an initial server certificate before
+normal TLS operation.
+
+The initial certificate must be provisioned before Consul depends
+on UCM ACME.
+
+Consul must be configured with:
+
+- TLS for RPC communication.
+- HTTPS for the API.
+- Appropriate CA trust.
+- ACL enforcement.
+- Gossip encryption.
+- Server and client agent identities.
+- Service registration policies.
+
+7.2 Consul service registration
+
+The following services should be registered after they become
+operational:
+
+  consul
+  openbao
+  ucm
+
+Additional services can be registered as the infrastructure grows.
+
+Service registration should include health checks.
+
+7.3 Service discovery
+
+The intended service names include:
+
+  consul.gw
+  openbao.gw
+  ucm.gw
+
+The exact DNS names and service names must be consistent with
+certificate SANs and service registration.
+
+7.4 Consul ACLs
+
+ACLs should be enabled.
+
+Use separate policies and tokens for:
+
+- Consul servers.
+- Consul clients.
+- OpenBao registration.
+- UCM registration.
+- Other services.
+
+The initial ACL bootstrap token must be protected and removed from
+routine operational use after the required policies and identities
+are created.
+
+7.5 Consul bootstrap
+
+Consul cannot depend on its own service registration to find its
+initial server.
+
+Initial Consul configuration must use static bootstrap addresses,
+configured DNS, or other pre-established connectivity.
+
+Consul service discovery becomes available after the cluster has
+started and its service registry is operational.
+
+
+8. THE BOOTSTRAP DEPENDENCY PROBLEM
+===================================
+
+This is the most important part of the architecture.
+
+The services have dependencies on each other.
+
+UCM needs certificates to provide HTTPS.
+
+OpenBao needs certificates to provide HTTPS.
+
+Consul needs certificates to provide TLS.
+
+UCM may use OpenBao Transit for key operations.
+
+UCM registers itself with Consul.
+
+OpenBao registers itself with Consul.
+
+Consul needs to start before it can register OpenBao and UCM.
+
+If all initial certificates require UCM ACME, UCM must be running
+before Consul and OpenBao can start.
+
+If UCM requires OpenBao Transit, OpenBao must be running before UCM
+can start.
+
+If UCM requires Consul discovery, Consul must be running before UCM
+can start.
+
+This creates the following apparent dependency cycle:
+
+  UCM needs OpenBao.
+  OpenBao needs TLS certificates.
+  TLS certificates need UCM.
+  UCM needs Consul.
+  Consul needs TLS certificates.
+  TLS certificates need UCM.
+
+This cycle must be broken deliberately.
+
+The solution is to distinguish initial bootstrap credentials from
+normal operational credentials.
+
+
+9. BOOTSTRAP PRINCIPLE
+======================
+
+The offline Root CA provides the initial certificates needed to start
+the online infrastructure.
+
+Those initial certificates are generated and signed before the
+services depend on automated enrollment.
+
+The initial certificates do not require:
+
+- Consul service discovery.
+- OpenBao Transit.
+- OpenBao PKI issuance.
+- UCM ACME.
+- UCM deployment hooks.
+
+The initial certificates are installed directly into their
+respective services.
+
+After Consul, OpenBao, and UCM are running, the normal certificate
+management infrastructure can become operational.
+
+This avoids using an unavailable online service to provision the
+credentials needed to start that same service.
+
+
+10. BOOTSTRAP DEPENDENCY MODEL
+==============================
+
+STAGE 0: STATIC INFRASTRUCTURE
+
+Available before the security services start:
+
+- Proxmox networking.
+- Static IP configuration.
+- Gateway routing.
+- DNS resolution.
+- Time synchronization.
+- Initial host access.
+- Initial trust distribution.
+
+These services must not depend on Consul, OpenBao, or UCM for their
+initial operation.
+
+DNS must resolve the initial infrastructure names before Consul
+service discovery is available.
+
+Time synchronization is important because certificate validity
+depends on correct system time.
+
+STAGE 1: OFFLINE ROOT CA
+
+Start the UCM Root CA independently.
+
+The Root CA:
+
+- Loads the Greywolfe Root CA X1 configuration.
+- Verifies its root key and certificate.
+- Receives subordinate CA CSRs.
+- Authenticates and authorizes the signing request.
+- Signs approved intermediate CSRs.
+- Returns signed intermediate certificates and chains.
+
+The Root CA does not need Consul.
+
+The Root CA does not need OpenBao.
+
+The Root CA does not need the online UCM Intermediate CA.
+
+After signing operations, the root system is returned to offline
+storage.
+
+STAGE 2: INITIAL CERTIFICATE PROVISIONING
+
+Before the online services start, provision initial certificates
+for:
+
+- Consul server.
+- OpenBao server.
+- UCM Intermediate server.
+
+Each service must have:
+
+- Its server private key.
+- Its root-signed or intermediate-signed server certificate.
+- The required issuing chain.
+- The Greywolfe Root CA trust certificate.
+- Correct SANs.
+- Correct extended key usages.
+
+The certificates must be usable without relying on ACME.
+
+The service private keys should be generated on the destination
+systems wherever practical.
+
+The CSR should be signed by the appropriate CA.
+
+The initial certificate issuance process must not require the
+service being provisioned to already be online.
+
+STAGE 3: CONSUL
+
+Start Consul using its pre-provisioned TLS credentials.
+
+Initially use static configuration.
+
+Establish:
+
+- Consul server operation.
+- TLS.
+- Gossip encryption.
+- ACL bootstrap.
+- Initial server and client identities.
+- Health checks.
+- Service registration.
+
+Do not require UCM or OpenBao service discovery during this stage.
+
+STAGE 4: OPENBAO
+
+Start OpenBao using its pre-provisioned TLS certificate.
+
+Initialize OpenBao.
+
+Complete the selected seal and unseal process.
+
+Enable the required secrets engines.
+
+Configure:
+
+- Transit.
+- PKI, if retained as an issuing CA.
+- Authentication.
+- Policies.
+- Audit logging.
+- Service identity.
+- Consul service registration.
+
+OpenBao should use the preconfigured Consul address or static bootstrap
+configuration until Consul discovery is operational.
+
+STAGE 5: UCM INTERMEDIATE
+
+Start the online UCM Intermediate server using its pre-provisioned
+TLS certificate.
+
+Install its root-signed intermediate CA certificate and chain.
+
+Configure the CA hierarchy.
+
+Configure:
+
+- ACME.
+- Certificate profiles.
+- Renewal.
+- Revocation.
+- SSH host CA.
+- SSH user CA.
+- API access.
+- Access control.
+- Audit.
+- Consul registration.
+
+If Transit integration is selected, configure UCM's restricted
+OpenBao identity and test the signing operation.
+
+UCM must not require its own ACME service to obtain the initial
+certificate needed to start.
+
+STAGE 6: NORMAL OPERATIONS
+
+After all services are operational:
+
+- Consul provides service discovery.
+- OpenBao provides secrets and cryptographic operations.
+- UCM provides certificate lifecycle management.
+- ACME clients enroll and renew certificates.
+- SSH host and user certificates are issued.
+- Service certificates can be renewed automatically.
+- Deployment hooks distribute renewed certificates.
+- Health checks and monitoring operate normally.
+
+
+11. INITIAL CERTIFICATE SIGNING WORKFLOW
+========================================
+
+The initial CA and server certificate provisioning must use an
+explicit signing workflow.
+
+11.1 UCM Intermediate CA CSR
+
+The online UCM Intermediate generates its own CA key and CSR.
+
+The private key remains on the UCM Intermediate system.
+
+The CSR is transferred to the offline Root CA.
+
+The Root CA operator verifies:
+
+- Requesting system identity.
+- Requested CA subject.
+- Key algorithm.
+- Key size or curve.
+- Basic constraints.
+- Key usage.
+- Path length.
+- Name constraints.
+- Requested certificate lifetime.
+- Intended CA responsibilities.
+
+The Root CA signs the CSR.
+
+The signed intermediate certificate and chain are returned.
+
+The UCM Intermediate installs the signed certificate.
+
+11.2 OpenBao Intermediate CA CSR
+
+OpenBao generates its own intermediate key and CSR.
+
+The private key remains inside OpenBao.
+
+The CSR is transferred to the offline Root CA.
+
+The Root CA verifies the requested subordinate CA properties.
+
+The Root CA signs the CSR.
+
+The signed certificate and chain are returned.
+
+OpenBao installs the signed intermediate certificate into its PKI
+engine.
+
+This is the normal OpenBao intermediate CA workflow documented by
+OpenBao.
+
+11.3 Server certificates
+
+For the initial service certificates, the destination service
+generates its own private key and CSR.
+
+The CSR is submitted for signing.
+
+The signed certificate is returned to the destination.
+
+The private key is never transferred to the Root CA.
+
+The certificate and chain are installed locally.
+
+After the online issuing services become operational, subsequent
+certificates can be issued through the normal enrollment mechanisms.
+
+
+12. ROOT CA SIGNING POLICY
+==========================
+
+The Root CA must not automatically sign arbitrary CSRs.
+
+The root signing process must have an explicit approval boundary.
+
+The root operator should verify:
+
+- Identity of the requesting system.
+- Requested CA or server identity.
+- Certificate purpose.
+- Key algorithm.
+- Key strength.
+- Requested SANs.
+- Basic constraints.
+- Key usage.
+- Extended key usage.
+- Path length.
+- Name constraints.
+- Validity period.
+- Requested issuing authority.
+
+For subordinate CAs, the signing policy must explicitly restrict
+the CA certificate.
+
+A subordinate CA certificate must have:
+
+  Basic Constraints:
+    critical, CA:TRUE
+
+  Key Usage:
+    critical, keyCertSign, cRLSign
+
+The path length and permitted name constraints must reflect the
+intended hierarchy.
+
+The Root CA must not issue a subordinate CA certificate with
+unrestricted authority unless that is explicitly intended.
+
+The Root CA should maintain:
+
+- CSR records.
+- Signed certificate records.
+- Serial numbers.
+- Signing timestamps.
+- Operator identity.
+- Approval records.
+- CA certificate expiration.
+- Revocation records.
+
+Root CA private-key access must be restricted to authorized root
+operations.
+
+
+13. KEY ALGORITHMS AND SEPARATION
+=================================
+
+X.509 CA keys, X.509 server keys, SSH CA keys, SSH host keys, and
+SSH user keys are separate cryptographic identities.
+
+They must not be reused interchangeably.
+
+The selected algorithms must be supported by:
+
+- UCM.
+- OpenBao.
+- The relevant clients.
+- The relevant SSH implementations.
+- Browsers where browser-facing TLS is involved.
+
+The existing infrastructure design has considered:
+
+- RSA.
+- ECDSA.
+- EdDSA.
+
+The final algorithm policy must distinguish X.509 from SSH.
+
+Do not assume an SSH algorithm is automatically supported for
+X.509 certificates or vice versa.
+
+For browser-facing TLS, use algorithms and curves supported by
+current Firefox and Chrome releases.
+
+For SSH, choose host and user CA algorithms based on client and
+server compatibility.
+
+The algorithm policy should document:
+
+- Root CA key algorithm.
+- UCM Intermediate key algorithm.
+- OpenBao Intermediate key algorithm.
+- Leaf TLS key algorithms.
+- SSH host CA algorithm.
+- SSH user CA algorithm.
+- SSH host key algorithms.
+- SSH user key algorithms.
+- Signature algorithms.
+- Rotation policy.
+
+The Root CA and subordinate CA key algorithms do not have to be
+identical, provided the complete trust chain and signatures are
+supported by the intended clients.
+
+
+14. SERVICE IDENTITY AND CERTIFICATE NAMES
+==========================================
+
+The service names must be established before initial certificate
+issuance.
+
+Initial names under consideration:
+
+  consul.gw
+  openbao.gw
+  ucm.gw
+
+The final names must match:
+
+- DNS records.
+- Consul service registrations.
+- Certificate SANs.
+- OpenBao api_addr.
+- UCM configured external URL.
+- ACME identifiers.
+- SSH host certificate principals.
+
+The existing OpenBao API endpoint is:
+
+  https://openbao.gw:8200
+
+The OpenBao cluster address is:
+
+  https://127.0.0.1:8201
+
+The OpenBao server certificate must contain the DNS name used by
+clients, including openbao.gw.
+
+The cluster listener and peer identity requirements must be checked
+against the actual OpenBao deployment configuration.
+
+Loopback addresses do not require the same DNS identity as the
+external API endpoint, but the TLS configuration must still match
+the actual connection behavior.
+
+
+15. SERVICE REGISTRATION AND DISCOVERY
+======================================
+
+Consul registration must happen after the service is running.
+
+The intended registration sequence is:
+
+1. Consul starts using static bootstrap configuration.
+2. Consul initializes and establishes its secure operation.
+3. OpenBao starts and becomes healthy.
+4. OpenBao registers with Consul.
+5. UCM Intermediate starts and becomes healthy.
+6. UCM Intermediate registers with Consul.
+7. Other services register as they are deployed.
+
+The initial bootstrap configuration must not require Consul DNS
+to resolve Consul itself.
+
+After Consul is operational, normal service discovery can use
+Consul DNS or the Consul API.
+
+Service health checks should verify the actual service function,
+not merely whether a TCP port is open.
+
+For example:
+
+- Consul health should verify agent and server health.
+- OpenBao health should distinguish initialized, sealed, and
+  operational states.
+- UCM health should verify that the application is ready to accept
+  requests.
+
+The exact health-check endpoints must be confirmed from the
+installed application versions.
+
+
+16. OPENBAO AND CONSUL DEPENDENCY
+================================
+
+OpenBao may use Consul for service registration and discovery.
+
+However, the Consul storage backend and Consul service registration
+are separate architectural decisions.
+
+If OpenBao uses Consul as its storage backend, Consul becomes a
+critical dependency for OpenBao storage availability.
+
+If OpenBao uses its own integrated storage, Consul can remain a
+service discovery and registration dependency without being the
+OpenBao storage backend.
+
+The intended OpenBao storage architecture must be explicitly
+confirmed.
+
+For this design, service registration should not be confused with
+the storage backend.
+
+OpenBao should be configured with a known Consul address during
+initial bootstrap.
+
+Once Consul is operational, discovery can be used where appropriate.
+
+OpenBao must not require a service registration record in order to
+start its own initial listener.
+
+
+17. UCM AND OPENBAO DEPENDENCY
+==============================
+
+There are two separate questions:
+
+A. Does UCM use OpenBao for secrets and Transit cryptographic
+   operations?
+
+B. Does OpenBao operate an independent PKI intermediate CA?
+
+These can both be true.
+
+If UCM delegates CA key operations to OpenBao Transit, UCM depends
+on OpenBao for those operations.
+
+That dependency does not mean OpenBao is automatically the issuer
+of UCM certificates.
+
+The UCM CA remains the certificate authority managed by UCM, while
+Transit may provide its cryptographic signing operation.
+
+If OpenBao also has a PKI intermediate, that is a separate issuing
+CA with its own roles and issuance policy.
+
+The UCM/OpenBao Transit integration must be verified against the
+installed UCM version before it is used for CA private-key
+protection.
+
+Do not assume that all UCM CA key types or SSH CA keys can use
+Transit merely because the product advertises a Transit integration.
+
+The integration must be proven for each intended CA type.
+
+
+18. UCM ROOT AND UCM INTERMEDIATE DEPLOYMENT
+============================================
+
+The proposed design uses two separate UCM instances.
+
+18.1 Root UCM
+
+Purpose:
+  Root CA management.
+
+Operational state:
+  Offline except during root operations.
+
+Requirements:
+
+- Dedicated system.
+- Dedicated root CA identity.
+- Protected root private key.
+- Restricted administrative access.
+- Controlled CSR transfer.
+- Controlled certificate return.
+- Audit records.
+- Secure root certificate distribution.
+- Backup and recovery procedure.
+
+The root system must not depend on OpenBao, Consul, or the online
+UCM Intermediate.
+
+18.2 Intermediate UCM
+
+Purpose:
+  Online CA and certificate lifecycle management.
+
+Requirements:
+
+- Dedicated system.
+- Root-signed intermediate CA certificate.
+- Persistent application data.
+- Protected signing keys.
+- ACME service.
+- SSH host CA.
+- SSH user CA.
+- Certificate policies.
+- Certificate renewal.
+- Revocation management.
+- API and web UI.
+- Consul registration.
+- Optional OpenBao Transit integration.
+
+The intermediate UCM is the normal operational certificate
+management service.
+
+18.3 Two UCM instances and bootstrap
+
+The existence of two UCM instances adds a root-signing operation
+to the bootstrap process, but does not require both UCM systems
+to be online simultaneously.
+
+The Root UCM can sign the Intermediate UCM CSR and then be shut
+down.
+
+The Intermediate UCM can then operate independently using its
+root-signed intermediate certificate.
+
+The Root UCM does not need to participate in normal Consul
+registration or routine ACME issuance.
+
+
+19. CERTIFICATE RENEWAL AND ROTATION
+====================================
+
+The system must distinguish between:
+
+- Leaf certificate renewal.
+- Intermediate CA renewal.
+- Root CA rollover.
+- SSH host certificate renewal.
+- SSH user certificate renewal.
+- CA private-key rotation.
+
+19.1 Leaf certificates
+
+Normal TLS certificates should be renewed automatically through
+ACME or the selected OpenBao issuance workflow.
+
+Renewal should occur sufficiently before expiration to allow for
+temporary service outages.
+
+19.2 Intermediate certificates
+
+Intermediate renewal requires a new CSR or a deliberate renewal
+process.
+
+The Root CA must sign the replacement intermediate certificate.
+
+The new intermediate should be introduced before the old
+intermediate expires.
+
+A transition period may be needed to distribute the new chain and
+allow existing certificates to expire or be replaced.
+
+19.3 Root rollover
+
+Root rollover is a planned trust migration.
+
+It requires:
+
+- A new root certificate.
+- Distribution of the new root trust anchor.
+- New subordinate CA certificates.
+- A period of overlap where appropriate.
+- Replacement of dependent certificate chains.
+- Removal of the old trust anchor only after migration is complete.
+
+Root rollover is not equivalent to ordinary certificate renewal.
+
+19.4 SSH CA rotation
+
+SSH host and user CA rotation must account for trust distribution.
+
+New CA public keys should be trusted before certificates are issued
+from the replacement CA.
+
+Old CA trust should remain available until the migration is complete
+and old certificates are no longer accepted.
+
+
+20. REVOCATION AND VALIDATION
+=============================
+
+The design must define revocation responsibilities for each CA.
+
+For X.509:
+
+- CRL publication.
+- OCSP where required.
+- Certificate revocation records.
+- Distribution points.
+- Client validation behavior.
+- Availability of revocation endpoints.
+
+For SSH:
+
+- Certificate expiration.
+- Authorized principals.
+- Revoked keys and certificates.
+- KRL distribution where used.
+- Trust-anchor rotation.
+- Short-lived certificate policy.
+
+A certificate that is issued successfully but cannot be validated
+or revoked according to policy is not a complete lifecycle solution.
+
+The UCM and OpenBao revocation responsibilities must be clearly
+separated according to which CA issued the certificate.
+
+
+21. NETWORK AND SECURITY BOUNDARIES
+===================================
+
+The following services have different trust and availability
+requirements.
+
+Root UCM:
+  Offline.
+  No normal service discovery dependency.
+  Restricted administrative access.
+
+Intermediate UCM:
+  Online.
+  Accessible to authorized enrollment clients.
+  ACME endpoints reachable by required clients.
+  Administrative UI restricted.
+  Consul registration enabled.
+
+OpenBao:
+  Online.
+  HTTPS API.
+  Restricted administrative access.
+  Transit and PKI APIs limited by policy.
+  Consul registration enabled.
+
+Consul:
+  Online.
+  TLS for RPC and API.
+  ACLs enabled.
+  Gossip encryption enabled.
+  Restricted access to administrative interfaces.
+
+The Root CA must not be reachable as an unrestricted online
+certificate signing service.
+
+The online intermediate must not have the ability to sign
+arbitrary subordinate CAs unless explicitly authorized by its
+certificate constraints and issuance policy.
+
+The OpenBao service identity must not be granted unrestricted
+Transit or PKI privileges.
+
+Consul service tokens must be scoped to the required registrations
+and discovery operations.
+
+
+22. BOOTSTRAP CREDENTIALS
+========================
+
+The initial bootstrap process will require credentials before the
+normal identity infrastructure is operational.
+
+These include:
+
+- Initial administrator access to Root UCM.
+- Initial administrator access to Intermediate UCM.
+- Initial OpenBao initialization and recovery material.
+- Initial OpenBao administrative access.
+- Initial Consul ACL bootstrap token.
+- Initial service TLS private keys and certificates.
+- Initial Consul TLS configuration.
+- Initial service authentication credentials.
+
+These credentials must be generated and stored through a controlled
+bootstrap process.
+
+They must not be embedded in general application configuration
+files or source repositories.
+
+The initial credentials must be replaced with normal service
+identities and policies once the infrastructure is operational.
+
+The OpenBao root token must not become a permanent application
+credential.
+
+The Consul ACL bootstrap token must not become a permanent service
+token.
+
+The UCM initial administrator credential must be changed and
+protected.
+
+The bootstrap process must record which credentials are temporary,
+which are retained for recovery, and which are destroyed after
+successful initialization.
+
+
+23. BACKUP AND RECOVERY
+=======================
+
+The infrastructure must have separate recovery procedures.
+
+23.1 Root UCM
+
+Back up:
+
+- Root CA private key, protected offline.
+- Root CA certificate.
+- Root CA configuration.
+- CA database and signing records.
+- Root CA recovery material.
+
+Root private-key recovery must require the established offline
+security process.
+
+23.2 Intermediate UCM
+
+Back up:
+
+- UCM application data.
+- CA configuration.
+- Intermediate CA private keys.
+- Intermediate CA certificates.
+- SSH host CA private key.
+- SSH user CA private key.
+- Certificate records.
+- Revocation records.
+- Database.
+- Application configuration.
+
+The recovery procedure must preserve the association between CA
+private keys, CA certificates, and issued certificate records.
+
+23.3 OpenBao
+
+Back up:
+
+- OpenBao storage.
+- Seal and recovery material.
+- Configuration.
+- Audit configuration.
+- PKI configuration.
+- Transit key recovery material, according to the seal and storage
+  architecture.
+
+A storage backup without the required recovery and seal material
+may not be sufficient to restore service.
+
+23.4 Consul
+
+Back up:
+
+- Consul configuration.
+- ACL policies.
+- Required ACL tokens and recovery material.
+- Service configuration.
+- Storage snapshots if using the relevant persistent storage mode.
+
+Recovery must restore a consistent Consul cluster and its security
+configuration.
+
+23.5 Recovery testing
+
+Backups must be tested.
+
+A successful backup job is not proof that the CA hierarchy,
+OpenBao keys, or Consul state can be recovered.
+
+
+24. PROPOSED BOOTSTRAP ORDER
+============================
+
+The following is the intended operational order.
+
+PHASE A: PREPARATION
+
+1. Establish static network connectivity.
+2. Establish DNS records.
+3. Establish reliable time synchronization.
+4. Establish initial administrative access.
+5. Establish initial trust distribution.
+6. Decide final service names and SANs.
+7. Decide certificate algorithms and validity periods.
+8. Define initial certificate profiles.
+
+PHASE B: ROOT CA
+
+1. Deploy Root UCM.
+2. Initialize Greywolfe Root CA X1.
+3. Protect the root private key.
+4. Export or retain the root trust certificate.
+5. Define subordinate CA signing policy.
+6. Prepare the root signing workflow.
+
+PHASE C: SUBORDINATE CSR GENERATION
+
+1. Deploy the online UCM Intermediate system.
+2. Generate the UCM Intermediate CA key and CSR.
+3. Deploy OpenBao.
+4. Generate the OpenBao PKI Intermediate key and CSR.
+5. Generate initial service TLS keys and CSRs as required.
+6. Transfer approved CSRs to Root UCM.
+
+PHASE D: ROOT SIGNING
+
+1. Verify the UCM Intermediate CSR.
+2. Sign the UCM Intermediate CSR.
+3. Verify the OpenBao Intermediate CSR.
+4. Sign the OpenBao Intermediate CSR.
+5. Sign initial service certificates where required.
+6. Return certificates and chains to their respective systems.
+7. Verify all certificate chains.
+8. Shut down Root UCM and return it to offline storage.
+
+PHASE E: CONSUL
+
+1. Install initial Consul TLS certificates.
+2. Configure static bootstrap addresses.
+3. Configure TLS and gossip encryption.
+4. Start Consul.
+5. Initialize ACLs.
+6. Create service policies and tokens.
+7. Verify Consul health.
+
+PHASE F: OPENBAO
+
+1. Install initial OpenBao TLS certificates.
+2. Configure its API and cluster addresses.
+3. Configure storage.
+4. Initialize OpenBao.
+5. Complete the selected seal and unseal procedure.
+6. Enable Transit.
+7. Enable PKI if OpenBao is to operate its own intermediate.
+8. Install its root-signed intermediate certificate.
+9. Configure PKI roles and policies.
+10. Configure authentication.
+11. Configure audit logging.
+12. Configure Consul registration.
+13. Verify OpenBao health and service registration.
+
+PHASE G: UCM INTERMEDIATE
+
+1. Install its initial TLS certificate.
+2. Install its root-signed intermediate CA certificate.
+3. Configure the certificate hierarchy.
+4. Configure certificate profiles.
+5. Configure ACME.
+6. Configure DNS-01 and/or HTTP-01 validation.
+7. Configure SSH host CA.
+8. Configure SSH user CA.
+9. Configure administrative access.
+10. Configure API access.
+11. Configure audit and renewal.
+12. Configure OpenBao Transit integration if selected and verified.
+13. Configure Consul registration.
+14. Verify issuance and renewal.
+
+PHASE H: NORMAL OPERATIONS
+
+1. Register remaining services with Consul.
+2. Configure ACME clients.
+3. Configure service certificate deployment.
+4. Configure SSH host certificate enrollment.
+5. Configure SSH user certificate enrollment.
+6. Configure monitoring and alerts.
+7. Configure certificate expiration reporting.
+8. Configure backup and recovery jobs.
+9. Test renewal and revocation.
+10. Document the complete operating procedures.
+
+
+25. IMPLEMENTATION WORKSTREAMS
+==============================
+
+WORKSTREAM 1: ROOT UCM
+
+Deliverables:
+
+- Root UCM deployment.
+- Greywolfe Root CA X1.
+- Offline private-key protection.
+- Root certificate export.
+- CSR approval and signing process.
+- Root CA backup and recovery.
+- Root CA revocation procedures.
+
+WORKSTREAM 2: UCM INTERMEDIATE
+
+Deliverables:
+
+- Online UCM deployment.
+- Root-signed intermediate.
+- ACME service.
+- Certificate profiles.
+- DNS validation integration.
+- SSH host CA.
+- SSH user CA.
+- Certificate renewal.
+- Certificate deployment.
+- Revocation and audit.
+- OpenBao integration evaluation.
+
+WORKSTREAM 3: OPENBAO
+
+Deliverables:
+
+- OpenBao deployment.
+- Initial TLS provisioning.
+- Initialization and unseal.
+- Transit configuration.
+- PKI intermediate configuration.
+- Authentication.
+- Policies.
+- Audit.
+- Consul registration.
+- Backup and recovery.
+
+WORKSTREAM 4: CONSUL
+
+Deliverables:
+
+- Consul deployment.
+- Initial TLS provisioning.
+- Secure RPC.
+- HTTPS API.
+- Gossip encryption.
+- ACL bootstrap.
+- Agent and service policies.
+- Service registration.
+- Health checks.
+- DNS discovery.
+- Backup and recovery.
+
+WORKSTREAM 5: BOOTSTRAP AUTOMATION
+
+Deliverables:
+
+- Static bootstrap configuration.
+- CSR generation procedures.
+- Root signing procedures.
+- Certificate distribution.
+- Initial credential handling.
+- Ordered service startup.
+- Health verification.
+- Transition from static bootstrap addresses to normal discovery.
+- Documented recovery procedures.
+
+
+26. OPEN DESIGN DECISIONS
+=========================
+
+These decisions must be finalized before producing deployment
+configuration.
+
+26.1 OpenBao PKI role
+
+Confirm whether OpenBao will retain its own PKI intermediate
+authority in addition to the UCM Intermediate CA.
+
+The proposed hierarchy allows both as separate subordinate
+authorities.
+
+Their certificate issuance responsibilities must be defined.
+
+26.2 OpenBao Transit integration
+
+Confirm which UCM CA keys will use Transit.
+
+The integration must be validated against the actual installed
+UCM version.
+
+Do not assume that X.509 CA keys and SSH CA keys have identical
+Transit integration support.
+
+26.3 UCM intermediate key protection
+
+Determine whether the UCM Intermediate CA private key will be:
+
+- Stored using UCM's native key protection.
+- Protected by a supported OpenBao Transit integration.
+- Protected by an HSM or another supported external key system.
+
+The selection must account for UCM startup dependencies.
+
+26.4 UCM root key protection
+
+Determine the exact offline root key protection and recovery
+procedure.
+
+The Root CA must remain independent of online OpenBao and Consul
+availability.
+
+26.5 Consul storage
+
+Confirm whether OpenBao uses Consul as its storage backend or
+uses its own integrated storage.
+
+Service registration does not imply Consul storage.
+
+26.6 Consul TLS issuance
+
+Determine which CA issues Consul server, client, and agent
+certificates after bootstrap.
+
+The initial Consul certificate must be available before Consul
+starts.
+
+26.7 DNS-01 integration
+
+Select the DNS provider and the restricted credentials required
+for ACME DNS-01 validation.
+
+26.8 SSH CA ownership
+
+Confirm UCM as the issuing system for SSH host and user
+certificates.
+
+Define certificate principals, lifetimes, restrictions, and
+revocation distribution.
+
+26.9 Certificate algorithms
+
+Finalize algorithms independently for:
+
+- Root CA.
+- UCM Intermediate.
+- OpenBao Intermediate.
+- TLS leaf certificates.
+- SSH host CA.
+- SSH user CA.
+- SSH host keys.
+- SSH user keys.
+
+26.10 Service names
+
+Finalize the names and SANs for:
+
+- Consul.
+- OpenBao.
+- UCM Intermediate.
+- Other infrastructure services.
+
+26.11 Bootstrap credential handling
+
+Define how initial credentials are generated, transferred, stored,
+rotated, and destroyed.
+
+26.12 Root UCM availability
+
+Confirm that Root UCM remains offline except during signing,
+maintenance, and recovery operations.
+
+
+27. ACCEPTANCE CRITERIA
+=======================
+
+ROOT CA
+
+[ ] Greywolfe Root CA X1 is initialized.
+[ ] Root private key is protected offline.
+[ ] Root certificate is distributed to trusted systems.
+[ ] Root can sign an intermediate CSR.
+[ ] Signed intermediate chains validate.
+[ ] Root signing operations are audited.
+[ ] Root backup and recovery are tested.
+[ ] Root operation does not depend on Consul or OpenBao.
+
+UCM INTERMEDIATE
+
+[ ] UCM Intermediate is signed by Greywolfe Root CA X1.
+[ ] UCM starts with its pre-provisioned TLS certificate.
+[ ] UCM can issue X.509 certificates.
+[ ] ACME enrollment works.
+[ ] ACME renewal works.
+[ ] DNS-01 validation works if selected.
+[ ] HTTP-01 validation works if selected.
+[ ] Certificate profiles enforce their intended policies.
+[ ] Revocation works.
+[ ] SSH host certificates can be issued.
+[ ] SSH user certificates can be issued.
+[ ] SSH certificates validate on actual clients and servers.
+[ ] UCM registers with Consul.
+[ ] UCM operates without Root UCM being online.
+
+OPENBAO
+
+[ ] OpenBao starts with its pre-provisioned TLS certificate.
+[ ] OpenBao initializes and unseals.
+[ ] Transit operations work.
+[ ] Transit access is restricted by policy.
+[ ] OpenBao PKI intermediate is signed if retained.
+[ ] OpenBao PKI issuance works if retained.
+[ ] OpenBao authentication is configured.
+[ ] Audit logging works.
+[ ] OpenBao registers with Consul.
+[ ] OpenBao does not require UCM ACME to obtain its initial
+    certificate.
+[ ] OpenBao backup and recovery are tested.
+
+CONSUL
+
+[ ] Consul starts with pre-provisioned TLS credentials.
+[ ] Consul operates with static bootstrap configuration.
+[ ] TLS is enforced.
+[ ] Gossip encryption is enabled.
+[ ] ACLs are enabled.
+[ ] Agent identities are restricted.
+[ ] Service registration works.
+[ ] Health checks work.
+[ ] DNS discovery works.
+[ ] Consul does not require its own service registration to start.
+
+BOOTSTRAP
+
+[ ] The root can sign subordinate CA CSRs before online services
+    are operational.
+[ ] Initial server certificates are available before service
+    startup.
+[ ] Consul starts without UCM service discovery.
+[ ] OpenBao starts without UCM ACME.
+[ ] UCM Intermediate starts without its own ACME.
+[ ] OpenBao can become operational before UCM depends on Transit.
+[ ] UCM can register with Consul after Consul is operational.
+[ ] The normal certificate renewal process works after bootstrap.
+[ ] No circular startup dependency remains.
+
+SECURITY AND RECOVERY
+
+[ ] Bootstrap credentials are controlled.
+[ ] Root and intermediate keys are separated.
+[ ] SSH CA keys are separate from X.509 CA keys.
+[ ] Service identities use least privilege.
+[ ] Revocation procedures are documented.
+[ ] Certificate rotation is documented.
+[ ] Backups are recoverable.
+[ ] Failure behavior is documented and tested.
+
+
+28. REFERENCES
+==============
+
+UCM
+
+Main site:
+  https://ucm.tools/
+
+Documentation:
+  https://ucm.tools/docs/
+
+Relevant documentation topics:
+
+- CA Management.
+- CA Offline Mode.
+- SSH Certificate Authority.
+- ACME Server.
+- CRL and CDP.
+- OCSP Responder.
+- API Reference.
+- Access Control.
+- Audit Logs.
+- HSM Configuration.
+- Backup and Restore.
+- Deploy Hooks.
+
+OpenBao
+
+Main documentation:
+  https://openbao.org/docs/
+
+Transit:
+  https://openbao.org/docs/secrets/transit/
+
+PKI:
+  https://openbao.org/docs/secrets/pki/
+
+Intermediate CA setup:
+  https://openbao.org/docs/secrets/pki/quick-start-intermediate-ca/
+
+PKI considerations:
+  https://openbao.org/docs/secrets/pki/considerations/
+
+Consul
+
+Main documentation:
+  https://developer.hashicorp.com/consul/docs
+
+ACL bootstrap:
+  https://developer.hashicorp.com/consul/docs/secure/acl/bootstrap
+
+The exact documentation version must match the installed software
+versions before implementation commands or configuration are
+considered authoritative.
+
+
+29. FINAL PROPOSED OPERATING MODEL
+==================================
+
+The intended operating model is:
+
+GREYWOLFE ROOT CA X1
+  UCM
+  Offline
+  Signs subordinate CA CSRs
+  Does not issue routine leaf certificates
+  Does not depend on OpenBao
+  Does not depend on Consul
+
+UCM INTERMEDIATE
+  UCM
+  Online
+  Provides ACME
+  Manages X.509 certificate lifecycle
+  Manages SSH host CA
+  Manages SSH user CA
+  Registers with Consul
+  Uses OpenBao Transit only where supported and deliberately
+  configured
+
+OPENBAO
+  Online
+  Provides secrets management
+  Provides Transit cryptographic operations
+  Provides its own PKI issuing authority if retained
+  Registers with Consul
+  Uses initial pre-provisioned TLS credentials
+
+CONSUL
+  Online
+  Provides service registration and discovery
+  Provides secure agent communication
+  Uses initial pre-provisioned TLS credentials
+  Does not depend on its own discovery service to start
+
+BOOTSTRAP
+
+  Static network and DNS
+          |
+          v
+  Offline Root UCM
+          |
+          v
+  Sign UCM and OpenBao intermediate CSRs
+          |
+          v
+  Provision initial service certificates
+          |
+          v
+  Start Consul
+          |
+          v
+  Start and unseal OpenBao
+          |
+          v
+  Start UCM Intermediate
+          |
+          v
+  Register services
+          |
+          v
+  Enable normal enrollment, renewal,
+  certificate deployment and discovery
+
+The Root CA is the trust anchor.
+
+The UCM Intermediate is the online certificate lifecycle manager.
+
+OpenBao is the secrets and cryptographic service and may operate
+a separate PKI intermediate.
+
+Consul is the service registry.
+
+The bootstrap certificates establish initial trust and allow the
+online services to start.
+
+After bootstrap, normal certificate enrollment and renewal are
+automated.
+
+END OF PROPOSAL
