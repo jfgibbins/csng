@@ -6,9 +6,9 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
 load_functions
-APP="Ubuntu"
+APP="Picohsm"
 APP_TYPE="vm"
-NSAPP="ubuntu-vm"
+NSAPP="picohsm-vm"
 GEN_MAC=02:$(openssl rand -hex 5 | awk '{print toupper($0)}' | sed 's/\(..\)/\1:/g; s/.$//')
 RANDOM_UUID="$(cat /proc/sys/kernel/random/uuid)"
 METHOD=""
@@ -62,7 +62,7 @@ function default_settings() {
 	select_os "${VM_OS_VERSION:-}"
 	VMID=499
 	vm_apply_machine_type "q35"
-	DISK_SIZE="4"
+	DISK_SIZE="8"
 	DISK_CACHE=""
 	HN="picohsm"
 	CPU_TYPE=""
@@ -96,7 +96,7 @@ function advanced_settings() {
 	echo -e "${CLOUD}${BOLD}${DGN}Cloud-Init: ${BGN}${USE_CLOUD_INIT}${CL}"
 	vm_prompt_vmid "${VMID:-499}"
 	vm_prompt_machine_type "q35"
-	vm_prompt_disk_size "${DISK_SIZE:-4}" "Set Disk Size in GiB (e.g., 10, 20)"
+	vm_prompt_disk_size "${DISK_SIZE:-8}" "Set Disk Size in GiB (e.g., 10, 20)"
 	vm_prompt_disk_cache "none"
 	vm_prompt_hostname "picohsm"
 	vm_prompt_cpu_model "kvm64"
@@ -150,9 +150,13 @@ FILE="$(basename "$CACHE_FILE")"
 # the image, which would poison the cache for every later VM.
 cp -f "$CACHE_FILE" "$FILE"
 vm_prepare_cloud_image "$FILE" "$HN" || true
+virt-df -h -a "$FILE"
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
-	--install openssh-server,usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,p11-kit-modules \
+	--install openssh-server,usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,p11-kit-modules,polkitd \
+	--run-command 'install -D -m 0644 /dev/null /etc/polkit-1/rules.d/50-picohsm.rules && printf "%s\n" "polkit.addRule(function(action, subject) {" "    if (subject.user == \"ucm\" &&" "        (action.id == \"org.debian.pcsc-lite.access_pcsc\" ||" "         action.id == \"org.debian.pcsc-lite.access_card\")) {" "        return polkit.Result.YES;" "    }" "});" > /etc/polkit-1/rules.d/50-picohsm.rules' \
+	--run-command 'install -D -m 0644 /dev/null /etc/ssh/sshd_config.d/00-picohsm-bootstrap.conf && printf "%s\n" "PubkeyAuthentication yes" "PasswordAuthentication yes" "KbdInteractiveAuthentication no" "UsePAM yes" "AllowUsers ucm" > /etc/ssh/sshd_config.d/00-picohsm-bootstrap.conf' \
+	--run-command 'mkdir -p /run/sshd && ssh-keygen -A && sshd -t' \
 	--run-command 'systemctl enable ssh.service pcscd.socket getty@tty1.service serial-getty@ttyS0.service'
 if [[ "$USE_CLOUD_INIT" != "yes" ]]; then
 	vm_expand_image "$FILE" "$DISK_SIZE"
