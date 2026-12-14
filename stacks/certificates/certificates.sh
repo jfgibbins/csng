@@ -15,6 +15,7 @@ hsm_ip=10.0.4.90
 # scoped to its own source operation and must not leak into this VM build.
 (
 	unset COMMUNITY_SCRIPTS_URL
+	export VM_UNATTENDED=1
 	source "${CSNG_ROOT}/scripts/vm/picohsm-proxy-ng.sh"
 ) &
 hsm_pid=$!
