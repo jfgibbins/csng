@@ -2,8 +2,12 @@
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-qm stop 490
-qm destroy 490
+# Preserve the rebuild behavior when this VM already exists, but do not
+# abort a first build because qm stop cannot find a nonexistent VM.
+if qm status 490 >/dev/null 2>&1; then
+	qm stop 490
+	qm destroy 490
+fi
 #var CSNG_PASSWORD
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${script_dir}/../../bootstrap/csng.secret"

@@ -15,6 +15,7 @@ hsm_ip=10.0.4.90
 # scoped to its own source operation and must not leak into this VM build.
 (
 	unset COMMUNITY_SCRIPTS_URL
+	export VM_UNATTENDED=1
 	source "${CSNG_ROOT}/scripts/vm/picohsm-proxy-ng.sh"
 ) &
 hsm_pid=$!
@@ -57,6 +58,7 @@ issue_identity() {
 	local csr ext
 
 	[[ -s "$key" && -s "$cert" ]] && return 0
+	rm -f "$key" "$cert"
 	csr="$(mktemp "${cert_dir}/${name}.XXXXXX.csr")"
 	ext="$(mktemp "${cert_dir}/${name}.XXXXXX.ext")"
 	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$key"
@@ -137,6 +139,13 @@ install_client_identity() {
 		"/tmp/${identity}.key" /etc/pkcs11-proxy-ng/tls/client.key
 	pct exec "$ctid" -- rm -f \
 		/tmp/hsm-server-ca.crt "/tmp/${identity}.crt" "/tmp/${identity}.key"
+	pct exec "$ctid" -- systemctl restart ucm
+	pct exec "$ctid" -- runuser -u ucm -- env \
+		PKCS11_PROXY_ENDPOINT="https://${hsm_ip}:7512" \
+		PKCS11_PROXY_TLS_CA_CERT=/etc/pkcs11-proxy-ng/tls/ca.crt \
+		PKCS11_PROXY_TLS_CLIENT_CERT=/etc/pkcs11-proxy-ng/tls/client.crt \
+		PKCS11_PROXY_TLS_CLIENT_KEY=/etc/pkcs11-proxy-ng/tls/client.key \
+		pkcs11-tool --module /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so --list-slots
 }
 
 wait_for_ct "$root_ctid"
