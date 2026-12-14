@@ -62,7 +62,7 @@ function default_settings() {
 	select_os "${VM_OS_VERSION:-}"
 	VMID=499
 	vm_apply_machine_type "q35"
-	DISK_SIZE="8"
+	DISK_SIZE="8G"
 	DISK_CACHE=""
 	HN="picohsm"
 	CPU_TYPE=""
@@ -96,7 +96,7 @@ function advanced_settings() {
 	echo -e "${CLOUD}${BOLD}${DGN}Cloud-Init: ${BGN}${USE_CLOUD_INIT}${CL}"
 	vm_prompt_vmid "${VMID:-499}"
 	vm_prompt_machine_type "q35"
-	vm_prompt_disk_size "${DISK_SIZE:-8}" "Set Disk Size in GiB (e.g., 10, 20)"
+	vm_prompt_disk_size "${DISK_SIZE:-8G}" "Set Disk Size in GiB (e.g., 10, 20)"
 	vm_prompt_disk_cache "none"
 	vm_prompt_hostname "picohsm"
 	vm_prompt_cpu_model "kvm64"
@@ -150,7 +150,10 @@ FILE="$(basename "$CACHE_FILE")"
 # the image, which would poison the cache for every later VM.
 cp -f "$CACHE_FILE" "$FILE"
 vm_prepare_cloud_image "$FILE" "$HN" || true
+# if [[ "$USE_CLOUD_INIT" != "yes" ]]; then
+vm_expand_image "$FILE" "$DISK_SIZE"
 virt-df -h -a "$FILE"
+# fi
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
 	--install openssh-server,usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,p11-kit-modules,polkitd \
@@ -158,9 +161,6 @@ virt-customize -a "$FILE" --network \
 	--run-command 'install -D -m 0644 /dev/null /etc/ssh/sshd_config.d/00-picohsm-bootstrap.conf && printf "%s\n" "PubkeyAuthentication yes" "PasswordAuthentication yes" "KbdInteractiveAuthentication no" "UsePAM yes" "AllowUsers ucm" > /etc/ssh/sshd_config.d/00-picohsm-bootstrap.conf' \
 	--run-command 'mkdir -p /run/sshd && ssh-keygen -A && sshd -t' \
 	--run-command 'systemctl enable ssh.service pcscd.socket getty@tty1.service serial-getty@ttyS0.service'
-if [[ "$USE_CLOUD_INIT" != "yes" ]]; then
-	vm_expand_image "$FILE" "$DISK_SIZE"
-fi
 vm_claim_vmid
 msg_info "Creating a ${APP}"
 qm create $VMID -agent 1${MACHINE} -tablet 0 -bios ovmf${CPU_TYPE} -cores $CORE_COUNT -memory $RAM_SIZE \
@@ -173,7 +173,7 @@ qm set $VMID \
 	-scsi0 ${VM_IMPORTED_DISK},${DISK_CACHE}${THIN}size=${DISK_SIZE} \
 	-boot order=scsi0 \
 	-serial0 socket \
-	-usb0 host=1050:0030 > /dev/null
+	-usb0 host=2e8a:10fd > /dev/null
 set_description
 vm_resize_disk
 
