@@ -41,7 +41,7 @@ if ((${#apps[@]} == 0)); then
 		"  -r,	--repo			Create from Community Scripts Repo" \
 		"  -t,	--template		Create a template" \
 		"  -u,	--update		Update an existing container" \
-		"  -s,	--stack 		Update an existing container" \
+		"  -s,	--stack 		Run a stack orchestrator" \
 		"  -d,	--debug			Keep container" \
 		"  -dt				Keep container and enable tracing" \
 		"  -dm				Development menu" >&2
