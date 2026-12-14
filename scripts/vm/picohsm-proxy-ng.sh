@@ -193,7 +193,7 @@ PROXY_SERVICE
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
 	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl,qemu-guest-agent,git,build-essential,autoconf,automake,libtool,pkg-config,libpcsclite-dev,libssl-dev,libcurl4-openssl-dev \
-	--run-command 'test "$(dpkg --print-architecture)" = amd64 || { echo "pkcs11-proxy-ng v0.3.1 bundle is x86_64 only" >&2; exit 1; }' \\
+	--run-command 'test "$(dpkg --print-architecture)" = amd64 || { echo "pkcs11-proxy-ng v0.3.1 bundle is x86_64 only" >&2; exit 1; }' \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so' \
 	--run-command 'install -d -m 0755 /opt/pkcs11-proxy-ng /etc/pkcs11-proxy-ng/tls' \
 	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy-ng.tar.gz https://github.com/mingulov/pkcs11-proxy-ng/releases/download/v0.3.1/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz && echo "7ada1520a9d5252598e5be04e2431937a9aaf6168f85b3c1ff5f0287f56b6d45  /tmp/pkcs11-proxy-ng.tar.gz" | sha256sum -c - && tar -xzf /tmp/pkcs11-proxy-ng.tar.gz -C /opt/pkcs11-proxy-ng --strip-components=1 && chmod 0755 /opt/pkcs11-proxy-ng/bin/pkcs11-proxy-ng' \
