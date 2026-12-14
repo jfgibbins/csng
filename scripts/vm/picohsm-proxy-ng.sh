@@ -141,69 +141,37 @@ vm_prepare_cloud_image "$FILE" "$HN" || true
 vm_expand_image "$FILE" "$DISK_SIZE"
 virt-df -h -a "$FILE"
 # fi
-cat > "$TEMP_DIR/proxy.toml" << 'PROXY_TOML'
-[backend]
-module = "/usr/local/lib/libsc-hsm-pkcs11.so"
+cat > "$TEMP_DIR/pkcs11-proxy.yaml" << 'PROXY_YAML'
+listen: "0.0.0.0:9443"
 
-[proxy]
-# The PKCS#11 shim uses a synchronous current-thread Tokio runtime;
-# server-originated HTTP/2 idle pings can time out while the client is idle.
-http2_keepalive_interval_secs = 0
-max_contexts = 16
-request_timeout_secs = 60
-startup_timeout_secs = 30
-shutdown_grace_secs = 30
-backend_health_consecutive_failures = 3
-max_concurrent_backend_calls = 100
-max_blocking_threads = 256
+tls:
+  cert_file: "/etc/pkcs11-proxy/tls/server.crt"
+  key_file: "/etc/pkcs11-proxy/tls/server.key"
+  client_ca_file: "/etc/pkcs11-proxy/tls/ca.crt"
 
-[listener.remote]
-bind = "0.0.0.0:7512"
-auth = "mtls"
-ca_cert = "/etc/pkcs11-proxy-ng/tls/ca.crt"
-server_cert = "/etc/pkcs11-proxy-ng/tls/server.crt"
-server_key = "/etc/pkcs11-proxy-ng/tls/server.key"
-allow_insecure_tcp = false
+targets:
+  - name: "hsm"
+    module: "/usr/local/lib/libsc-hsm-pkcs11.so"
+    token_label: "Pico-HSM"
 
-[auth]
-allow_all_authenticated = true
-PROXY_TOML
-cat > "$TEMP_DIR/pkcs11-proxy-ng.service" << 'PROXY_SERVICE'
-[Unit]
-Description=PicoHSM PKCS#11 Proxy
-After=network-online.target pcscd.socket
-Wants=network-online.target
+sessions:
+  max_physical_total: 8
+  max_physical_read_write: 4
+  max_pinned: 2
 
-[Service]
-Type=simple
-User=root
-Group=root
-WorkingDirectory=/opt/pkcs11-proxy-ng
-Environment=RUST_LOG=pkcs11_proxy_ng=info
-Environment=LOG_FORMAT=plain
-ExecStart=/opt/pkcs11-proxy-ng/bin/pkcs11-proxy-ng /etc/pkcs11-proxy-ng/proxy.toml
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ProtectSystem=strict
-ReadWritePaths=/etc/pkcs11-proxy-ng/tls
-
-[Install]
-WantedBy=multi-user.target
-PROXY_SERVICE
+logging:
+  level: "info"
+  format: "text"
+PROXY_YAML
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
 	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl,qemu-guest-agent,git,build-essential,autoconf,automake,libtool,pkg-config,libpcsclite-dev,libssl-dev,libcurl4-openssl-dev \
 	--run-command 'test "$(dpkg --print-architecture)" = amd64 || { echo "pkcs11-proxy-ng v0.3.1 bundle is x86_64 only" >&2; exit 1; }' \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so' \
-	--run-command 'install -d -m 0755 /opt/pkcs11-proxy-ng /etc/pkcs11-proxy-ng/tls' \
-	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy-ng.tar.gz https://github.com/mingulov/pkcs11-proxy-ng/releases/download/v0.3.1/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz && echo "7ada1520a9d5252598e5be04e2431937a9aaf6168f85b3c1ff5f0287f56b6d45  /tmp/pkcs11-proxy-ng.tar.gz" | sha256sum -c - && tar -xzf /tmp/pkcs11-proxy-ng.tar.gz -C /opt/pkcs11-proxy-ng --strip-components=1 && chmod 0755 /opt/pkcs11-proxy-ng/bin/pkcs11-proxy-ng' \
-	--run-command 'install -d -m 0750 -o root -g root /etc/pkcs11-proxy-ng/tls && umask 077 && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /etc/pkcs11-proxy-ng/tls/ca.key && openssl req -x509 -new -key /etc/pkcs11-proxy-ng/tls/ca.key -sha256 -days 3650 -subj "/CN=PicoHSM Proxy CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out /etc/pkcs11-proxy-ng/tls/ca.crt && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /etc/pkcs11-proxy-ng/tls/server.key && openssl req -new -key /etc/pkcs11-proxy-ng/tls/server.key -subj "/CN=10.0.4.90" -out /tmp/picohsm-server.csr && printf "%s\\n" "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature,keyAgreement" "subjectAltName=IP:10.0.4.90" "extendedKeyUsage=serverAuth" > /tmp/picohsm-server.ext && openssl x509 -req -in /tmp/picohsm-server.csr -CA /etc/pkcs11-proxy-ng/tls/ca.crt -CAkey /etc/pkcs11-proxy-ng/tls/ca.key -CAcreateserial -out /etc/pkcs11-proxy-ng/tls/server.crt -days 825 -sha256 -extfile /tmp/picohsm-server.ext && chmod 0600 /etc/pkcs11-proxy-ng/tls/*.key && chmod 0644 /etc/pkcs11-proxy-ng/tls/*.crt && rm -f /tmp/picohsm-server.csr /tmp/picohsm-server.ext /etc/pkcs11-proxy-ng/tls/ca.srl' \
-	--upload "$TEMP_DIR/proxy.toml:/etc/pkcs11-proxy-ng/proxy.toml" \
-	--upload "$TEMP_DIR/pkcs11-proxy-ng.service:/etc/systemd/system/pkcs11-proxy-ng.service" \
-	--run-command 'chmod 0644 /etc/pkcs11-proxy-ng/proxy.toml /etc/systemd/system/pkcs11-proxy-ng.service && systemctl enable pcscd.socket qemu-guest-agent.service pkcs11-proxy-ng.service'
+	--run-command 'install -d -m 0755 /etc/pkcs11-proxy/tls' \
+	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb https://github.com/otpki/pkcs11/releases/download/v0.1.8/pkcs11-proxy_0.1.8_linux_amd64.deb && echo "4a405321d2edf08b141d409864b8505cfdb06d7ae2110ccb445715b878d7d13c  /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb" | sha256sum -c - && apt-get install -y /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb && rm -f /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb' \
+	--upload "$TEMP_DIR/pkcs11-proxy.yaml:/etc/pkcs11-proxy/pkcs11-proxy.yaml" \
+	--run-command 'chmod 0644 /etc/pkcs11-proxy/pkcs11-proxy.yaml && systemctl enable pcscd.socket qemu-guest-agent.service pkcs11-proxy.service'
 vm_claim_vmid
 msg_info "Creating a ${APP}"
 qm create $VMID -agent 1${MACHINE} -tablet 0 -bios ovmf${CPU_TYPE} -cores $CORE_COUNT -memory $RAM_SIZE \
