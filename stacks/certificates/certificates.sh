@@ -137,6 +137,13 @@ install_client_identity() {
 		"/tmp/${identity}.key" /etc/pkcs11-proxy-ng/tls/client.key
 	pct exec "$ctid" -- rm -f \
 		/tmp/hsm-server-ca.crt "/tmp/${identity}.crt" "/tmp/${identity}.key"
+	pct exec "$ctid" -- systemctl restart ucm
+	pct exec "$ctid" -- runuser -u ucm -- env \
+		PKCS11_PROXY_ENDPOINT="https://${hsm_ip}:7512" \
+		PKCS11_PROXY_TLS_CA_CERT=/etc/pkcs11-proxy-ng/tls/ca.crt \
+		PKCS11_PROXY_TLS_CLIENT_CERT=/etc/pkcs11-proxy-ng/tls/client.crt \
+		PKCS11_PROXY_TLS_CLIENT_KEY=/etc/pkcs11-proxy-ng/tls/client.key \
+		pkcs11-tool --module /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so --list-slots
 }
 
 wait_for_ct "$root_ctid"
