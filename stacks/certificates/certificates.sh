@@ -107,6 +107,7 @@ wait_for_vm_agent
 guest_install_file "$ca_cert" /etc/pkcs11-proxy-ng/tls/ca.crt 0644
 guest_install_file "$server_cert" /etc/pkcs11-proxy-ng/tls/server.crt 0644
 guest_install_file "$server_key" /etc/pkcs11-proxy-ng/tls/server.key 0600
+qm guest exec "$hsm_vmid" --synchronous 1 -- rm -f /etc/pkcs11-proxy-ng/tls/ca.key /etc/pkcs11-proxy-ng/tls/ca.srl
 qm guest exec "$hsm_vmid" --synchronous 1 -- systemctl restart pkcs11-proxy-ng.service
 
 wait_for_ct() {
