@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 cs_container_header
 
-<<<<<<< HEAD
 msg_info "Installing UCM PKCS#11 remote-access dependencies"
 
 pkg_install \
@@ -11,19 +10,15 @@ pkg_install \
 	opensc \
 	p11-kit \
 	p11-kit-modules
-=======
 msg_info "Installing UCM with PicoHSM proxy-ng PKCS#11 access"
 
 pkg_install curl ca-certificates opensc p11-kit p11-kit-modules
->>>>>>> 10435d05191d8060605b84e0aee9833fb7522e19
 
 fetch_and_deploy_gh_release \
 	"ucm" \
 	"NeySlim/ultimate-ca-manager" \
 	"binary"
 
-<<<<<<< HEAD
-=======
 # Install the matching v0.3.1 client shim from the same verified release
 # bundle used by the HSM daemon.
 PROXY_ARCHIVE="/tmp/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz"
@@ -39,14 +34,12 @@ install -o root -g root -m 0755 \
 	"$PROXY_TMP/lib/pkcs11/libpkcs11_proxy_ng_shim.so" \
 	/usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so
 
->>>>>>> 10435d05191d8060605b84e0aee9833fb7522e19
 UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 [[ "$UCM_HOME" == "/opt/ucm" ]] || {
 	msg_error "Unexpected UCM service home: $UCM_HOME"
 	exit 1
 }
 
-<<<<<<< HEAD
 # UCM runs with ProtectHome=yes; keep its SSH identity below /opt/ucm.
 # The service account needs traversal, but not directory listing, on the app root.
 chgrp ucm /opt/ucm
@@ -109,7 +102,6 @@ if ! runuser -u ucm -- /opt/ucm/venv/bin/python -c 'import pkcs11'; then
 	msg_error "UCM's virtualenv is missing python-pkcs11"
 	exit 1
 fi
-=======
 install -d -m 0755 /etc/pkcs11/modules
 install -d -o root -g ucm -m 0750 /etc/pkcs11-proxy-ng/tls
 
@@ -135,7 +127,6 @@ PKCS11_PROXY_TLS_CA_CERT=/etc/pkcs11-proxy-ng/tls/ca.crt
 PKCS11_PROXY_TLS_CLIENT_CERT=/etc/pkcs11-proxy-ng/tls/client.crt
 PKCS11_PROXY_TLS_CLIENT_KEY=/etc/pkcs11-proxy-ng/tls/client.key
 EOF
->>>>>>> 10435d05191d8060605b84e0aee9833fb7522e19
 
 systemctl enable --now ucm
 systemctl restart ucm
