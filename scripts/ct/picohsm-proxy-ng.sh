@@ -6,7 +6,7 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
 load_functions
-APP="Picohsm"
+APP="Picohsm Proxy-NG"
 APP_TYPE="vm"
 NSAPP="picohsm-vm"
 GEN_MAC=02:$(openssl rand -hex 5 | awk '{print toupper($0)}' | sed 's/\(..\)/\1:/g; s/.$//')
@@ -99,7 +99,7 @@ function advanced_settings() {
 	vm_prompt_disk_size "${DISK_SIZE:-8G}" "Set Disk Size in GiB (e.g., 10, 20)"
 	vm_prompt_disk_cache "none"
 	vm_prompt_hostname "picohsm"
-	vm_prompt_cpu_model "kvm64"
+	vm_prompt_cpu_model "host"
 	vm_prompt_cpu_cores "1"
 	vm_prompt_ram "512"
 	vm_prompt_bridge "vmbr0"
@@ -156,11 +156,61 @@ virt-df -h -a "$FILE"
 # fi
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
-	--install openssh-server,usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,p11-kit-modules,polkitd \
-	--run-command 'install -D -m 0644 /dev/null /etc/polkit-1/rules.d/50-picohsm.rules && printf "%s\n" "polkit.addRule(function(action, subject) {" "    if (subject.user == \"ucm\" &&" "        (action.id == \"org.debian.pcsc-lite.access_pcsc\" ||" "         action.id == \"org.debian.pcsc-lite.access_card\")) {" "        return polkit.Result.YES;" "    }" "});" > /etc/polkit-1/rules.d/50-picohsm.rules' \
-	--run-command 'install -D -m 0644 /dev/null /etc/ssh/sshd_config.d/00-picohsm-bootstrap.conf && printf "%s\n" "PubkeyAuthentication yes" "PasswordAuthentication yes" "KbdInteractiveAuthentication no" "UsePAM yes" "AllowUsers ucm" > /etc/ssh/sshd_config.d/00-picohsm-bootstrap.conf' \
-	--run-command 'mkdir -p /run/sshd && ssh-keygen -A && sshd -t' \
-	--run-command 'systemctl enable ssh.service pcscd.socket getty@tty1.service serial-getty@ttyS0.service'
+	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl \
+	--run-command 'test "$(dpkg --print-architecture)" = amd64 || { echo "pkcs11-proxy-ng v0.3.1 bundle is x86_64 only" >&2; exit 1; }' \
+	--run-command 'install -d -m 0755 /opt/pkcs11-proxy-ng /etc/pkcs11-proxy-ng/tls' \
+	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy-ng.tar.gz https://github.com/mingulov/pkcs11-proxy-ng/releases/download/v0.3.1/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz && echo "7ada1520a9d5252598e5be04e2431937a9aaf6168f85b3c1ff5f0287f56b6d45  /tmp/pkcs11-proxy-ng.tar.gz" | sha256sum -c - && tar -xzf /tmp/pkcs11-proxy-ng.tar.gz -C /opt/pkcs11-proxy-ng --strip-components=1 && chmod 0755 /opt/pkcs11-proxy-ng/bin/pkcs11-proxy-ng' \
+	--run-command 'install -d -m 0750 -o root -g root /etc/pkcs11-proxy-ng/tls && umask 077 && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /etc/pkcs11-proxy-ng/tls/ca.key && openssl req -x509 -new -key /etc/pkcs11-proxy-ng/tls/ca.key -sha256 -days 3650 -subj "/CN=PicoHSM Proxy CA" -out /etc/pkcs11-proxy-ng/tls/ca.crt && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /etc/pkcs11-proxy-ng/tls/server.key && openssl req -new -key /etc/pkcs11-proxy-ng/tls/server.key -subj "/CN=10.0.4.99" -out /tmp/picohsm-server.csr && printf "%s\\n" "subjectAltName=IP:10.0.4.99" "extendedKeyUsage=serverAuth" > /tmp/picohsm-server.ext && openssl x509 -req -in /tmp/picohsm-server.csr -CA /etc/pkcs11-proxy-ng/tls/ca.crt -CAkey /etc/pkcs11-proxy-ng/tls/ca.key -CAcreateserial -out /etc/pkcs11-proxy-ng/tls/server.crt -days 825 -sha256 -extfile /tmp/picohsm-server.ext && chmod 0600 /etc/pkcs11-proxy-ng/tls/*.key && chmod 0644 /etc/pkcs11-proxy-ng/tls/*.crt && rm -f /tmp/picohsm-server.csr /tmp/picohsm-server.ext /etc/pkcs11-proxy-ng/tls/ca.srl' \
+	--run-command 'cat > /etc/pkcs11-proxy-ng/proxy.toml <<\\x27EOF\\x27
+[backend]
+module = "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
+
+[proxy]
+max_contexts = 1
+request_timeout_secs = 60
+startup_timeout_secs = 30
+shutdown_grace_secs = 30
+backend_health_consecutive_failures = 3
+max_concurrent_backend_calls = 100
+max_blocking_threads = 256
+
+[listener.remote]
+bind = "0.0.0.0:7512"
+auth = "mtls"
+ca_cert = "/etc/pkcs11-proxy-ng/tls/ca.crt"
+server_cert = "/etc/pkcs11-proxy-ng/tls/server.crt"
+server_key = "/etc/pkcs11-proxy-ng/tls/server.key"
+allow_insecure_tcp = false
+
+[auth]
+allow_all_authenticated = true
+EOF' \
+	--run-command 'cat > /etc/systemd/system/pkcs11-proxy-ng.service <<\\x27EOF\\x27
+[Unit]
+Description=PicoHSM PKCS#11 Proxy
+After=network-online.target pcscd.socket
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/pkcs11-proxy-ng
+Environment=RUST_LOG=pkcs11_proxy_ng=info
+Environment=LOG_FORMAT=plain
+ExecStart=/opt/pkcs11-proxy-ng/bin/pkcs11-proxy-ng /etc/pkcs11-proxy-ng/proxy.toml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/etc/pkcs11-proxy-ng/tls
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable pcscd.socket pkcs11-proxy-ng.service getty@tty1.service serial-getty@ttyS0.service'
 vm_claim_vmid
 msg_info "Creating a ${APP}"
 qm create $VMID -agent 1${MACHINE} -tablet 0 -bios ovmf${CPU_TYPE} -cores $CORE_COUNT -memory $RAM_SIZE \
@@ -173,7 +223,7 @@ qm set $VMID \
 	-scsi0 ${VM_IMPORTED_DISK},${DISK_CACHE}${THIN}size=${DISK_SIZE} \
 	-boot order=scsi0 \
 	-serial0 socket \
-	-usb0 host=2e8a:10fd > /dev/null
+	-usb0 host=1050:0030 -cpu host > /dev/null
 set_description
 vm_resize_disk
 
