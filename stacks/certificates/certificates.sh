@@ -57,6 +57,7 @@ issue_identity() {
 	local csr ext
 
 	[[ -s "$key" && -s "$cert" ]] && return 0
+	rm -f "$key" "$cert"
 	csr="$(mktemp "${cert_dir}/${name}.XXXXXX.csr")"
 	ext="$(mktemp "${cert_dir}/${name}.XXXXXX.ext")"
 	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$key"
