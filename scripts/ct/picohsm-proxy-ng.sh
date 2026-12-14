@@ -2,6 +2,10 @@
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
+qm stop 499
+qm destroy 499
+#var CSNG_PASSWORD
+source ../../bootstrap/csng.secret
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
@@ -192,7 +196,7 @@ After=network-online.target pcscd.socket
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=simple`
 User=root
 Group=root
 WorkingDirectory=/opt/pkcs11-proxy-ng
