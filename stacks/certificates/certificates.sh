@@ -145,7 +145,7 @@ install_client_identity() {
 		PKCS11_PROXY_TLS_CA_CERT=/etc/pkcs11-proxy-ng/tls/ca.crt \
 		PKCS11_PROXY_TLS_CLIENT_CERT=/etc/pkcs11-proxy-ng/tls/client.crt \
 		PKCS11_PROXY_TLS_CLIENT_KEY=/etc/pkcs11-proxy-ng/tls/client.key \
-		pkcs11-tool --module /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so --list-slots
+		pkcs11-tool --module /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so --token-label "Pico-HSM" --list-objects
 }
 
 wait_for_ct "$root_ctid"
