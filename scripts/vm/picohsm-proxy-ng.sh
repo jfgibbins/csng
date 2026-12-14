@@ -173,7 +173,7 @@ virt-customize -a "$FILE" --network \
 	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl,qemu-guest-agent,git,build-essential,autoconf,automake,libtool,pkg-config,libpcsclite-dev,libssl-dev,libcurl4-openssl-dev \
 	--run-command 'test "$(dpkg --print-architecture)" = amd64 || { echo "OTPKI pkcs11-proxy v0.1.8 package is amd64 only" >&2; exit 1; }' \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so' \
-	--run-command 'install -d -m 0755 /etc/pkcs11-proxy/tls' \
+	--run-command 'install -d -m 0755 /etc/pkcs11-proxy/tls /etc/systemd/system/pkcs11-proxy.service.d' \
 	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb https://github.com/otpki/pkcs11/releases/download/v0.1.8/pkcs11-proxy_0.1.8_linux_amd64.deb && echo "4a405321d2edf08b141d409864b8505cfdb06d7ae2110ccb445715b878d7d13c  /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb" | sha256sum -c - && apt-get install -y /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb && rm -f /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb' \
 	--upload "$TEMP_DIR/pkcs11-proxy.yaml:/etc/pkcs11-proxy/pkcs11-proxy.yaml" \
 	--upload "$TEMP_DIR/pkcs11-proxy.service.d.conf:/etc/systemd/system/pkcs11-proxy.service.d/10-pcscd.conf" \
