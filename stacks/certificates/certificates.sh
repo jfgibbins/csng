@@ -113,7 +113,7 @@ guest_install_file "$server_cert" /etc/pkcs11-proxy/tls/server.crt 0644
 guest_install_file "$server_key" /etc/pkcs11-proxy/tls/server.key 0640
 qm guest exec "$hsm_vmid" --synchronous 1 -- chown pkcs11-proxy:pkcs11-proxy /etc/pkcs11-proxy/tls/server.key
 qm guest exec "$hsm_vmid" --synchronous 1 -- rm -f /etc/pkcs11-proxy/tls/ca.key /etc/pkcs11-proxy/tls/ca.srl
-qm guest exec "$hsm_vmid" --synchronous 1 -- systemctl restart pkcs11-proxy.service
+qm guest exec "$hsm_vmid" --synchronous 1 -- systemctl enable --now pkcs11-proxy.service
 
 wait_for_ct() {
 	local ctid="$1" attempt
