@@ -17,7 +17,8 @@ GEN_MAC=02:$(openssl rand -hex 5 | awk '{print toupper($0)}' | sed 's/\(..\)/\1:
 RANDOM_UUID="$(cat /proc/sys/kernel/random/uuid)"
 METHOD=""
 var_os="ubuntu"
-var_version="stonking"
+var_version="26.10"
+UBUNTU_CODENAME="stonking"
 THIN="discard=on,ssd=1,"
 USE_CLOUD_INIT="no"
 set -Eeo pipefail
@@ -33,37 +34,10 @@ pushd "$TEMP_DIR" > /dev/null
 
 vm_preflight
 vm_require_tools virt-customize
-function select_os() {
-	if [[ -n "${1:-}" ]]; then
-		var_version="$1"
-	elif [[ "${VM_UNATTENDED:-0}" == "1" ]]; then
-		var_version="${VM_OS_VERSION:-$var_version}"
-	elif vm_dialog radiolist "UBUNTU VERSION" "Choose the Ubuntu release to install" --cancel-button Exit-Script 13 60 4 \
-		"26.10" "Ubuntu 26.10 (Stonking)" OFF \
-		"26.04" "Ubuntu 26.04 LTS (Resolute)" ON \
-		"24.04" "Ubuntu 24.04 LTS (Noble)" OFF \
-		"22.04" "Ubuntu 22.04 LTS (Jammy)" OFF; then
-		var_version="$VM_DIALOG_RESULT"
-	else
-		exit_script
-	fi
-	case "$var_version" in
-		26.10) UBUNTU_CODENAME="stonking" ;;
-		26.04) UBUNTU_CODENAME="resolute" ;;
-		24.04) UBUNTU_CODENAME="noble" ;;
-		22.04) UBUNTU_CODENAME="jammy" ;;
-		*)
-			msg_error "Unsupported Ubuntu version '${var_version}'"
-			exit 1
-			;;
-	esac
-	APP="Ubuntu ${var_version}"
-}
 
 header_info
 echo -e "\n Loading..."
 function default_settings() {
-	select_os "${VM_OS_VERSION:-}"
 	VMID=499
 	vm_apply_machine_type "q35"
 	DISK_SIZE="8G"
@@ -96,7 +70,6 @@ function default_settings() {
 }
 function advanced_settings() {
 	METHOD="advanced"
-	select_os
 	echo -e "${CLOUD}${BOLD}${DGN}Cloud-Init: ${BGN}${USE_CLOUD_INIT}${CL}"
 	vm_prompt_vmid "${VMID:-499}"
 	vm_prompt_machine_type "q35"
@@ -122,18 +95,20 @@ function advanced_settings() {
 	fi
 }
 vm_start_script "Use Default Settings?\n\nDefaults:\n• 2 CPU Cores\n• 2 GB RAM\n• 7 GB Disk" 13 58
-VM_CLOUD_INIT="${VM_CLOUD_INIT:-yes}"
-vm_prompt_cloud_init "ubuntu"
-if [ "$USE_CLOUD_INIT" = "yes" ]; then
-	CLOUDINIT_NETWORK_MODE="static"
-	CLOUDINIT_IP="10.0.4.99/8"
-	CLOUDINIT_GW="10.0.0.1"
-	CLOUDINIT_DNS="10.0.1.1"
+if [[ -z "${CSNG_PASSWORD:-}" ]]; then
+	msg_error "CSNG_PASSWORD is empty; check ../../bootstrap/csng.secret"
+	exit 1
 fi
-if [ "$USE_CLOUD_INIT" != "yes" ]; then
-	msg_warn "Without Cloud-Init this Ubuntu image gets no network configuration or credentials; configure them in the guest yourself."
-fi
-if [[ "$USE_CLOUD_INIT" == "yes" && "${CLOUDINIT_NETWORK_MODE:-dhcp}" == "static" && -z "${CLOUDINIT_SNIPPET_STORAGE:-}" ]] &&
+load_cloud_init_functions
+USE_CLOUD_INIT="yes"
+CLOUDINIT_DEFAULT_USER="ucm"
+CLOUDINIT_USER="ucm"
+CLOUDINIT_PASSWORD="$CSNG_PASSWORD"
+CLOUDINIT_NETWORK_MODE="static"
+CLOUDINIT_IP="10.0.4.99/8"
+CLOUDINIT_GW="10.0.0.1"
+CLOUDINIT_DNS="10.0.1.1"
+if [[ "${CLOUDINIT_NETWORK_MODE:-dhcp}" == "static" && -z "${CLOUDINIT_SNIPPET_STORAGE:-}" ]] &&
 	! pvesm status -content snippets 2> /dev/null | awk 'NR > 1 && $3 == "active" {found = 1} END {exit !found}'; then
 	msg_error "A static IP needs a storage with 'snippets' content, and none is active"
 	msg_warn "Enable Snippets under Datacenter > Storage on a directory storage, or choose DHCP"
@@ -234,20 +209,13 @@ set_description
 vm_resize_disk
 
 vm_provision "$VMID"
-if [[ "$USE_CLOUD_INIT" == "yes" && -n "${CLOUDINIT_SSH_KEYS:-}" ]]; then
-	$STD qm set "$VMID" --sshkeys "$CLOUDINIT_SSH_KEYS"
-fi
-if [ "$USE_CLOUD_INIT" = "yes" ]; then
-	if [[ "${CLOUDINIT_NETWORK_MODE:-dhcp}" == "static" ]]; then
-		setup_cloud_init_network_no_rename \
-			"$VMID" \
-			"$MAC" \
-			"$CLOUDINIT_IP" \
-			"$CLOUDINIT_GW" \
-			"${CLOUDINIT_DNS:-${CLOUDINIT_DNS_SERVERS:-1.1.1.1 8.8.8.8}}" \
-			"${CLOUDINIT_SEARCH_DOMAIN:-local}"
-	fi
-fi
+setup_cloud_init_network_no_rename \
+	"$VMID" \
+	"$MAC" \
+	"$CLOUDINIT_IP" \
+	"$CLOUDINIT_GW" \
+	"$CLOUDINIT_DNS" \
+	"${CLOUDINIT_SEARCH_DOMAIN:-local}"
 msg_ok "Created a ${APP} ${CL}${BL}(${HN})"
 vm_start_vm "$APP"
 vm_wait_for_ip 120 || true
@@ -257,12 +225,6 @@ if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info > /dev/nu
 fi
 
 vm_print_summary \
-	"Ubuntu Release=${var_version} (${UBUNTU_CODENAME})" \
+	"Ubuntu Release=26.10 (stonking)" \
 	"Cloud-Init=${USE_CLOUD_INIT}"
-if [ "$USE_CLOUD_INIT" != "yes" ]; then
-	vm_next_steps \
-		"Configure guest networking and credentials manually from the VM console." \
-		"The root filesystem was expanded offline where host tools allowed it."
-fi
-
 vm_finish
