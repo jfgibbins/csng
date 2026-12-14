@@ -146,7 +146,9 @@ cat > "$TEMP_DIR/proxy.toml" << 'PROXY_TOML'
 module = "/usr/local/lib/libsc-hsm-pkcs11.so"
 
 [proxy]
-http2_keepalive_interval_secs = 30
+# The PKCS#11 shim uses a synchronous current-thread Tokio runtime;
+# server-originated HTTP/2 idle pings can time out while the client is idle.
+http2_keepalive_interval_secs = 0
 max_contexts = 16
 request_timeout_secs = 60
 startup_timeout_secs = 30
