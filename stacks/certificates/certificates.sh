@@ -34,18 +34,17 @@ command -v qm >/dev/null
 command -v pct >/dev/null
 command -v base64 >/dev/null
 
-# Keep the mTLS CA and identities in the stack's shared certs directory.
-# Existing material is retained across rebuilds; only missing identities are
-# generated. The CA signing key never gets copied into either UCM container.
-ca_key="${cert_dir}/hsm-server-ca.key"
-ca_cert="${cert_dir}/hsm-server-ca.crt"
-server_key="${cert_dir}/hsm-server.key"
-server_cert="${cert_dir}/hsm-server.crt"
+# Keep the OTPKI broker mTLS CA and identities in the stack's shared certs
+# directory. The CA signing key remains on the Proxmox host.
+ca_key="${cert_dir}/otpki-ca.key"
+ca_cert="${cert_dir}/otpki-ca.crt"
+server_key="${cert_dir}/otpki-server.key"
+server_cert="${cert_dir}/otpki-server.crt"
 
 if [[ ! -s "$ca_key" || ! -s "$ca_cert" ]]; then
 	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$ca_key"
 	openssl req -x509 -new -key "$ca_key" -sha256 -days 3650 \
-		-subj "/CN=PicoHSM Proxy mTLS CA" \
+		-subj "/CN=OTPKI PicoHSM Broker mTLS CA" \
 		-addext "basicConstraints=critical,CA:TRUE" \
 		-addext "keyUsage=critical,keyCertSign,cRLSign" \
 		-out "$ca_cert"
@@ -74,9 +73,12 @@ issue_identity() {
 	rm -f "$csr" "$ext"
 }
 
-issue_identity hsm-server picohsm serverAuth "IP:${hsm_ip}"
+issue_identity otpki-server picohsm serverAuth "IP:${hsm_ip}"
 issue_identity root-ca-client root-ca clientAuth ""
 issue_identity intermediate-ca-client intermediate-ca clientAuth ""
+
+server_key="${cert_dir}/otpki-server.key"
+server_cert="${cert_dir}/otpki-server.crt"
 
 chmod 0600 "$ca_key" "$server_key" \
 	"${cert_dir}/root-ca-client.key" \
@@ -102,15 +104,16 @@ guest_install_file() {
 	local payload
 	payload="$(base64 -w0 "$source_file")"
 	qm guest exec "$hsm_vmid" --synchronous 1 -- bash -lc \
-		"install -d -m 0750 /etc/pkcs11-proxy-ng/tls; printf '%s' '$payload' | base64 -d > '$target_file'; chmod '$mode' '$target_file'"
+		"install -d -m 0750 -o pkcs11-proxy -g pkcs11-proxy /etc/pkcs11-proxy/tls; printf '%s' '$payload' | base64 -d > '$target_file'; chmod '$mode' '$target_file'"
 }
 
 wait_for_vm_agent
-guest_install_file "$ca_cert" /etc/pkcs11-proxy-ng/tls/ca.crt 0644
-guest_install_file "$server_cert" /etc/pkcs11-proxy-ng/tls/server.crt 0644
-guest_install_file "$server_key" /etc/pkcs11-proxy-ng/tls/server.key 0600
-qm guest exec "$hsm_vmid" --synchronous 1 -- rm -f /etc/pkcs11-proxy-ng/tls/ca.key /etc/pkcs11-proxy-ng/tls/ca.srl
-qm guest exec "$hsm_vmid" --synchronous 1 -- systemctl restart pkcs11-proxy-ng.service
+guest_install_file "$ca_cert" /etc/pkcs11-proxy/tls/ca.crt 0644
+guest_install_file "$server_cert" /etc/pkcs11-proxy/tls/server.crt 0644
+guest_install_file "$server_key" /etc/pkcs11-proxy/tls/server.key 0640
+qm guest exec "$hsm_vmid" --synchronous 1 -- chown pkcs11-proxy:pkcs11-proxy /etc/pkcs11-proxy/tls/server.key
+qm guest exec "$hsm_vmid" --synchronous 1 -- rm -f /etc/pkcs11-proxy/tls/ca.key /etc/pkcs11-proxy/tls/ca.srl
+qm guest exec "$hsm_vmid" --synchronous 1 -- systemctl restart pkcs11-proxy.service
 
 wait_for_ct() {
 	local ctid="$1" attempt
@@ -127,25 +130,22 @@ wait_for_ct() {
 
 install_client_identity() {
 	local ctid="$1" identity="$2" file
-	pct exec "$ctid" -- install -d -m 0750 -o root -g ucm /etc/pkcs11-proxy-ng/tls
+	pct exec "$ctid" -- install -d -m 0750 -o root -g ucm /etc/pkcs11-proxy/tls
 	for file in hsm-server-ca.crt "${identity}.crt" "${identity}.key"; do
 		pct push "$ctid" "${cert_dir}/${file}" "/tmp/${file}"
 	done
 	pct exec "$ctid" -- install -o root -g root -m 0644 \
-		/tmp/hsm-server-ca.crt /etc/pkcs11-proxy-ng/tls/ca.crt
+		/tmp/hsm-server-ca.crt /etc/pkcs11-proxy/tls/ca.crt
 	pct exec "$ctid" -- install -o root -g ucm -m 0644 \
-		"/tmp/${identity}.crt" /etc/pkcs11-proxy-ng/tls/client.crt
+		"/tmp/${identity}.crt" /etc/pkcs11-proxy/tls/client.crt
 	pct exec "$ctid" -- install -o root -g ucm -m 0640 \
-		"/tmp/${identity}.key" /etc/pkcs11-proxy-ng/tls/client.key
+		"/tmp/${identity}.key" /etc/pkcs11-proxy/tls/client.key
 	pct exec "$ctid" -- rm -f \
 		/tmp/hsm-server-ca.crt "/tmp/${identity}.crt" "/tmp/${identity}.key"
 	pct exec "$ctid" -- systemctl restart ucm
 	pct exec "$ctid" -- runuser -u ucm -- env \
-		PKCS11_PROXY_ENDPOINT="https://${hsm_ip}:7512" \
-		PKCS11_PROXY_TLS_CA_CERT=/etc/pkcs11-proxy-ng/tls/ca.crt \
-		PKCS11_PROXY_TLS_CLIENT_CERT=/etc/pkcs11-proxy-ng/tls/client.crt \
-		PKCS11_PROXY_TLS_CLIENT_KEY=/etc/pkcs11-proxy-ng/tls/client.key \
-		pkcs11-tool --module /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so --token-label "Pico-HSM" --list-objects
+		PKCS11_CLIENT_CONFIG=/etc/pkcs11-proxy/client.yaml \
+		pkcs11-tool --module /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so --list-slots
 }
 
 wait_for_ct "$root_ctid"
