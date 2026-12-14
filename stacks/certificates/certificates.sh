@@ -131,17 +131,17 @@ wait_for_ct() {
 install_client_identity() {
 	local ctid="$1" identity="$2" file
 	pct exec "$ctid" -- install -d -m 0750 -o root -g ucm /etc/pkcs11-proxy/tls
-	for file in hsm-server-ca.crt "${identity}.crt" "${identity}.key"; do
+	for file in otpki-ca.crt "${identity}.crt" "${identity}.key"; do
 		pct push "$ctid" "${cert_dir}/${file}" "/tmp/${file}"
 	done
 	pct exec "$ctid" -- install -o root -g root -m 0644 \
-		/tmp/hsm-server-ca.crt /etc/pkcs11-proxy/tls/ca.crt
+		/tmp/otpki-ca.crt /etc/pkcs11-proxy/tls/ca.crt
 	pct exec "$ctid" -- install -o root -g ucm -m 0644 \
 		"/tmp/${identity}.crt" /etc/pkcs11-proxy/tls/client.crt
 	pct exec "$ctid" -- install -o root -g ucm -m 0640 \
 		"/tmp/${identity}.key" /etc/pkcs11-proxy/tls/client.key
 	pct exec "$ctid" -- rm -f \
-		/tmp/hsm-server-ca.crt "/tmp/${identity}.crt" "/tmp/${identity}.key"
+		/tmp/otpki-ca.crt "/tmp/${identity}.crt" "/tmp/${identity}.key"
 	pct exec "$ctid" -- systemctl restart ucm
 	pct exec "$ctid" -- runuser -u ucm -- env \
 		PKCS11_CLIENT_CONFIG=/etc/pkcs11-proxy/client.yaml \
