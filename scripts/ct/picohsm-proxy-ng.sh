@@ -204,7 +204,7 @@ qm set $VMID \
 	-scsi0 ${VM_IMPORTED_DISK},${DISK_CACHE}${THIN}size=${DISK_SIZE} \
 	-boot order=scsi0 \
 	-serial0 socket \
-	-usb0 host=1050:0030 -cpu host > /dev/null
+	-usb0 host=2e8a:10fd -cpu host > /dev/null
 set_description
 vm_resize_disk
 
