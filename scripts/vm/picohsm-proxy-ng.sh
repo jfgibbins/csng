@@ -4,7 +4,7 @@
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Preserve the rebuild behavior when this VM already exists, but do not
 # abort a first build because qm stop cannot find a nonexistent VM.
-if qm status 490 >/dev/null 2>&1; then
+if qm status 490 > /dev/null 2>&1; then
 	qm stop 490
 	qm destroy 490
 fi
@@ -53,7 +53,7 @@ function default_settings() {
 	HN="picohsm"
 	CPU_TYPE=""
 	CORE_COUNT="1"
-	RAM_SIZE="512"
+	RAM_SIZE="1024"
 	BRG="vmbr0"
 	MAC="$GEN_MAC"
 	VLAN=""
@@ -86,7 +86,7 @@ function advanced_settings() {
 	vm_prompt_hostname "picohsm"
 	vm_prompt_cpu_model "host"
 	vm_prompt_cpu_cores "1"
-	vm_prompt_ram "512"
+	vm_prompt_ram "1024"
 	vm_prompt_bridge "vmbr0"
 	vm_prompt_mac "$GEN_MAC"
 	vm_prompt_vlan
@@ -141,7 +141,7 @@ vm_prepare_cloud_image "$FILE" "$HN" || true
 vm_expand_image "$FILE" "$DISK_SIZE"
 virt-df -h -a "$FILE"
 # fi
-cat > "$TEMP_DIR/proxy.toml" <<'PROXY_TOML'
+cat > "$TEMP_DIR/proxy.toml" << 'PROXY_TOML'
 [backend]
 module = "/usr/local/lib/libsc-hsm-pkcs11.so"
 
@@ -165,7 +165,7 @@ allow_insecure_tcp = false
 [auth]
 allow_all_authenticated = true
 PROXY_TOML
-cat > "$TEMP_DIR/pkcs11-proxy-ng.service" <<'PROXY_SERVICE'
+cat > "$TEMP_DIR/pkcs11-proxy-ng.service" << 'PROXY_SERVICE'
 [Unit]
 Description=PicoHSM PKCS#11 Proxy
 After=network-online.target pcscd.socket
