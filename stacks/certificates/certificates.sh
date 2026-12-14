@@ -56,11 +56,22 @@ issue_identity() {
 	local cert="${cert_dir}/${name}.crt"
 	local csr ext
 
-	[[ -s "$key" && -s "$cert" ]] && return 0
-	rm -f "$key" "$cert"
+	if [[ -s "$key" && -s "$cert" ]] &&
+		openssl verify -CAfile "$ca_cert" -purpose sslclient "$cert" >/dev/null 2>&1 &&
+		openssl x509 -in "$cert" -noout -subject | grep -Fq "CN=${cn}" &&
+		cmp -s <(openssl pkey -in "$key" -pubout 2>/dev/null) \
+			<(openssl x509 -in "$cert" -pubkey -noout 2>/dev/null); then
+		return 0
+	fi
+
+	# Preserve an existing identity key, but never reuse a certificate that
+	# is expired, has the wrong issuer/identity, or does not match that key.
+	rm -f "$cert"
 	csr="$(mktemp "${cert_dir}/${name}.XXXXXX.csr")"
 	ext="$(mktemp "${cert_dir}/${name}.XXXXXX.ext")"
-	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$key"
+	if [[ ! -s "$key" ]]; then
+		openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$key"
+	fi
 	openssl req -new -key "$key" -subj "/CN=${cn}" -out "$csr"
 	{
 		printf '%s\n' "basicConstraints=critical,CA:FALSE"
