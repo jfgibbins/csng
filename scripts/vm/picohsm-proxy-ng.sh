@@ -163,6 +163,11 @@ logging:
   level: "info"
   format: "text"
 PROXY_YAML
+cat > "$TEMP_DIR/pkcs11-proxy.service.d.conf" << 'PROXY_DROPIN'
+[Unit]
+Wants=pcscd.socket
+After=pcscd.socket
+PROXY_DROPIN
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
 	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl,qemu-guest-agent,git,build-essential,autoconf,automake,libtool,pkg-config,libpcsclite-dev,libssl-dev,libcurl4-openssl-dev \
@@ -171,7 +176,8 @@ virt-customize -a "$FILE" --network \
 	--run-command 'install -d -m 0755 /etc/pkcs11-proxy/tls' \
 	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb https://github.com/otpki/pkcs11/releases/download/v0.1.8/pkcs11-proxy_0.1.8_linux_amd64.deb && echo "4a405321d2edf08b141d409864b8505cfdb06d7ae2110ccb445715b878d7d13c  /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb" | sha256sum -c - && apt-get install -y /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb && rm -f /tmp/pkcs11-proxy_0.1.8_linux_amd64.deb' \
 	--upload "$TEMP_DIR/pkcs11-proxy.yaml:/etc/pkcs11-proxy/pkcs11-proxy.yaml" \
-	--run-command 'chmod 0644 /etc/pkcs11-proxy/pkcs11-proxy.yaml && systemctl enable pcscd.socket qemu-guest-agent.service pkcs11-proxy.service'
+	--upload "$TEMP_DIR/pkcs11-proxy.service.d.conf:/etc/systemd/system/pkcs11-proxy.service.d/10-pcscd.conf" \
+	--run-command 'chmod 0644 /etc/pkcs11-proxy/pkcs11-proxy.yaml /etc/systemd/system/pkcs11-proxy.service.d/10-pcscd.conf && systemctl daemon-reload && systemctl disable pkcs11-proxy.service && systemctl enable pcscd.socket qemu-guest-agent.service'
 vm_claim_vmid
 msg_info "Creating a ${APP}"
 qm create $VMID -agent 1${MACHINE} -tablet 0 -bios ovmf${CPU_TYPE} -cores $CORE_COUNT -memory $RAM_SIZE \
