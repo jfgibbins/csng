@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 cs_script_header "$@"
 
-ct_id 480
-ct_network 10.0.4.80/8 10.0.0.1
+ct_id 491
+ct_network 10.0.4.91/8 10.0.0.1
 ct_os ubuntu gold latest
 ct_resources 1 2
 ct_storage
