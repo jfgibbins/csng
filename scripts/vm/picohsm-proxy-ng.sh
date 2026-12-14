@@ -146,6 +146,7 @@ cat > "$TEMP_DIR/proxy.toml" <<'PROXY_TOML'
 module = "/usr/local/lib/libsc-hsm-pkcs11.so"
 
 [proxy]
+http2_keepalive_interval_secs = 0
 max_contexts = 16
 request_timeout_secs = 60
 startup_timeout_secs = 30
