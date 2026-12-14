@@ -165,7 +165,7 @@ After=network-online.target pcscd.socket
 Wants=network-online.target
 
 [Service]
-Type=simple`
+Type=simple
 User=root
 Group=root
 WorkingDirectory=/opt/pkcs11-proxy-ng
@@ -185,14 +185,14 @@ WantedBy=multi-user.target
 PROXY_SERVICE
 virt-customize -a "$FILE" --network \
 	--run-command 'apt-get update' \
-	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl \
+	--install curl,ca-certificates,usbutils,pcscd,pcsc-tools,opensc,libccid,openssl,qemu-guest-agent \
 	--run-command 'test "$(dpkg --print-architecture)" = amd64 || { echo "pkcs11-proxy-ng v0.3.1 bundle is x86_64 only" >&2; exit 1; }' \
 	--run-command 'install -d -m 0755 /opt/pkcs11-proxy-ng /etc/pkcs11-proxy-ng/tls' \
 	--run-command 'curl -fL --retry 3 -o /tmp/pkcs11-proxy-ng.tar.gz https://github.com/mingulov/pkcs11-proxy-ng/releases/download/v0.3.1/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz && echo "7ada1520a9d5252598e5be04e2431937a9aaf6168f85b3c1ff5f0287f56b6d45  /tmp/pkcs11-proxy-ng.tar.gz" | sha256sum -c - && tar -xzf /tmp/pkcs11-proxy-ng.tar.gz -C /opt/pkcs11-proxy-ng --strip-components=1 && chmod 0755 /opt/pkcs11-proxy-ng/bin/pkcs11-proxy-ng' \
 	--run-command 'install -d -m 0750 -o root -g root /etc/pkcs11-proxy-ng/tls && umask 077 && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /etc/pkcs11-proxy-ng/tls/ca.key && openssl req -x509 -new -key /etc/pkcs11-proxy-ng/tls/ca.key -sha256 -days 3650 -subj "/CN=PicoHSM Proxy CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out /etc/pkcs11-proxy-ng/tls/ca.crt && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /etc/pkcs11-proxy-ng/tls/server.key && openssl req -new -key /etc/pkcs11-proxy-ng/tls/server.key -subj "/CN=10.0.4.90" -out /tmp/picohsm-server.csr && printf "%s\\n" "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature,keyAgreement" "subjectAltName=IP:10.0.4.90" "extendedKeyUsage=serverAuth" > /tmp/picohsm-server.ext && openssl x509 -req -in /tmp/picohsm-server.csr -CA /etc/pkcs11-proxy-ng/tls/ca.crt -CAkey /etc/pkcs11-proxy-ng/tls/ca.key -CAcreateserial -out /etc/pkcs11-proxy-ng/tls/server.crt -days 825 -sha256 -extfile /tmp/picohsm-server.ext && chmod 0600 /etc/pkcs11-proxy-ng/tls/*.key && chmod 0644 /etc/pkcs11-proxy-ng/tls/*.crt && rm -f /tmp/picohsm-server.csr /tmp/picohsm-server.ext /etc/pkcs11-proxy-ng/tls/ca.srl' \
 	--upload "$TEMP_DIR/proxy.toml:/etc/pkcs11-proxy-ng/proxy.toml" \
 	--upload "$TEMP_DIR/pkcs11-proxy-ng.service:/etc/systemd/system/pkcs11-proxy-ng.service" \
-	--run-command 'chmod 0644 /etc/pkcs11-proxy-ng/proxy.toml /etc/systemd/system/pkcs11-proxy-ng.service && systemctl enable pcscd.socket pkcs11-proxy-ng.service'
+	--run-command 'chmod 0644 /etc/pkcs11-proxy-ng/proxy.toml /etc/systemd/system/pkcs11-proxy-ng.service && systemctl enable pcscd.socket qemu-guest-agent.service pkcs11-proxy-ng.service'
 vm_claim_vmid
 msg_info "Creating a ${APP}"
 qm create $VMID -agent 1${MACHINE} -tablet 0 -bios ovmf${CPU_TYPE} -cores $CORE_COUNT -memory $RAM_SIZE \
