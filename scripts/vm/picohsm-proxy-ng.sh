@@ -15,7 +15,7 @@ source "${script_dir}/../../bootstrap/csng.secret"
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 # deploy may already have sourced vm-core.func in the parent shell. Its guards
 # survive in this subshell, so clear them before loading the VM entry points.
-unset _VM_CORE_DISPATCHED _CORE_FUNC_LOADED
+unset _VM_CORE_DISPATCHED _CORE_FUNC_LOADED __FUNCTIONS_LOADED
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
 load_functions
 APP="Picohsm Proxy-NG"
