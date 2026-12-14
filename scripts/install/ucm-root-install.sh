@@ -10,6 +10,21 @@ fetch_and_deploy_gh_release \
 	"NeySlim/ultimate-ca-manager" \
 	"binary"
 
+# Install the matching v0.3.1 client shim from the same verified release
+# bundle used by the HSM daemon.
+PROXY_ARCHIVE="/tmp/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz"
+PROXY_TMP="$(mktemp -d)"
+trap 'rm -rf "$PROXY_TMP" "$PROXY_ARCHIVE"' EXIT
+
+curl -fL --retry 3 -o "$PROXY_ARCHIVE" \
+	https://github.com/mingulov/pkcs11-proxy-ng/releases/download/v0.3.1/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz
+echo "7ada1520a9d5252598e5be04e2431937a9aaf6168f85b3c1ff5f0287f56b6d45  $PROXY_ARCHIVE" | sha256sum -c -
+tar -xzf "$PROXY_ARCHIVE" -C "$PROXY_TMP" --strip-components=1
+install -d -m 0755 /usr/local/lib/pkcs11-proxy-ng
+install -o root -g root -m 0755 \
+	"$PROXY_TMP/lib/pkcs11/libpkcs11_proxy_ng_shim.so" \
+	/usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so
+
 UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 [[ "$UCM_HOME" == "/opt/ucm" ]] || {
 	msg_error "Unexpected UCM service home: $UCM_HOME"
