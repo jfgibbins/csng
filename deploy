@@ -68,13 +68,13 @@ run_bootstrap() {
 	# Stack mode: source the named stack orchestrator.
 	if [[ "$var_method" == "stack" ]]; then
 		if [[ "$app" == */* || "$app" == "." || "$app" == ".." ]]; then
-			printf '\033[31m  ✖️  Invalid stack name: %s\033[0m\\n' "$app" >&2
+			printf '\033[31m  ✖️  Invalid stack name: %s\033[0m\n' "$app" >&2
 			return 1
 		fi
 
 		script="${CSNG_ROOT}/stacks/${app}/${app}.sh"
 		if [[ ! -f "$script" ]]; then
-			printf '\033[31m  ✖️  Stack script not found: %s\033[0m\\n' "$script" >&2
+			printf '\033[31m  ✖️  Stack script not found: %s\033[0m\n' "$script" >&2
 			return 1
 		fi
 	fi
