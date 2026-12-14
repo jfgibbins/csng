@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 cs_container_header
 
-msg_info "Installing UCM with PicoHSM proxy-ng PKCS#11 access"
+msg_info "Installing UCM with OTPKI PKCS#11 proxy access"
 
 pkg_install curl ca-certificates opensc p11-kit p11-kit-modules
 
@@ -10,20 +10,16 @@ fetch_and_deploy_gh_release \
 	"NeySlim/ultimate-ca-manager" \
 	"binary"
 
-# Install the matching v0.3.1 client shim from the same verified release
-# bundle used by the HSM daemon.
-PROXY_ARCHIVE="/tmp/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz"
-PROXY_TMP="$(mktemp -d)"
-trap 'rm -rf "$PROXY_TMP" "$PROXY_ARCHIVE"' EXIT
-
-curl -fL --retry 3 -o "$PROXY_ARCHIVE" \
-	https://github.com/mingulov/pkcs11-proxy-ng/releases/download/v0.3.1/pkcs11-proxy-ng-v0.3.1-x86_64-unknown-linux-gnu.tar.gz
-echo "7ada1520a9d5252598e5be04e2431937a9aaf6168f85b3c1ff5f0287f56b6d45  $PROXY_ARCHIVE" | sha256sum -c -
-tar -xzf "$PROXY_ARCHIVE" -C "$PROXY_TMP" --strip-components=1
+# Install OTPKI's native PKCS#11 client. Keep the existing module pathname
+# because UCM's persisted PKCS#11 provider configuration may reference it.
+PROXY_CLIENT="/tmp/pkcs11-proxy-client_linux_amd64.so"
+curl -fL --retry 3 -o "$PROXY_CLIENT" \
+	https://github.com/otpki/pkcs11/releases/download/v0.1.8/pkcs11-proxy-client_linux_amd64.so
+echo "61ffc6e81fceb4fb1ba585f3155517d54da46f0cbe87a47183b7ef568996a745  $PROXY_CLIENT" | sha256sum -c -
 install -d -m 0755 /usr/local/lib/pkcs11-proxy-ng
-install -o root -g root -m 0755 \
-	"$PROXY_TMP/lib/pkcs11/libpkcs11_proxy_ng_shim.so" \
+install -o root -g root -m 0755 "$PROXY_CLIENT" \
 	/usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so
+rm -f "$PROXY_CLIENT"
 
 UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 [[ "$UCM_HOME" == "/opt/ucm" ]] || {
@@ -31,36 +27,42 @@ UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 	exit 1
 }
 
-install -d -m 0755 /etc/pkcs11/modules
-install -d -o root -g ucm -m 0750 /etc/pkcs11-proxy-ng/tls
+install -d -m 0755 /etc/pkcs11/modules /etc/pkcs11-proxy
+install -d -o root -g ucm -m 0750 /etc/pkcs11-proxy/tls
 
 cat >/etc/pkcs11/modules/picohsm-proxy.module <<'EOF'
 module: /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so
 EOF
 chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 
+cat >/etc/pkcs11-proxy/client.yaml <<'EOF'
+endpoint: "10.0.4.90:9443"
+route: "hsm"
+revision: "v1"
+ca_file: "/etc/pkcs11-proxy/tls/ca.crt"
+cert_file: "/etc/pkcs11-proxy/tls/client.crt"
+key_file: "/etc/pkcs11-proxy/tls/client.key"
+timeout_seconds: 60
+insecure: false
+EOF
+chmod 0644 /etc/pkcs11-proxy/client.yaml
+
 [[ -f /etc/ucm/ucm.env ]] || {
 	msg_error "UCM environment file was not created: /etc/ucm/ucm.env"
 	exit 1
 }
 
-# Replace these settings on reinstall without disturbing unrelated UCM
-# configuration. The stack provisions the referenced files after both CTs
-# and the HSM VM have been built.
-for key in PKCS11_PROXY_ENDPOINT PKCS11_PROXY_TLS_CA_CERT PKCS11_PROXY_TLS_CLIENT_CERT PKCS11_PROXY_TLS_CLIENT_KEY; do
+# The stack provisions the referenced mTLS files after both CTs and the HSM VM
+# have been built. PKCS11_CLIENT_CONFIG is consumed by OTPKI's native module.
+for key in PKCS11_PROXY_ENDPOINT PKCS11_PROXY_TLS_CA_CERT PKCS11_PROXY_TLS_CLIENT_CERT PKCS11_PROXY_TLS_CLIENT_KEY PKCS11_CLIENT_CONFIG; do
 	sed -i "/^${key}=/d" /etc/ucm/ucm.env
 done
-cat >>/etc/ucm/ucm.env <<'EOF'
-PKCS11_PROXY_ENDPOINT=https://10.0.4.90:7512
-PKCS11_PROXY_TLS_CA_CERT=/etc/pkcs11-proxy-ng/tls/ca.crt
-PKCS11_PROXY_TLS_CLIENT_CERT=/etc/pkcs11-proxy-ng/tls/client.crt
-PKCS11_PROXY_TLS_CLIENT_KEY=/etc/pkcs11-proxy-ng/tls/client.key
-EOF
+printf '%s\n' 'PKCS11_CLIENT_CONFIG=/etc/pkcs11-proxy/client.yaml' >>/etc/ucm/ucm.env
 
 systemctl enable --now ucm
 systemctl restart ucm
 
-msg_ok "Configured UCM Root CA PKCS#11 proxy module"
+msg_ok "Configured UCM Root CA with OTPKI PKCS#11 proxy module"
 
 UCM_PASSWORD_FILE="/opt/ucm/data/initial-admin-password"
 for ((i = 0; i < 10; i++)); do
