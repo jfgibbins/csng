@@ -1,6 +1,13 @@
-# For ucm-intermediate (running 24/7), any ACME issuance, renewal, CRL update, or HSM health check resets the lease_seconds timer—so with lease_seconds = 31536000 (or 315360000), it won't expire in normal operation.
+# OTPKI PKCS#11 broker on VM 490 (10.0.4.90:9443)
 
-# One thing to keep in mind when both ucm-root and ucm-intermediate talk to pkcs11-proxy-ng on VM 490:
-
-# Keep max_contexts = 16 (not 1) in /etc/pkcs11-proxy-ng/proxy.toml so ucm-intermediate holding an open context doesn't block ucm-root during signing ceremonies.
-# Remember pkcs11-proxy-ng proxies a single physical Pico-HSM without multi-tenant key isolation, so use distinct key labels/IDs (and distinct mTLS client certs if you later enable [auth.policy]) for Root vs. Intermediate.
+# The CardContact module remains local to the PicoHSM VM. Both UCM containers
+# connect through OTPKI's native PKCS#11 client using separate mTLS identities.
+# The broker owns the physical session pool and coordinates physical token login.
+#
+# The root and intermediate CAs share the physical PicoHSM token. Use distinct
+# key labels/CKA_ID values; mTLS separates client identities but does not provide
+# per-key authorization by itself.
+#
+# OTPKI native client v0.1.8 implements common PKCS#11 key, object, and signing
+# operations. Some less-common functions return CKR_FUNCTION_NOT_SUPPORTED;
+# validate the UCM workflows actually used before treating this as production-ready.
