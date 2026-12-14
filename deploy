@@ -32,7 +32,7 @@ for arg in "$@"; do
 done
 
 # Usage instructions
-if ((${#apps[@]} == 0)); then
+if (("${#apps[@]}" == 0)); then
 	printf '%s\n' \
 		"Usage: ${0##*/} [OPTIONS] app ..." \
 		"" \
@@ -134,12 +134,12 @@ fi
 
 # region MAIN
 _main() {
-	# local app result status=0
-	# local tmpdir fifo pid i
-	# local -a pids=()
+	local app result status=0
+	local tmpdir pid i
+	local -a pids=()
 
 	# Single app
-	if ((${#apps[@]} == 1)); then
+	if (("${#apps[@]}" == 1)); then
 		run_bootstrap "${apps[0]}" "${methods[0]}"
 		return $?
 	fi
