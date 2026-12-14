@@ -97,7 +97,7 @@ function advanced_settings() {
 }
 vm_start_script "Use Default Settings?\n\nDefaults:\n• 2 CPU Cores\n• 2 GB RAM\n• 7 GB Disk" 13 58
 if [[ -z "${CSNG_PASSWORD:-}" ]]; then
-	msg_error "CSNG_PASSWORD is empty; check ../../bootstrap/csng.secret"
+	msg_error "CSNG_PASSWORD is empty; check ${script_dir}/../../bootstrap/csng.secret"
 	exit 1
 fi
 load_cloud_init_functions
