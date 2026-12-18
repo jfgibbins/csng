@@ -18,6 +18,16 @@ cs_register_monitoring() {
 }
 export -f cs_register_monitoring
 
+cs_register_pki_ca() {
+	function_not_implemented
+}
+export -f cs_register_pki_ca
+
+cs_register_pki_ssh() {
+	function_not_implemented
+}
+export -f cs_register_pki_ssh
+
 cs_register_proxy() {
 	function_not_implemented
 }
