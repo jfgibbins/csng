@@ -137,6 +137,7 @@ virt-customize -q -a "$FILE" \
 		connect = 127.0.0.1:2346
 		PSKsecrets = /etc/stunnel/pkcs11-proxy.psk
 		sslVersionMin = TLSv1.3
+		ciphersuites = TLS_AES_128_GCM_SHA256
 		EOF' \
 	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<-"EOF"
 		[Unit]
