@@ -96,6 +96,11 @@ cp -f "$CACHE_FILE" "$FILE"
 
 vm_prepare_cloud_image "$FILE" "$HN" || true
 
+# Install the PKCS#11 and smart-card runtime in the guest image.
+virt-customize -q -a "$FILE" \
+	--install openssh-server,usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit \
+	--run-command 'systemctl enable ssh.service pcscd.socket'
+
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
 	-name "$HN" -tags community-script -net0 "virtio,bridge=${BRG},macaddr=${MAC}${VLAN}${MTU}" -onboot 1 -ostype l26 -scsihw virtio-scsi-pci
