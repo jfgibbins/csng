@@ -35,7 +35,7 @@ client = yes
 [pkcs11-proxy]
 accept = 127.0.0.1:2345
 connect = 10.0.4.90:2345
-PSKsecrets = §{PSK_FILE}
+PSKsecrets = ${PSK_FILE}
 PSKidentity = ucm-root
 sslVersionMin = TLSv1.3
 EOF
@@ -51,19 +51,13 @@ chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 	exit 1
 }
 
-for key in \
-	PKCS11_PROXY_ENDPOINT \
-	PKCS11_PROXY_TLS_CA_CERT \
-	PKCS11_PROXY_TLS_CLIENT_CERT \
-	PKCS11_PROXY_TLS_CLIENT_KEY \
-	PKCS11_CLIENT_CONFIG \
-	PKCS11_PROXY_SOCKET; do
-	sed -i "/^${key}=/d" /etc/ucm/ucm.env
-done
-
-printf '%s\n' \
-	'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' \
-	>>/etc/ucm/ucm.env
+# Set only the proxy socket consumed by the current SUNET PKCS#11 client.
+# Leave every other existing UCM environment setting untouched.
+if grep -q '^PKCS11_PROXY_SOCKET=' /etc/ucm/ucm.env; then
+	sed -i 's|^PKCS11_PROXY_SOCKET=.*$|PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345|' /etc/ucm/ucm.env
+else
+	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >>/etc/ucm/ucm.env
+fi
 
 # Enable the tunnel now only when the stack has already provisioned its PSK.
 if [[ -s "$PSK_FILE" ]]; then
