@@ -96,9 +96,10 @@ cp -f "$CACHE_FILE" "$FILE"
 
 vm_prepare_cloud_image "$FILE" "$HN" || true
 
-# Install the PKCS#11 and smart-card runtime in the guest image.
+# Install the smart-card runtime and SUNET PKCS#11 proxy (TLS-PSK).
 virt-customize -q -a "$FILE" \
-	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit \
+	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,cmake,build-essential,git,libssl-dev,libseccomp-dev \
+	--run-command 'git clone --depth 1 https://github.com/SUNET/pkcs11-proxy.git /tmp/pkcs11-proxy && cmake -S /tmp/pkcs11-proxy -B /tmp/pkcs11-proxy/build && cmake --build /tmp/pkcs11-proxy/build --parallel "$(nproc)" && cmake --install /tmp/pkcs11-proxy/build && ldconfig && rm -rf /tmp/pkcs11-proxy && apt-get purge -y cmake build-essential git libssl-dev libseccomp-dev && apt-get autoremove -y && apt-get clean' \
 	--run-command 'systemctl enable pcscd.socket'
 
 vm_claim_vmid
