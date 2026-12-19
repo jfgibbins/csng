@@ -28,20 +28,20 @@ install -d -m 0755 /etc/stunnel /etc/pkcs11/modules
 
 # The stack provisions the existing bootstrap PSK after both CTs are built.
 # Never generate, replace, or rewrite this identity key.
-cat >/etc/stunnel/pkcs11-proxy.conf <<EOF
+cat > /etc/stunnel/pkcs11-proxy.conf << EOF
 foreground = yes
 client = yes
 
 [pkcs11-proxy]
 accept = 127.0.0.1:2345
-connect = 10.0.4.90:2345
+connect = picohsm.greywolfe.gw:2345
 PSKsecrets = §{PSK_FILE}
 PSKidentity = ucm-intermediate
 sslVersionMin = TLSv1.3
 EOF
 chmod 0644 /etc/stunnel/pkcs11-proxy.conf
 
-cat >/etc/pkcs11/modules/picohsm-proxy.module <<EOF
+cat > /etc/pkcs11/modules/picohsm-proxy.module << EOF
 module: ${PROXY_MODULE}
 EOF
 chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
@@ -63,7 +63,7 @@ done
 
 printf '%s\n' \
 	'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' \
-	>>/etc/ucm/ucm.env
+	>> /etc/ucm/ucm.env
 
 # Enable the tunnel now only when the stack has already provisioned its PSK.
 if [[ -s "$PSK_FILE" ]]; then
