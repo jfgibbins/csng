@@ -16,7 +16,7 @@ UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 	exit 1
 }
 
-PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | grep -m1 -E '/libpkcs11-proxy\.so([.][0-9]+)*$' || true)"
+PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | awk '/\/libpkcs11-proxy\.so([.][0-9]+)*$/ && !found {print; found=1}' || true)"
 [[ -n "$PROXY_MODULE" && -s "$PROXY_MODULE" ]] || {
 	msg_error "SUNET PKCS#11 proxy module was not installed"
 	exit 1
