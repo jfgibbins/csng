@@ -25,8 +25,29 @@ set -e
 trap 'error_handler $LINENO "$BASH_COMMAND"' ERR
 trap cleanup EXIT
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SECRETS_DIR="$SCRIPT_DIR/../../secrets"
+
 TEMP_DIR=$(mktemp -d)
 pushd "$TEMP_DIR" > /dev/null
+
+# Build the daemon's GnuTLS-format PSK file from the three client secrets.
+PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
+: > "$PICO_PSK_FILE"
+for identity in openbao ucm-intermediate ucm-root; do
+	key_file="$SECRETS_DIR/${identity}.psk"
+	[[ -r "$key_file" ]] || {
+		msg_error "Missing PSK file: $key_file"
+		exit 1
+	}
+	key="$(tr -d '\r\n' < "$key_file")"
+	[[ "$key" =~ ^[[:xdigit:]]{128}$ ]] || {
+		msg_error "Invalid PSK in $key_file: expected 64 bytes encoded as 128 hexadecimal characters."
+		exit 1
+	}
+	printf '%s:%s\n' "$identity" "$key" >> "$PICO_PSK_FILE"
+done
+chmod 600 "$PICO_PSK_FILE"
 
 ssh_check() {
 	return 0
@@ -101,6 +122,8 @@ vm_expand_image "$FILE" "$DISK_SIZE"
 
 # Install the smart-card runtime and SUNET PKCS#11 proxy (TLS-PSK).
 virt-customize -q -a "$FILE" \
+	--mkdir /etc/pkcs11-proxy \
+	--upload "$PICO_PSK_FILE:/etc/pkcs11-proxy/pico-hsm.psk" \
 	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
 	--run-command 'printf "%s\n" \
@@ -111,9 +134,10 @@ virt-customize -q -a "$FILE" \
 		"        return polkit.Result.YES;" \
 		"    }" \
 		"});" \
-		> /etc/polkit-1/rules.d/50-picohsm.rules'
---run-command 'systemctl enable pcscd.socket' \\
---run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
+		> /etc/polkit-1/rules.d/50-picohsm.rules' \
+	--run-command 'systemctl enable pcscd.socket' \
+	--run-command 'chmod 0600 /etc/pkcs11-proxy/pico-hsm.psk' \
+	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
 [Unit]
 Description=PKCS#11 proxy for Pico-HSM
 Wants=network-online.target pcscd.socket
@@ -121,7 +145,8 @@ After=network-online.target pcscd.socket
 
 [Service]
 Type=simple
-Environment=PKCS11_DAEMON_SOCKET=tcp://0.0.0.0:2345
+Environment=PKCS11_PROXY_TLS_PSK_FILE=/etc/pkcs11-proxy/pico-hsm.psk
+Environment=PKCS11_DAEMON_SOCKET=tls://0.0.0.0:2345
 ExecStart=/usr/bin/pkcs11-daemon /usr/local/lib/libsc-hsm-pkcs11.so
 Restart=on-failure
 RestartSec=5
