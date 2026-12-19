@@ -40,12 +40,12 @@ for identity in openbao ucm-intermediate ucm-root; do
 		msg_error "Missing PSK file: $key_file"
 		exit 1
 	}
-	key="$(tr -d '\\r\\n' < "$key_file")"
+	key="$(tr -d '\r\n' < "$key_file")"
 	[[ "$key" =~ ^[[:xdigit:]]{128}$ ]] || {
 		msg_error "Invalid PSK in $key_file: expected 64 bytes encoded as 128 hexadecimal characters."
 		exit 1
 	}
-	printf '%s:%s\\n' "$identity" "$key" >> "$PICO_PSK_FILE"
+	printf '%s:%s\n' "$identity" "$key" >> "$PICO_PSK_FILE"
 done
 chmod 600 "$PICO_PSK_FILE"
 
@@ -134,8 +134,8 @@ virt-customize -q -a "$FILE" \
 		"        return polkit.Result.YES;" \
 		"    }" \
 		"});" \
-		> /etc/polkit-1/rules.d/50-picohsm.rules'
---run-command 'systemctl enable pcscd.socket' \
+		> /etc/polkit-1/rules.d/50-picohsm.rules' \
+	--run-command 'systemctl enable pcscd.socket' \
 	--run-command 'chmod 0600 /etc/pkcs11-proxy/pico-hsm.psk' \
 	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
 [Unit]
