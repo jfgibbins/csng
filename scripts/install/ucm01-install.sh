@@ -22,12 +22,12 @@ PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | grep -m1 -E '/libpkcs11-proxy\.
 	exit 1
 }
 
-PSK_FILE="/etc/stunnel/ucm-root.psk
+PSK_FILE="/etc/stunnel/ucm-root.psk"
 
 install -d -m 0755 /etc/stunnel /etc/pkcs11/modules
 
 # The stack provisions the existing bootstrap PSK after both CTs are built.
-# Never generate, replace, or rewrite this identity key here.
+# Never generate, replace, or rewrite this identity key.
 cat >/etc/stunnel/pkcs11-proxy.conf <<EOF
 foreground = yes
 client = yes
@@ -35,7 +35,8 @@ client = yes
 [pkcs11-proxy]
 accept = 127.0.0.1:2345
 connect = 10.0.4.90:2345
-PSKsecrets = ${PSK_FILE}
+PSKsecrets = §{PSK_FILE}
+PSKidentity = ucm-root
 sslVersionMin = TLSv1.3
 EOF
 chmod 0644 /etc/stunnel/pkcs11-proxy.conf
