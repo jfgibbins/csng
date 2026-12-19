@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: MickLesk (CanbiZ)
+# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
+
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
+source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
+load_functions
+VM_UNATTENDED=1
+
+APP="Ubuntu"
+APP_TYPE="vm"
+NSAPP="ubuntu-vm"
+var_os="ubuntu"
+var_version="26.10"
+UBUNTU_CODENAME="stonking"
+
+GEN_MAC=02:$(openssl rand -hex 5 | sed 's/\(..\)/\1:/g; s/.$//')
+RANDOM_UUID="$(cat /proc/sys/kernel/random/uuid)"
+METHOD="default"
+THIN="discard=on,ssd=1,"
+USE_CLOUD_INIT="yes"
+
+set -e
+trap 'error_handler $LINENO "$BASH_COMMAND"' ERR
+trap cleanup EXIT
+
+TEMP_DIR=$(mktemp -d)
+pushd "$TEMP_DIR" > /dev/null
+
+ssh_check() {
+	return 0
+}
+
+function default_settings() {
+	VMID=$(get_valid_nextid)
+	vm_apply_machine_type q35
+	DISK_SIZE="8G"
+	DISK_CACHE=""
+	HN="ubuntu"
+	CPU_TYPE=" -cpu host"
+	CORE_COUNT="1"
+	RAM_SIZE="1024"
+	BRG="vmbr0"
+	MAC="$GEN_MAC"
+	VLAN=""
+	MTU=""
+	START_VM="yes"
+	METHOD="default"
+
+	# Cloud-Init configuration
+	USE_CLOUD_INIT="yes"
+	CLOUDINIT_USER="ubuntu"
+	CLOUDINIT_PASSWORD="changeme"
+	CLOUDINIT_NETWORK_MODE="static"
+	CLOUDINIT_IP="10.1.1.100/24"
+	CLOUDINIT_GW="10.0.0.1"
+	CLOUDINIT_DNS="10.0.1.1"
+	CLOUDINIT_SEARCH_DOMAIN=""
+
+	vm_echo_default_settings
+}
+
+vm_preflight
+vm_require_tools virt-customize
+default_settings
+
+# Select the first active image-capable storage when none is specified.
+if [[ -z "${STORAGE:-}" ]]; then
+	STORAGE="$(pvesm status -content images 2> /dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
+fi
+[[ -n "$STORAGE" ]] || {
+	msg_error "No active image-capable storage pool is available."
+	exit 119
+}
+
+# Static Cloud-Init networking requires storage supporting snippets.
+if [[ -z "${CLOUDINIT_SNIPPET_STORAGE:-}" ]]; then
+	CLOUDINIT_SNIPPET_STORAGE="$(pvesm status -content snippets 2> /dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
+fi
+[[ -n "$CLOUDINIT_SNIPPET_STORAGE" ]] || {
+	msg_error "Static Cloud-Init networking requires active storage with Snippets content."
+	msg_warn "Enable Snippets on a directory storage or set CLOUDINIT_SNIPPET_STORAGE."
+	exit 119
+}
+
+vm_select_storage "$HN"
+vm_define_disk_references 2
+
+URL="https://cloud-images.ubuntu.com/releases/server/${UBUNTU_CODENAME}/release/ubuntu-${var_version}-server-cloudimg-$(vm_arch_resolve amd64 arm64).img"
+CACHE_FILE="$(vm_image_cache_path "$URL")"
+vm_fetch_image "$URL" "$CACHE_FILE" --cache --min-bytes 100000000
+
+FILE="$(basename "$CACHE_FILE")"
+cp -f "$CACHE_FILE" "$FILE"
+
+vm_prepare_cloud_image "$FILE" "$HN" || true
+
+vm_claim_vmid
+qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
+	-name "$HN" -tags community-script -net0 "virtio,bridge=${BRG},macaddr=${MAC}${VLAN}${MTU}" -onboot 1 -ostype l26 -scsihw virtio-scsi-pci
+vm_mark_created
+
+vm_alloc_efi_disk "$DISK0"
+vm_import_disk "$VMID" "$FILE" "$STORAGE" "$DISK_IMPORT_FORMAT"
+qm set "$VMID" \
+	-efidisk0 "${DISK0_REF}${FORMAT}" \
+	-scsi0 "${VM_IMPORTED_DISK},${DISK_CACHE}${THIN}size=${DISK_SIZE}" \
+	-boot order=scsi0 \
+	-serial0 socket \
+	-usb0 host=2e8a:10fd > /dev/null
+
+set_description
+vm_resize_disk
+
+# Core reads CLOUDINIT_* variables, not the old CI_* names.
+vm_provision "$VMID"
+
+# Match the guest interface by MAC to avoid interface-renaming problems.
+setup_cloud_init_network_no_rename \
+	"$VMID" \
+	"$MAC" \
+	"$CLOUDINIT_IP" \
+	"$CLOUDINIT_GW" \
+	"$CLOUDINIT_DNS" \
+	"$CLOUDINIT_SEARCH_DOMAIN"
+
+if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info > /dev/null 2>&1; then
+	display_cloud_init_info "$VMID" "$HN"
+fi
+
+vm_start_vm
+vm_wait_for_ip
+vm_print_summary
+vm_finish
