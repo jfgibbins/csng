@@ -19,5 +19,18 @@ create_bind_mount ucm \
 
 cs_script_footer
 
+# Install the existing host bootstrap PSK before the UCM installer runs.
+PSK_SOURCE="/perf/appdata/vscode/vscode/csng/bootstrap/ucm-intermediate.psk"
+PSK_TARGET="/etc/stunnel/ucm-intermediate.psk"
+[[ -s "$PSK_SOURCE" ]] || {
+	msg_error "Required bootstrap PSK is missing: $PSK_SOURCE"
+	exit 1
+}
+
+pct exec "$CTID" -- install -d -m 0755 /etc/stunnel
+pct push "$CTID" "$PSK_SOURCE" "$PSK_TARGET"
+pct exec "$CTID" -- chown root:root "$PSK_TARGET"
+pct exec "$CTID" -- chmod 0600 "$PSK_TARGET"
+
 msg_separator
 msg_custom "📦" "${GN}" "${NSAPP} container completed successfully!"

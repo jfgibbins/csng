@@ -35,7 +35,7 @@ client = yes
 [pkcs11-proxy]
 accept = 127.0.0.1:2345
 connect = picohsm.greywolfe.gw:2345
-PSKsecrets = §{PSK_FILE}
+PSKsecrets = ${PSK_FILE}
 PSKidentity = ucm-intermediate
 sslVersionMin = TLSv1.3
 EOF
@@ -51,27 +51,23 @@ chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 	exit 1
 }
 
-for key in \
-	PKCS11_PROXY_ENDPOINT \
-	PKCS11_PROXY_TLS_CA_CERT \
-	PKCS11_PROXY_TLS_CLIENT_CERT \
-	PKCS11_PROXY_TLS_CLIENT_KEY \
-	PKCS11_CLIENT_CONFIG \
-	PKCS11_PROXY_SOCKET; do
-	sed -i "/^${key}=/d" /etc/ucm/ucm.env
-done
-
-printf '%s\n' \
-	'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' \
-	>> /etc/ucm/ucm.env
-
-# Enable the tunnel now only when the stack has already provisioned its PSK.
-if [[ -s "$PSK_FILE" ]]; then
-	chmod 0600 "$PSK_FILE"
-	systemctl enable --now stunnel@pkcs11-proxy.service
+# Set only the proxy socket consumed by the current SUNET PKCS#11 client.
+# Leave every other existing UCM environment setting untouched.
+if grep -q '^PKCS11_PROXY_SOCKET=' /etc/ucm/ucm.env; then
+	sed -i 's|^PKCS11_PROXY_SOCKET=.*$|PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345|' /etc/ucm/ucm.env
 else
-	systemctl enable stunnel@pkcs11-proxy.service
+	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >> /etc/ucm/ucm.env
 fi
+
+# The client PSK must be provisioned before this installer can complete.
+# It is the existing identity key shared with the PicoHSM; never generate a
+# replacement here.
+[[ -s "$PSK_FILE" ]] || {
+	msg_error "Required PicoHSM client PSK is missing: $PSK_FILE"
+	exit 1
+}
+chmod 0600 "$PSK_FILE"
+systemctl enable --now stunnel@pkcs11-proxy.service
 
 systemctl enable --now ucm
 systemctl restart ucm
