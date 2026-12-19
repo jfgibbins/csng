@@ -62,7 +62,7 @@ printf '%s\n' 'PKCS11_CLIENT_CONFIG=/etc/pkcs11-proxy/client.yaml' >>/etc/ucm/uc
 systemctl enable --now ucm
 systemctl restart ucm
 
-msg_ok "Configured UCM Intermediate CA with OTPKI PKCS#11 proxy module"
+msg_ok "Configured UCM Root CA with OTPKI PKCS#11 proxy module"
 
 UCM_PASSWORD_FILE="/opt/ucm/data/initial-admin-password"
 for ((i = 0; i < 10; i++)); do

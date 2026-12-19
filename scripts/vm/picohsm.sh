@@ -47,7 +47,7 @@ ssh_check() {
 }
 
 function default_settings() {
-	VMID="100"
+	VMID="490"
 	vm_apply_machine_type q35
 	DISK_SIZE="8G"
 	DISK_CACHE=""
@@ -67,7 +67,7 @@ function default_settings() {
 	CLOUDINIT_USER="ubuntu"
 	CLOUDINIT_PASSWORD="changeme"
 	CLOUDINIT_NETWORK_MODE="static"
-	CLOUDINIT_IP="10.1.1.100/8"
+	CLOUDINIT_IP="10.0.4.90/8"
 	CLOUDINIT_GW="10.0.0.1"
 	CLOUDINIT_DNS="10.0.1.1"
 	CLOUDINIT_SEARCH_DOMAIN=""
