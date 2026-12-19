@@ -33,7 +33,7 @@ ssh_check() {
 }
 
 function default_settings() {
-	VMID=$(get_valid_nextid)
+	VMID="100"
 	vm_apply_machine_type q35
 	DISK_SIZE="8G"
 	DISK_CACHE=""
