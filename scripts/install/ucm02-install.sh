@@ -51,6 +51,7 @@ chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 	exit 1
 }
 
+<<<<<<< HEAD
 # Set only the proxy socket consumed by the current SUNET PKCS#11 client.
 # Leave every other existing UCM environment setting untouched.
 if grep -q '^PKCS11_PROXY_SOCKET=' /etc/ucm/ucm.env; then
@@ -58,6 +59,26 @@ if grep -q '^PKCS11_PROXY_SOCKET=' /etc/ucm/ucm.env; then
 else
 	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >> /etc/ucm/ucm.env
 fi
+=======
+for key in \
+	PKCS11_PROXY_ENDPOINT \
+	PKCS11_PROXY_TLS_CA_CERT \
+	PKCS11_PROXY_TLS_CLIENT_CERT \
+	PKCS11_PROXY_TLS_CLIENT_KEY \
+	PKCS11_CLIENT_CONFIG \
+	PKCS11_PROXY_SOCKET; do
+	sed -i "/^${key}=/d" /etc/ucm/ucm.env
+done
+
+printf '%s\n' \
+	'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' \
+	>> /etc/ucm/ucm.env
+
+# The host-side CT script installs the existing bootstrap PSK before this
+# installer runs. Preserve it and start the configured tunnel.
+chmod 0600 "$PSK_FILE"
+systemctl enable --now stunnel@pkcs11-proxy.service
+>>>>>>> 930eb673c9ef095e8fd01c5d93876035e64856ba
 
 # The client PSK must be provisioned before this installer can complete.
 # It is the existing identity key shared with the PicoHSM; never generate a

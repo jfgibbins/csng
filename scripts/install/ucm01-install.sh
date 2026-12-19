@@ -59,13 +59,8 @@ else
 	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >> /etc/ucm/ucm.env
 fi
 
-# The client PSK must be provisioned before this installer can complete.
-# It is the existing identity key shared with the PicoHSM; never generate a
-# replacement here.
-[[ -s "$PSK_FILE" ]] || {
-	msg_error "Required PicoHSM client PSK is missing: $PSK_FILE"
-	exit 1
-}
+# The host-side CT script installs the existing bootstrap PSK before this
+# installer runs. Preserve it and start the configured tunnel.
 chmod 0600 "$PSK_FILE"
 systemctl enable --now stunnel@pkcs11-proxy.service
 
