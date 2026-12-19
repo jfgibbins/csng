@@ -31,15 +31,14 @@ SECRETS_DIR="$SCRIPT_DIR/../../bootstrap"
 TEMP_DIR=$(mktemp -d)
 pushd "$TEMP_DIR" > /dev/null
 
-# Build the daemon's GnuTLS-format PSK file from the three client secrets.
+# Build the daemon's GnuTLS-format PSK file for the UCM root client only.
 PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
 : > "$PICO_PSK_FILE"
-for identity in openbao ucm-intermediate ucm-root; do
-	key_file="$SECRETS_DIR/${identity}.psk"
-	printf '%s:' "$identity" >> "$PICO_PSK_FILE"
-	tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
-	printf '\n' >> "$PICO_PSK_FILE"
-done
+identity="ucm-root"
+key_file="$SECRETS_DIR/${identity}.psk"
+printf '%s:' "$identity" >> "$PICO_PSK_FILE"
+tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
+printf '\n' >> "$PICO_PSK_FILE"
 chmod 600 "$PICO_PSK_FILE"
 
 ssh_check() {
