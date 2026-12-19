@@ -65,13 +65,10 @@ printf '%s\n' \
 	'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' \
 	>> /etc/ucm/ucm.env
 
-# Enable the tunnel now only when the stack has already provisioned its PSK.
-if [[ -s "$PSK_FILE" ]]; then
-	chmod 0600 "$PSK_FILE"
-	systemctl enable --now stunnel@pkcs11-proxy.service
-else
-	systemctl enable stunnel@pkcs11-proxy.service
-fi
+# The host-side CT script installs the existing bootstrap PSK before this
+# installer runs. Preserve it and start the configured tunnel.
+chmod 0600 "$PSK_FILE"
+systemctl enable --now stunnel@pkcs11-proxy.service
 
 systemctl enable --now ucm
 systemctl restart ucm
