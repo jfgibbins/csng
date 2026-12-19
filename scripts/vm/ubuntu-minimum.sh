@@ -36,7 +36,7 @@ PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
 : > "$PICO_PSK_FILE"
 for identity in ucm-root openbao ucm-intermediate; do
 	key_file="$SECRETS_DIR/${identity}.psk"
-	printf '%s:' "$identity" >> "$PICO_PSK_FILE"
+	# printf '%s:' "$identity" >> "$PICO_PSK_FILE"
 	tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
 	printf '\n' >> "$PICO_PSK_FILE"
 done
@@ -129,35 +129,35 @@ virt-customize -q -a "$FILE" \
 		"});" \
 		> /etc/polkit-1/rules.d/50-picohsm.rules' \
 	--run-command 'systemctl enable pcscd.socket' \
-	--run-command 'groupadd --system stunnel4 && useradd --system --gid stunnel4 --home-dir /var/lib/stunnel4 --no-create-home --shell /usr/sbin/nologin stunnel4 && install -d -m 0750 -o root -g stunnel4 /etc/stunnel && chown root:stunnel4 /etc/pkcs11-proxy/pico-hsm.psk && chmod 0640 /etc/pkcs11-proxy/pico-hsm.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<"EOF"
-foreground = yes
-setuid = stunnel4
-setgid = stunnel4
+	--run-command 'groupadd --system stunnel4 && useradd --system --gid stunnel4 --home-dir /var/lib/stunnel4 --no-create-home --shell /usr/sbin/nologin stunnel4 && install -d -m 0750 -o root -g stunnel4 /etc/stunnel && chown root:stunnel4 /etc/pkcs11-proxy/pico-hsm.psk && chmod 0640 /etc/pkcs11-proxy/pico-hsm.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<-"EOF"
+		foreground = yes
+		setuid = stunnel4
+		setgid = stunnel4
 
-[pkcs11-proxy]
-accept = 0.0.0.0:2345
-connect = 127.0.0.1:2346
-PSKsecrets = /etc/pkcs11-proxy/pico-hsm.psk
-sslVersionMin = TLSv1.3
-EOF
-chown root:stunnel4 /etc/stunnel/pkcs11-proxy.conf && chmod 0640 /etc/stunnel/pkcs11-proxy.conf' \
-	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
-[Unit]
-Description=PKCS#11 proxy for Pico-HSM
-Wants=network-online.target pcscd.socket
-After=network-online.target pcscd.socket
+		[pkcs11-proxy]
+		accept = 0.0.0.0:2345
+		connect = 127.0.0.1:2346
+		PSKsecrets = /etc/pkcs11-proxy/pico-hsm.psk
+		sslVersionMin = TLSv1.3
+		EOF
+		chown root:stunnel4 /etc/stunnel/pkcs11-proxy.conf && chmod 0640 /etc/stunnel/pkcs11-proxy.conf' \
+	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<-"EOF"
+		[Unit]
+		Description=PKCS#11 proxy for Pico-HSM
+		Wants=network-online.target pcscd.socket
+		After=network-online.target pcscd.socket
 
-[Service]
-Type=simple
-Environment=PKCS11_DAEMON_SOCKET=tcp://127.0.0.1:2346
-ExecStart=/usr/bin/pkcs11-daemon /usr/local/lib/libsc-hsm-pkcs11.so
-Restart=on-failure
-RestartSec=5
+		[Service]
+		Type=simple
+		Environment=PKCS11_DAEMON_SOCKET=tcp://127.0.0.1:2346
+		ExecStart=/usr/bin/pkcs11-daemon /usr/local/lib/libsc-hsm-pkcs11.so
+		Restart=on-failure
+		RestartSec=5
 
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service'
+		[Install]
+		WantedBy=multi-user.target
+		EOF
+		systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service'
 
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
