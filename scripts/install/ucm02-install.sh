@@ -1,25 +1,14 @@
 #!/usr/bin/env bash
 cs_container_header
 
-msg_info "Installing UCM with OTPKI PKCS#11 proxy access"
+msg_info "Installing UCM with PicoHSM SUNET PKCS#11 proxy access"
 
-pkg_install curl ca-certificates opensc p11-kit p11-kit-modules
+pkg_install curl ca-certificates opensc p11-kit p11-kit-modules libpkcs11-proxy0 stunnel4
 
 fetch_and_deploy_gh_release \
 	"ucm" \
 	"NeySlim/ultimate-ca-manager" \
 	"binary"
-
-# Install OTPKI's native PKCS#11 client. Keep the existing module pathname
-# because UCM's persisted PKCS#11 provider configuration may reference it.
-PROXY_CLIENT="/tmp/pkcs11-proxy-client_linux_amd64.so"
-curl -fL --retry 3 -o "$PROXY_CLIENT" \
-	https://github.com/otpki/pkcs11/releases/download/v0.1.8/pkcs11-proxy-client_linux_amd64.so
-echo "61ffc6e81fceb4fb1ba585f3155517d54da46f0cbe87a47183b7ef568996a745  $PROXY_CLIENT" | sha256sum -c -
-install -d -m 0755 /usr/local/lib/pkcs11-proxy-ng
-install -o root -g root -m 0755 "$PROXY_CLIENT" \
-	/usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so
-rm -f "$PROXY_CLIENT"
 
 UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 [[ "$UCM_HOME" == "/opt/ucm" ]] || {
@@ -27,42 +16,66 @@ UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 	exit 1
 }
 
-install -d -m 0755 /etc/pkcs11/modules /etc/pkcs11-proxy
-install -d -o root -g ucm -m 0750 /etc/pkcs11-proxy/tls
+PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | grep -m1 -E '/libpkcs11-proxy\.so([.][0-9]+)*$' || true)"
+[[ -n "$PROXY_MODULE" && -s "$PROXY_MODULE" ]] || {
+	msg_error "SUNET PKCS#11 proxy module was not installed"
+	exit 1
+}
 
-cat >/etc/pkcs11/modules/picohsm-proxy.module <<'EOF'
-module: /usr/local/lib/pkcs11-proxy-ng/libpkcs11_proxy_ng_shim.so
+PSK_FILE="/etc/stunnel/ucm-intermediate.psk
+
+install -d -m 0755 /etc/stunnel /etc/pkcs11/modules
+
+# The stack provisions the existing bootstrap PSK after both CTs are built.
+# Never generate, replace, or rewrite this identity key here.
+cat >/etc/stunnel/pkcs11-proxy.conf <<EOF
+foreground = yes
+client = yes
+
+[pkcs11-proxy]
+accept = 127.0.0.1:2345
+connect = 10.0.4.90:2345
+PSKsecrets = ${PSK_FILE}
+sslVersionMin = TLSv1.3
+EOF
+chmod 0644 /etc/stunnel/pkcs11-proxy.conf
+
+cat >/etc/pkcs11/modules/picohsm-proxy.module <<EOF
+module: ${PROXY_MODULE}
 EOF
 chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
-
-cat >/etc/pkcs11-proxy/client.yaml <<'EOF'
-endpoint: "10.0.4.90:9443"
-route: "hsm"
-revision: "v1"
-ca_file: "/etc/pkcs11-proxy/tls/ca.crt"
-cert_file: "/etc/pkcs11-proxy/tls/client.crt"
-key_file: "/etc/pkcs11-proxy/tls/client.key"
-timeout_seconds: 60
-insecure: false
-EOF
-chmod 0644 /etc/pkcs11-proxy/client.yaml
 
 [[ -f /etc/ucm/ucm.env ]] || {
 	msg_error "UCM environment file was not created: /etc/ucm/ucm.env"
 	exit 1
 }
 
-# The stack provisions the referenced mTLS files after both CTs and the HSM VM
-# have been built. PKCS11_CLIENT_CONFIG is consumed by OTPKI's native module.
-for key in PKCS11_PROXY_ENDPOINT PKCS11_PROXY_TLS_CA_CERT PKCS11_PROXY_TLS_CLIENT_CERT PKCS11_PROXY_TLS_CLIENT_KEY PKCS11_CLIENT_CONFIG; do
+for key in \
+	PKCS11_PROXY_ENDPOINT \
+	PKCS11_PROXY_TLS_CA_CERT \
+	PKCS11_PROXY_TLS_CLIENT_CERT \
+	PKCS11_PROXY_TLS_CLIENT_KEY \
+	PKCS11_CLIENT_CONFIG \
+	PKCS11_PROXY_SOCKET; do
 	sed -i "/^${key}=/d" /etc/ucm/ucm.env
 done
-printf '%s\n' 'PKCS11_CLIENT_CONFIG=/etc/pkcs11-proxy/client.yaml' >>/etc/ucm/ucm.env
+
+printf '%s\n' \
+	'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' \
+	>>/etc/ucm/ucm.env
+
+# Enable the tunnel now only when the stack has already provisioned its PSK.
+if [[ -s "$PSK_FILE" ]]; then
+	chmod 0600 "$PSK_FILE"
+	systemctl enable --now stunnel@pkcs11-proxy.service
+else
+	systemctl enable stunnel@pkcs11-proxy.service
+fi
 
 systemctl enable --now ucm
 systemctl restart ucm
 
-msg_ok "Configured UCM Root CA with OTPKI PKCS#11 proxy module"
+msg_ok "Configured UCM with PicoHSM SUNET PKCS#11 proxy module"
 
 UCM_PASSWORD_FILE="/opt/ucm/data/initial-admin-password"
 for ((i = 0; i < 10; i++)); do
