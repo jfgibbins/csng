@@ -117,19 +117,19 @@ vm_expand_image "$FILE" "$DISK_SIZE"
 virt-customize -q -a "$FILE" \
 	--mkdir /etc/pkcs11-proxy \
 	--upload "$PICO_PSK_FILE:/etc/pkcs11-proxy/pico-hsm.psk" \
-	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,stunnel4,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
+	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,stunnel,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
 	--run-command 'printf "%s\n" \
 		"polkit.addRule(function(action, subject) {" \
-		"    if (subject.user == \"ubuntu\" &&" \
-		"        (action.id == \"org.debian.pcsc-lite.access_pcsc\" ||" \
-		"         action.id == \"org.debian.pcsc-lite.access_card\")) {" \
+		"    if (subject.user == \\"ubuntu\\" &&" \
+		"        (action.id == \\"org.debian.pcsc-lite.access_pcsc\\" ||" \
+		"         action.id == \\"org.debian.pcsc-lite.access_card\\")) {" \
 		"        return polkit.Result.YES;" \
 		"    }" \
 		"});" \
 		> /etc/polkit-1/rules.d/50-picohsm.rules' \
 	--run-command 'systemctl enable pcscd.socket' \
-	--run-command 'install -d -m 0750 -o root -g stunnel4 /etc/stunnel && chown root:stunnel4 /etc/pkcs11-proxy/pico-hsm.psk && chmod 0640 /etc/pkcs11-proxy/pico-hsm.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<"EOF"
+	--run-command 'groupadd --system stunnel4 && useradd --system --gid stunnel4 --home-dir /var/lib/stunnel4 --no-create-home --shell /usr/sbin/nologin stunnel4 && install -d -m 0750 -o root -g stunnel4 /etc/stunnel && chown root:stunnel4 /etc/pkcs11-proxy/pico-hsm.psk && chmod 0640 /etc/pkcs11-proxy/pico-hsm.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<"EOF"
 foreground = yes
 setuid = stunnel4
 setgid = stunnel4
