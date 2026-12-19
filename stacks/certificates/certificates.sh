@@ -74,7 +74,7 @@ install_client_psk() {
 	pct exec "$ctid" -- systemctl restart ucm
 
 	module="$(pct exec "$ctid" -- dpkg-query -L libpkcs11-proxy0 |
-		grep -m1 -E '/libpkcs11-proxy\.so([.][0-9]+)*$')"
+		awk '/\/libpkcs11-proxy\.so([.][0-9]+)*$/ && !found {print; found=1}')"
 	[[ -n "$module" ]] || {
 		echo "SUNET PKCS#11 proxy module not found in CT ${ctid}" >&2
 		return 1
