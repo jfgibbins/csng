@@ -96,6 +96,9 @@ cp -f "$CACHE_FILE" "$FILE"
 
 vm_prepare_cloud_image "$FILE" "$HN" || true
 
+# Expand the guest filesystem before installing packages and compiling PKCS#11.
+vm_expand_image "$FILE" "$DISK_SIZE"
+
 # Install the smart-card runtime and SUNET PKCS#11 proxy (TLS-PSK).
 virt-customize -q -a "$FILE" \
 	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,cmake,build-essential,git,libssl-dev,libseccomp-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
