@@ -36,16 +36,9 @@ PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
 : > "$PICO_PSK_FILE"
 for identity in openbao ucm-intermediate ucm-root; do
 	key_file="$SECRETS_DIR/${identity}.psk"
-	[[ -r "$key_file" ]] || {
-		msg_error "Missing PSK file: $key_file"
-		exit 1
-	}
-	key="$(tr -d '\r\n' < "$key_file")"
-	[[ "$key" =~ ^[[:xdigit:]]{128}$ ]] || {
-		msg_error "Invalid PSK in $key_file: expected 64 bytes encoded as 128 hexadecimal characters."
-		exit 1
-	}
-	printf '%s:%s\n' "$identity" "$key" >> "$PICO_PSK_FILE"
+	printf '%s:' "$identity" >> "$PICO_PSK_FILE"
+	tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
+	printf '\n' >> "$PICO_PSK_FILE"
 done
 chmod 600 "$PICO_PSK_FILE"
 
