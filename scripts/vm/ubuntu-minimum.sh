@@ -113,7 +113,7 @@ vm_prepare_cloud_image "$FILE" "$HN" || true
 # Expand the guest filesystem before installing packages and compiling PKCS#11.
 vm_expand_image "$FILE" "$DISK_SIZE"
 
-# Install the smart-card runtime and SUNET PKCS#11 proxy (TLS-PSK).
+# Install the smart-card runtime, SUNET TCP proxy, and stunnel TLS-PSK transport.
 virt-customize -q -a "$FILE" \
 	--mkdir /etc/pkcs11-proxy \
 	--upload "$PICO_PSK_FILE:/etc/pkcs11-proxy/pico-hsm.psk" \
@@ -157,7 +157,7 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl enable pkcs11-daemon.service'
+systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service'
 
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
