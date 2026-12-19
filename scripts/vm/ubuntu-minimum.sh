@@ -105,17 +105,15 @@ virt-customize -q -a "$FILE" \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
 	--run-command 'install -D -m 0644 /dev/null /etc/polkit-1/rules.d/50-picohsm.rules && printf %s cG9sa2l0LmFkZFJ1bGUoZnVuY3Rpb24oYWN0aW9uLCBzdWJqZWN0KSB7CiAgICBpZiAoc3ViamVjdC51c2VyID09ICJ1YnVudHUiICYmCiAgICAgICAgKGFjdGlvbi5pZCA9PSAib3JnLmRlYmlhbi5wY3NjLWxpdGUuYWNjZXNzX3Bjc2MiIHx8CiAgICAgICAgIGFjdGlvbi5pZCA9PSAib3JnLmRlYmlhbi5wY3NjLWxpdGUuYWNjZXNzX2NhcmQiKSkgewogICAgICAgIHJldHVybiBwb2xraXQuUmVzdWx0LllFUzsKICAgIH0KfSk7Cg== | base64 -d > /etc/polkit-1/rules.d/50-picohsm.rules' \
 	--run-command 'systemctl enable pcscd.socket' \\
-	--run-command 'install -d -m 0700 /etc/pkcs11-proxy && umask 077 && printf "picohsm-local:%s\n" "$(openssl rand -hex 16)" > /etc/pkcs11-proxy/local.psk && chmod 0600 /etc/pkcs11-proxy/local.psk' \\
 	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
 [Unit]
-Description=TLS-PSK PKCS#11 proxy for Pico-HSM
+Description=PKCS#11 proxy for Pico-HSM
 Wants=network-online.target pcscd.socket
 After=network-online.target pcscd.socket
 
 [Service]
 Type=simple
-Environment=PKCS11_PROXY_TLS_PSK_FILE=/etc/pkcs11-proxy/local.psk
-Environment=PKCS11_DAEMON_SOCKET=tls://0.0.0.0:2345
+Environment=PKCS11_DAEMON_SOCKET=tcp://0.0.0.0:2345
 ExecStart=/usr/bin/pkcs11-daemon /usr/local/lib/libsc-hsm-pkcs11.so
 Restart=on-failure
 RestartSec=5
