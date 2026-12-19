@@ -31,7 +31,7 @@ SECRETS_DIR="$SCRIPT_DIR/../../bootstrap"
 TEMP_DIR=$(mktemp -d)
 pushd "$TEMP_DIR" > /dev/null
 
-# Build the daemon's GnuTLS-format PSK file with all client identities.
+# Build stunnel's PSK secrets file with all client identities.
 PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
 : > "$PICO_PSK_FILE"
 for identity in ucm-root openbao ucm-intermediate; do
@@ -117,7 +117,7 @@ vm_expand_image "$FILE" "$DISK_SIZE"
 virt-customize -q -a "$FILE" \
 	--mkdir /etc/pkcs11-proxy \
 	--upload "$PICO_PSK_FILE:/etc/pkcs11-proxy/pico-hsm.psk" \
-	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
+	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,stunnel4,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
 	--run-command 'printf "%s\n" \
 		"polkit.addRule(function(action, subject) {" \
@@ -129,7 +129,18 @@ virt-customize -q -a "$FILE" \
 		"});" \
 		> /etc/polkit-1/rules.d/50-picohsm.rules' \
 	--run-command 'systemctl enable pcscd.socket' \
-	--run-command 'chmod 0600 /etc/pkcs11-proxy/pico-hsm.psk' \
+	--run-command 'install -d -m 0750 -o root -g stunnel4 /etc/stunnel && chown root:stunnel4 /etc/pkcs11-proxy/pico-hsm.psk && chmod 0640 /etc/pkcs11-proxy/pico-hsm.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<"EOF"
+foreground = yes
+setuid = stunnel4
+setgid = stunnel4
+
+[pkcs11-proxy]
+accept = 0.0.0.0:2345
+connect = 127.0.0.1:2346
+PSKsecrets = /etc/pkcs11-proxy/pico-hsm.psk
+sslVersionMin = TLSv1.3
+EOF
+chown root:stunnel4 /etc/stunnel/pkcs11-proxy.conf && chmod 0640 /etc/stunnel/pkcs11-proxy.conf' \
 	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
 [Unit]
 Description=PKCS#11 proxy for Pico-HSM
@@ -138,8 +149,7 @@ After=network-online.target pcscd.socket
 
 [Service]
 Type=simple
-Environment=PKCS11_PROXY_TLS_PSK_FILE=/etc/pkcs11-proxy/pico-hsm.psk
-Environment=PKCS11_DAEMON_SOCKET=tls://0.0.0.0:2345
+Environment=PKCS11_DAEMON_SOCKET=tcp://127.0.0.1:2346
 ExecStart=/usr/bin/pkcs11-daemon /usr/local/lib/libsc-hsm-pkcs11.so
 Restart=on-failure
 RestartSec=5
