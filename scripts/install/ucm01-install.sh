@@ -59,13 +59,15 @@ else
 	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >> /etc/ucm/ucm.env
 fi
 
-# Enable the tunnel now only when the stack has already provisioned its PSK.
-if [[ -s "$PSK_FILE" ]]; then
-	chmod 0600 "$PSK_FILE"
-	systemctl enable --now stunnel@pkcs11-proxy.service
-else
-	systemctl enable stunnel@pkcs11-proxy.service
-fi
+# The client PSK must be provisioned before this installer can complete.
+# It is the existing identity key shared with the PicoHSM; never generate a
+# replacement here.
+[[ -s "$PSK_FILE" ]] || {
+	msg_error "Required PicoHSM client PSK is missing: $PSK_FILE"
+	exit 1
+}
+chmod 0600 "$PSK_FILE"
+systemctl enable --now stunnel@pkcs11-proxy.service
 
 systemctl enable --now ucm
 systemctl restart ucm
