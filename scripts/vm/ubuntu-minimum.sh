@@ -114,6 +114,7 @@ After=network-online.target pcscd.socket
 
 [Service]
 Type=simple
+Environment=PKCS11_PROXY_TLS_PSK_FILE=/etc/pkcs11-proxy/local.psk
 Environment=PKCS11_DAEMON_SOCKET=tls://0.0.0.0:2345
 ExecStart=/usr/bin/pkcs11-daemon /usr/local/lib/libsc-hsm-pkcs11.so
 Restart=on-failure
