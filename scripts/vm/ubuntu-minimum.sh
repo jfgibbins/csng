@@ -103,9 +103,17 @@ vm_expand_image "$FILE" "$DISK_SIZE"
 virt-customize -q -a "$FILE" \
 	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
-	--run-command 'install -D -m 0644 /dev/null /etc/polkit-1/rules.d/50-picohsm.rules && printf %s cG9sa2l0LmFkZFJ1bGUoZnVuY3Rpb24oYWN0aW9uLCBzdWJqZWN0KSB7CiAgICBpZiAoc3ViamVjdC51c2VyID09ICJ1YnVudHUiICYmCiAgICAgICAgKGFjdGlvbi5pZCA9PSAib3JnLmRlYmlhbi5wY3NjLWxpdGUuYWNjZXNzX3Bjc2MiIHx8CiAgICAgICAgIGFjdGlvbi5pZCA9PSAib3JnLmRlYmlhbi5wY3NjLWxpdGUuYWNjZXNzX2NhcmQiKSkgewogICAgICAgIHJldHVybiBwb2xraXQuUmVzdWx0LllFUzsKICAgIH0KfSk7Cg== | base64 -d > /etc/polkit-1/rules.d/50-picohsm.rules' \
-	--run-command 'systemctl enable pcscd.socket' \\
-	--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
+	--run-command 'printf "%s\n" \
+		"polkit.addRule(function(action, subject) {" \
+		"    if (subject.user == \"ubuntu\" &&" \
+		"        (action.id == \"org.debian.pcsc-lite.access_pcsc\" ||" \
+		"         action.id == \"org.debian.pcsc-lite.access_card\")) {" \
+		"        return polkit.Result.YES;" \
+		"    }" \
+		"});" \
+		> /etc/polkit-1/rules.d/50-picohsm.rules'
+--run-command 'systemctl enable pcscd.socket' \\
+--run-command 'cat > /etc/systemd/system/pkcs11-daemon.service <<"EOF"
 [Unit]
 Description=PKCS#11 proxy for Pico-HSM
 Wants=network-online.target pcscd.socket
