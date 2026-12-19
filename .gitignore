@@ -6,6 +6,7 @@
 *.p12
 *.pfx
 *.psk
+*.pbe
 
 # Runtime data
 *.log
