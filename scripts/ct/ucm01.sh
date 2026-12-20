@@ -31,6 +31,8 @@ pct exec "$CTID" -- install -d -m 0755 /etc/stunnel
 pct push "$CTID" "$PSK_SOURCE" "$PSK_TARGET"
 pct exec "$CTID" -- chown root:root "$PSK_TARGET"
 pct exec "$CTID" -- chmod 0600 "$PSK_TARGET"
+pct exec "$CTID" -- systemctl restart stunnel@pkcs11-proxy.service
+pct exec "$CTID" -- systemctl status stunnel@pkcs11-proxy.service --no-pager
 
 msg_separator
 msg_custom "📦" "${GN}" "${NSAPP} container completed successfully!"
