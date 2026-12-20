@@ -1,0 +1,33 @@
+Here is the actual execution sequence, following the successful normal Proxmox CT creation path in community-scripts/core, commit 1b16c70.
+
+I'm listing lifecycle functions and their nested calls, not every logging function or shell command.
+Execution order: _pct_create to lxc-attach
+#	Function	Execution condition
+1	_pct_create	Normal first attempt. May be called again if creation fails and a retry path is taken.
+2	_cs_shield_hangup	Unconditional inside _pct_create; wraps the actual pct create command.
+3	create_lxc_container	Already executing; resumes after _pct_create returns.
+4	post_progress_to_api	Unconditional after successful container creation.
+5	configure_usb_passthrough	Unconditional call; actual configuration only for privileged containers.
+6	configure_gpu_passthrough	Unconditional call; GPU work only if enabled.
+7	is_gpu_app	Conditional; called inside GPU configuration.
+8	detect_gpu_devices	Conditional; only if GPU passthrough is enabled.
+9	configure_additional_devices	Unconditional call; TUN and Coral configuration are conditional.
+10	_cs_shield_hangup	Unconditional for the container start command.
+11	_pct_start_failed	Conditional; container fails to start and is not running.
+12	_pve_ct_gone_during_setup	Conditional; during network-address polling.
+13	_pve_dhcp_absent	Conditional; DHCP probe when the container has not obtained an address.
+14	_pve_no_ip_facts	Conditional; no usable IP address was obtained.
+15	fix_gpu_gids	Unconditional after startup and network handling.
+16	_apply_http_proxy_in_container	Unconditional call; returns early if no proxy is configured.
+17	_apply_host_ca_certs_in_container	Unconditional call; copying requires host certificates and inheritance enabled.
+18	Distro-specific setup	One branch executes: Alpine, Debian/Ubuntu/Devuan, or other supported OS.
+19	_pve_ct_gone_during_setup	Conditional; used when distro setup or package installation fails.
+20	_pve_net_facts / _pve_ct_net_facts	Conditional diagnostic paths when network/package setup fails.
+21	post_update_to_api	Conditional; for an aborted installation, such as skipping failed mirror selection.
+22	install_ssh_keys_into_ct	Only if install_exit_code is zero.
+23	start_install_timer	Only if install_exit_code is zero.
+24	stop_spinner	Only if install_exit_code is zero.
+25	lxc-attach	Only if install_exit_code is zero; launches the application installer.
+
+
+regex trap\s+.*\bDEBUG\b
