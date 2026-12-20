@@ -8,7 +8,7 @@ source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent
 load_functions
 VM_UNATTENDED=1
 
-APP="Ubuntu"
+APP="picohsm"
 APP_TYPE="vm"
 NSAPP="ubuntu-vm"
 var_os="ubuntu"
