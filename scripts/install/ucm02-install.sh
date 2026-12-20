@@ -63,11 +63,11 @@ if ! grep -q '^UCM_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
 		msg_error "UCM returned an empty database encryption key"
 		exit 1
 	}
-	printf 'UCM_DB_ENCRYPTION_KEY=%s\\n' "$DB_ENCRYPTION_KEY" >> /etc/ucm/ucm.env
+	printf 'UCM_DB_ENCRYPTION_KEY=%s\n' "$DB_ENCRYPTION_KEY" >> /etc/ucm/ucm.env
 fi
 
 if ! grep -q '^UCM_REQUIRE_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
-	printf '%s\\n' 'UCM_REQUIRE_DB_ENCRYPTION_KEY=true' >> /etc/ucm/ucm.env
+	printf '%s\n' 'UCM_REQUIRE_DB_ENCRYPTION_KEY=true' >> /etc/ucm/ucm.env
 fi
 
 # Set only the proxy socket consumed by the current SUNET PKCS#11 client.
