@@ -51,7 +51,8 @@ function default_settings() {
 	vm_apply_machine_type q35
 	DISK_SIZE="8G"
 	DISK_CACHE=""
-	HN="ubuntu"
+	STORAGE="secure"
+	HN="picohsm"
 	CPU_TYPE=" -cpu host"
 	CORE_COUNT="1"
 	RAM_SIZE="1024"

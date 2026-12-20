@@ -128,12 +128,12 @@ create_bind_mount() {
 		mountpoint="$3"
 		shift 3
 
-		[[ "$pool" =~ ^(storage|perf|guest)$ ]] || {
+		[[ "$pool" =~ ^(secure|storage|perf|guest)$ ]] || {
 			echo "ERROR: Invalid storage pool: ${pool}" >&2
 			return 1
 		}
 
-		host_path="/${pool}/appdata/${ct_name}/${service}/${type}"
+		host_path="/prox/${pool}/appdata/${ct_name}/${service}/${type}"
 
 		install -d -o "$service" -g "$service" -m 750 "$host_path" || return 1
 		chown -R $service:$service $host_path || return 1
