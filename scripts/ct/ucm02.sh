@@ -20,7 +20,7 @@ create_bind_mount ucm \
 cs_script_footer
 
 # Install the existing host bootstrap PSK before the UCM installer runs.
-PSK_SOURCE="/prox/perf/appdata/vscode/vscode/csng/bootstrap/ucm-intermediate.psk"
+PSK_SOURCE="${CSNG_ROOT}/secret/ucm-intermediate.psk"
 PSK_TARGET="/etc/stunnel/ucm-intermediate.psk"
 [[ -s "$PSK_SOURCE" ]] || {
 	msg_error "Required bootstrap PSK is missing: $PSK_SOURCE"
