@@ -1,0 +1,33 @@
+_csng_debug_trap() {
+	case "$BASH_COMMAND" in
+		configure_additional_devices | install_ssh_keys_into_ct | _apply_http_proxy_in_container | csng_debug_placeholder)
+			[[ "${FUNCNAME[1]}" != "$BASH_COMMAND" ]] || return 0
+			msg_ok "Reached $BASH_COMMAND"
+			;;
+
+		lxc-attach | lxc-attach\ *)
+			msg_ok "Reached lxc-attach"
+			;;
+	esac
+}
+
+csng_install_debug_trap() {
+	_CSNG_PREVIOUS_DEBUG="$(trap -p DEBUG)"
+	_CSNG_HAD_FUNCTRACE=no
+	[[ "$-" == *T* ]] && _CSNG_HAD_FUNCTRACE=yes
+
+	set -T
+	trap '_csng_debug_trap' DEBUG
+}
+
+csng_restore_debug_trap() {
+	trap - DEBUG
+	[[ -n "$_CSNG_PREVIOUS_DEBUG" ]] && eval "$_CSNG_PREVIOUS_DEBUG"
+
+	[[ "$_CSNG_HAD_FUNCTRACE" == yes ]] || set +T
+
+	unset -f _csng_debug_trap
+	unset _CSNG_PREVIOUS_DEBUG _CSNG_HAD_FUNCTRACE
+}
+
+csng_install_debug_trap

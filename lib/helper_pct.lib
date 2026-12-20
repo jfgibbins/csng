@@ -41,25 +41,3 @@ _pct_create() {
 
 	return "$rc"
 }
-
-csng_wrap_function build_container
-build_container() {
-	_csng_debug_trap() {
-		case "$BASH_COMMAND" in
-			configure_usb_passthrough)
-				msg_ok "Reached configure_usb_passthrough"
-				;;
-			configure_gpu_passthrough)
-				msg_ok "Reached configure_gpu_passthrough"
-				;;
-			configure_additional_devices)
-				msg_ok "Reached configure_additional_devices"
-				;;
-		esac
-	}
-
-	set -T
-	trap '_csng_debug_trap' DEBUG
-
-	cs_original_build_container "$@"
-}
