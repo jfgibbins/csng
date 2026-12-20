@@ -55,7 +55,7 @@ chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 # machine_derived_key() returns the exact fallback key for this instance; once
 # saved in ucm.env it remains stable when the container machine-id changes.
 if ! grep -q '^UCM_DB_ENCRYPTION_KEY=.' /etc/ucm/ucm.env; then
-	DB_ENCRYPTION_KEY="$(cd /opt/ucm/backend && python3 -c 'from utils.encryption import machine_derived_key; print(machine_derived_key().decode())')" || {
+	DB_ENCRYPTION_KEY="$(cd /opt/ucm/backend && /opt/ucm/venv/bin/python -c 'from utils.encryption import machine_derived_key; print(machine_derived_key().decode())')" || {
 		msg_error "Could not obtain UCM's initial database encryption key"
 		exit 1
 	}
