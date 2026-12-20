@@ -54,7 +54,7 @@ chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 # Preserve the database encryption key UCM is already using on first install.
 # machine_derived_key() returns the exact fallback key for this instance; once
 # saved in ucm.env it remains stable when the container machine-id changes.
-if ! grep -q '^UCM_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
+if ! grep -q '^UCM_DB_ENCRYPTION_KEY=.' /etc/ucm/ucm.env; then
 	DB_ENCRYPTION_KEY="$(cd /opt/ucm/backend && python3 -c 'from utils.encryption import machine_derived_key; print(machine_derived_key().decode())')" || {
 		msg_error "Could not obtain UCM's initial database encryption key"
 		exit 1
@@ -63,10 +63,16 @@ if ! grep -q '^UCM_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
 		msg_error "UCM returned an empty database encryption key"
 		exit 1
 	}
-	printf 'UCM_DB_ENCRYPTION_KEY=%s\n' "$DB_ENCRYPTION_KEY" >> /etc/ucm/ucm.env
+	if grep -q '^UCM_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
+		sed -i "s|^UCM_DB_ENCRYPTION_KEY=.*$|UCM_DB_ENCRYPTION_KEY=$DB_ENCRYPTION_KEY|" /etc/ucm/ucm.env
+	else
+		printf 'UCM_DB_ENCRYPTION_KEY=%s\n' "$DB_ENCRYPTION_KEY" >> /etc/ucm/ucm.env
+	fi
 fi
 
-if ! grep -q '^UCM_REQUIRE_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
+if grep -q '^UCM_REQUIRE_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
+	sed -i 's|^UCM_REQUIRE_DB_ENCRYPTION_KEY=.*$|UCM_REQUIRE_DB_ENCRYPTION_KEY=true|' /etc/ucm/ucm.env
+else
 	printf '%s\n' 'UCM_REQUIRE_DB_ENCRYPTION_KEY=true' >> /etc/ucm/ucm.env
 fi
 
