@@ -155,10 +155,6 @@ prepare_container() {
 
 		clone)
 			target_storage="${var_container_storage:-}"
-			[[ -n "$target_storage" ]] || {
-				msg_error "Container storage was not set before clone preparation."
-				return 1
-			}
 
 			var_linked_clone=0
 			var_linked_clone_source=""
