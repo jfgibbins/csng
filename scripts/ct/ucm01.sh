@@ -24,7 +24,7 @@ PSK_TARGET="/etc/stunnel/ucm-root.psk"
 	msg_error "Required bootstrap PSK is missing: $PSK_SOURCE"
 	exit 1
 }
-add_file "$PSK_SOURCE" "$PSK_TARGET" 0600 0 0
+add_file_mount "$PSK_SOURCE" "$PSK_TARGET" ro
 
 cs_script_footer
 
