@@ -151,7 +151,7 @@ prepare_container() {
 			;;
 
 		clone)
-			target_storage="$var_container_storage"
+			target_storage="${var_container_storage:-${CONTAINER_STORAGE:-}}"
 
 			var_linked_clone=0
 			var_linked_clone_source=""
