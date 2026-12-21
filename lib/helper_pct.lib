@@ -49,10 +49,10 @@ _pct_find_named() {
 		case "$wanted_type:$template" in
 			image: | image:0)
 				[[ "$id" =~ ^[0-9]+$ ]] && ((id >= 800 && id <= 899)) || continue
-				printf '%s\\n' "$id"
+				printf '%s\n' "$id"
 				;;
 			clone:1)
-				printf '%s\\n' "$id"
+				printf '%s\n' "$id"
 				;;
 		esac
 	done
@@ -83,7 +83,7 @@ _pct_volume_dataset() {
 
 _pct_clone_storage() {
 	local volume="$1"
-	printf '%s\\n' "${volume%%:*}"
+	printf '%s\n' "${volume%%:*}"
 }
 
 _pct_clone_creation() {
@@ -210,7 +210,7 @@ prepare_container() {
 			mapfile -t local_templates < <(
 				pveam list "$var_template_storage" 2> /dev/null |
 					awk -v search="$template_search" -v pattern="$template_pattern" -v arch="$arch" \
-						'$1 ~ ("vztmpl/" search pattern) && $1 ~ ("_" arch "\\\\.(tar\\\\.zst|tar\\\\.xz|tar\\\\.gz)$") {print $1}' |
+						'$1 ~ ("vztmpl/" search pattern) && $1 ~ ("_" arch "\\.(tar\\.zst|tar\\.xz|tar\\.gz)$") {print $1}' |
 					sed 's|.*/||' |
 					sort -t - -k 2 -V
 			)
@@ -362,7 +362,7 @@ _pct_create() {
 	for ((i = 0; i < ${#pct_args[@]}; i++)); do
 		if [[ "${pct_args[i]}" == "--tags" || "${pct_args[i]}" == "-tags" ]]; then
 			tags="${pct_args[i + 1]//,/;}"
-			tags="$(tr ';' '\\n' <<< "$tags" | grep -vx 'community-script' | paste -sd ';' -)"
+			tags="$(tr ';' '\n' <<< "$tags" | grep -vx 'community-script' | paste -sd ';' -)"
 
 			if [[ -n "$tags" ]]; then
 				pct_args[i + 1]="$tags"
