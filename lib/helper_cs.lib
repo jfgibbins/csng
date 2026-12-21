@@ -14,8 +14,13 @@ cs_script_header() {
 
 cs_script_footer() {
 	reserve_ctid
-	mode=${mode:-userdefaults} start
-	build_container
+
+	if [[ "$var_update" == "1" ]]; then
+		CTID="$var_ctid"
+	else
+		mode=${mode:-userdefaults} start
+		build_container
+	fi
 
 	case "${var_method:-normal}" in
 		clone)

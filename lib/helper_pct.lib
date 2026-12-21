@@ -118,22 +118,19 @@ reserve_ctid() {
 		zfs get -H -p -o value creation "$dataset"
 	}
 
-	case "${var_method:-normal}" in
-		update)
-			# Reuse an existing image-based template if present.
-			mapfile -t matches < <(_pct_find_named image)
+	if [[ "${var_method:-normal}" == "update" ]]; then
+		mapfile -t matches < <(_pct_find_named image)
 
-			if ((${#matches[@]})); then
-				var_ctid="${matches[0]}"
-				var_update=1
-				var_install="image-update"
-				return 0
-			fi
-
-			# No existing update target: continue as a fresh template.
+		if ((${#matches[@]})); then
+			id="${matches[0]}"
+			var_update=1
+			var_install="image-update"
+		else
 			var_method="template"
-			;&
+		fi
+	fi
 
+	case "${var_method:-normal}" in
 		template)
 			# Remove previous image-based templates of this name.
 			mapfile -t matches < <(_pct_find_named image)
@@ -225,26 +222,26 @@ reserve_ctid() {
 				id=100
 			fi
 			;;
-
-		*)
-			msg_error "Unsupported container method: ${var_method}"
-			return 1
-			;;
 	esac
 
 	# Reserve the selected CTID.
 	while :; do
-		id=$(get_valid_container_id "$id") || return 1
+		if [[ "$var_update" != "1" ]]; then
+			id=$(get_valid_container_id "$id") || return 1
+		fi
 
 		exec {CSNG_CTID_LOCK_FD}> "/run/lock/csng-ctid-${id}.lock" || return 1
 
-		if flock -n "$CSNG_CTID_LOCK_FD" && validate_container_id "$id"; then
+		if flock -n "$CSNG_CTID_LOCK_FD" &&
+			{ [[ "$var_update" == "1" ]] || validate_container_id "$id"; }; then
 			var_ctid=$id
 			return 0
 		fi
 
 		flock -u "$CSNG_CTID_LOCK_FD"
 		exec {CSNG_CTID_LOCK_FD}>&-
+
+		[[ "$var_update" == "1" ]] && return 1
 		id=$((id + 1))
 	done
 }
