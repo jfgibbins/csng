@@ -151,22 +151,6 @@ prepare_container() {
 			;;
 
 		clone)
-			# Resolve the actual destination storage inputs before
-			# deciding which existing clone templates to retain.
-			if resolve_storage_preselect container "${var_container_storage:-}"; then
-				var_container_storage="$STORAGE_RESULT"
-			else
-				_storage_preselect_recover container "${var_container_storage:-}" || return 1
-				var_container_storage="$STORAGE_RESULT"
-			fi
-
-			if resolve_storage_preselect template "${var_template_storage:-}"; then
-				var_template_storage="$STORAGE_RESULT"
-			else
-				_storage_preselect_recover template "${var_template_storage:-}" || return 1
-				var_template_storage="$STORAGE_RESULT"
-			fi
-
 			target_storage="$var_container_storage"
 
 			var_linked_clone=0
