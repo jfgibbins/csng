@@ -248,27 +248,6 @@ build_container() {
 	var_linked_clone=0
 	var_linked_clone_source=""
 
-	# UPDATE: reuse an existing image-based template if present.
-	if [[ "${var_method:-normal}" == "update" ]]; then
-		mapfile -t matches < <(_pct_find_named image)
-
-		if ((${#matches[@]})); then
-			CTID="${matches[0]}"
-			var_ct_exists=1
-			var_install="image-update"
-
-			msg_info "Starting container ${CTID}."
-			pct status "$CTID" | grep -q "status: running" || pct start "$CTID" || return 1
-			msg_ok "Container ${CTID} started."
-
-			cs_run_install || return $?
-			return 0
-		fi
-
-		# Missing update target: create a fresh image template.
-		var_method="template"
-	fi
-
 	# TEMPLATE: remove previous image-based templates of this name.
 	if [[ "${var_method:-normal}" == "template" ]]; then
 		mapfile -t matches < <(_pct_find_named image)

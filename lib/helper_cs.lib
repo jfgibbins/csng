@@ -13,13 +13,11 @@ cs_script_header() {
 }
 
 cs_script_footer() {
+	prepare_container
 	reserve_ctid
 
 	if [[ "$var_update" == "1" ]]; then
 		update_container
-		msg_info "Starting container ${var_ctid}."
-		pct status "$var_ctid" | grep -q "status: running" || pct start "$CTID" || return 1
-		msg_ok "Container ${var_ctid} started."
 	else
 		mode=${mode:-userdefaults} start
 		build_container

@@ -1,123 +1,122 @@
-reserve_ctid() {
-	local file id hostname rootfs
-	local storage dataset creation
-	local target_storage
-	local -a matches=()
-	var_update=0
+_pct_conf_value() {
+	local file="$1" key="$2"
 
-	_pct_conf_value() {
-		local file="$1" key="$2"
-
-		awk -F: -v key="$key" '
-		$1 == key {
-			sub(/^[^:]*:[[:space:]]*/, "")
-			sub(/[[:space:]]*$/, "")
-			print
-			exit
-		}
-		' "$file"
+	awk -F: -v key="$key" '
+	$1 == key {
+		sub(/^[^:]*:[[:space:]]*/, "")
+		sub(/[[:space:]]*$/, "")
+		print
+		exit
 	}
+	' "$file"
+}
 
-	_pct_remove() {
-		local id="$1"
+_pct_remove() {
+	local id="$1"
 
-		msg_info "Removing container ${id}"
+	msg_info "Removing container ${id}"
 
-		if [[ "$(pct status "$id")" != "status: stopped" ]]; then
-			pct stop "$id" || {
-				msg_error "Could not stop container ${id}."
-				return 1
-			}
-		fi
-
-		pct destroy "$id" --purge 1 > /dev/null || {
-			msg_error "Could not remove container ${id}."
+	if [[ "$(pct status "$id")" != "status: stopped" ]]; then
+		pct stop "$id" || {
+			msg_error "Could not stop container ${id}."
 			return 1
 		}
+	fi
 
-		msg_ok "Removed container ${id}"
+	pct destroy "$id" --purge 1 > /dev/null || {
+		msg_error "Could not remove container ${id}."
+		return 1
 	}
 
-	_pct_find_named() {
-		local wanted_type="$1"
-		local file id hostname template
+	msg_ok "Removed container ${id}"
+}
 
-		for file in /etc/pve/lxc/*.conf; do
-			[[ -f "$file" ]] || continue
+_pct_find_named() {
+	local wanted_type="$1"
+	local file id hostname template
 
-			id="${file##*/}"
-			id="${id%.conf}"
+	for file in /etc/pve/lxc/*.conf; do
+		[[ -f "$file" ]] || continue
 
-			hostname=$(_pct_conf_value "$file" hostname)
-			[[ "$hostname" == "$NSAPP" ]] || continue
+		id="${file##*/}"
+		id="${id%.conf}"
 
-			template=$(_pct_conf_value "$file" template)
+		hostname=$(_pct_conf_value "$file" hostname)
+		[[ "$hostname" == "$NSAPP" ]] || continue
 
-			case "$wanted_type:$template" in
-				image: | image:0)
-					[[ "$id" =~ ^[0-9]+$ ]] && ((id >= 800 && id <= 899)) || continue
-					printf '%s\n' "$id"
-					;;
-				clone:1)
-					printf '%s\n' "$id"
-					;;
-			esac
-		done
-	}
+		template=$(_pct_conf_value "$file" template)
 
-	_pct_volume_dataset() {
-		local volume="$1"
-		local path
+		case "$wanted_type:$template" in
+			image: | image:0)
+				[[ "$id" =~ ^[0-9]+$ ]] && ((id >= 800 && id <= 899)) || continue
+				printf '%s\n' "$id"
+				;;
+			clone:1)
+				printf '%s\n' "$id"
+				;;
+		esac
+	done
+}
 
-		path=$(pvesm path "$volume") || return 1
+_pct_volume_dataset() {
+	local volume="$1"
+	local path
 
-		zfs list -H -o name,mountpoint |
-			awk -v path="$path" '
-			$2 != "-" && (path == $2 || index(path, $2 "/") == 1) {
-				if (length($2) > longest) {
-					longest = length($2)
-					dataset = $1
-				}
+	path=$(pvesm path "$volume") || return 1
+
+	zfs list -H -o name,mountpoint |
+		awk -v path="$path" '
+		$2 != "-" && (path == $2 || index(path, $2 "/") == 1) {
+			if (length($2) > longest) {
+				longest = length($2)
+				dataset = $1
 			}
-			END {
-				if (dataset != "")
-					print dataset
-				else
-					exit 1
-			}
-			'
-	}
-
-	_pct_zfs_origin_in_use() {
-		local dataset="$1"
-		local pool origins
-
-		pool="${dataset%%/*}"
-
-		origins=$(zfs get -H -o value origin -r "$pool") || return 0
-
-		awk -v dataset="$dataset" '
-		$0 != "-" && $0 != "none" {
-			origin=$0
-			sub(/@.*/, "", origin)
-			if (origin == dataset) found=1
 		}
-		END {exit !found}
-		' <<< "$origins"
+		END {
+			if (dataset != "")
+				print dataset
+			else
+				exit 1
+		}
+		'
+}
+
+_pct_zfs_origin_in_use() {
+	local dataset="$1"
+	local pool origins
+
+	pool="${dataset%%/*}"
+
+	origins=$(zfs get -H -o value origin -r "$pool") || return 0
+
+	awk -v dataset="$dataset" '
+	$0 != "-" && $0 != "none" {
+		origin=$0
+		sub(/@.*/, "", origin)
+		if (origin == dataset) found=1
 	}
+	END {exit !found}
+	' <<< "$origins"
+}
 
-	_pct_clone_storage() {
-		local volume="$1"
+_pct_clone_storage() {
+	local volume="$1"
+	printf '%s\n' "${volume%%:*}"
+}
 
-		printf '%s\n' "${volume%%:*}"
-	}
+_pct_clone_creation() {
+	local dataset="$1"
+	zfs get -H -p -o value creation "$dataset"
+}
 
-	_pct_clone_creation() {
-		local dataset="$1"
+reserve_ctid() {
+	local id
+	local -a matches=()
 
-		zfs get -H -p -o value creation "$dataset"
-	}
+	var_update=0
 
+	# An update reserves the existing image CTID. If no image exists,
+	# it becomes a template build and reserves from the image range.
 	if [[ "${var_method:-normal}" == "update" ]]; then
 		mapfile -t matches < <(_pct_find_named image)
 
@@ -129,6 +128,61 @@ reserve_ctid() {
 		fi
 	fi
 
+	if [[ "$var_update" != "1" ]]; then
+		case "${var_method:-normal}" in
+			template) id=800 ;;
+			clone) id=900 ;;
+			normal) id="${var_ctid:-100}" ;;
+		esac
+	fi
+
+	# Reserve the selected CTID.
+	while :; do
+		if [[ "$var_update" != "1" ]]; then
+			id=$(get_valid_container_id "$id") || return 1
+		fi
+
+		exec {CSNG_CTID_LOCK_FD}> "/run/lock/csng-ctid-${id}.lock" || return 1
+
+		if flock -n "$CSNG_CTID_LOCK_FD" &&
+			{ [[ "$var_update" == "1" ]] || validate_container_id "$id"; }; then
+			var_ctid=$id
+			return 0
+		fi
+
+		flock -u "$CSNG_CTID_LOCK_FD"
+		exec {CSNG_CTID_LOCK_FD}>&-
+
+		[[ "$var_update" == "1" ]] && return 1
+		id=$((id + 1))
+	done
+}
+
+prepare_container() {
+	local file id hostname rootfs
+	local storage dataset creation
+	local target_storage
+	local -a matches=()
+
+	local -A newest_by_storage=()
+	local -A dataset_by_id=()
+	local -A storage_by_id=()
+	local -A creation_by_id=()
+
+	# CS build_container normally exports these before creating the CT.
+	# The update path skips build_container, but template naming/export still
+	# requires TEMPLATE_STORAGE.
+	export var_container_storage="${var_container_storage:-guest-lxc}"
+	export var_template_storage="${var_template_storage:-images}"
+	export CONTAINER_STORAGE="$var_container_storage"
+	export TEMPLATE_STORAGE="$var_template_storage"
+
+	CTID="$var_ctid"
+
+	# An update operates on the existing image. Do not clean, stop, start,
+	# or rebuild it here.
+	[[ "$var_update" == "1" ]] && return 0
+
 	case "${var_method:-normal}" in
 		template)
 			# Remove previous image-based templates of this name.
@@ -137,17 +191,10 @@ reserve_ctid() {
 			for id in "${matches[@]}"; do
 				_pct_remove "$id" || return 1
 			done
-
-			id=800
 			;;
 
 		clone)
-			local -A newest_by_storage=()
-			local -A dataset_by_id=()
-			local -A storage_by_id=()
-			local -A creation_by_id=()
-
-			target_storage="${var_container_storage:-${CONTAINER_STORAGE:-}}"
+			target_storage="$var_container_storage"
 
 			# Inventory existing clone templates.
 			mapfile -t matches < <(_pct_find_named clone)
@@ -177,7 +224,8 @@ reserve_ctid() {
 				fi
 			done
 
-			# Remove unlinked old templates according to storage and age.
+			# Keep dependent clones and the newest unlinked clone on
+			# each non-target storage. Remove the other old templates.
 			for id in "${matches[@]}"; do
 				storage="${storage_by_id[$id]}"
 				dataset="${dataset_by_id[$id]}"
@@ -196,13 +244,11 @@ reserve_ctid() {
 
 				_pct_remove "$id" || return 1
 			done
-
-			id=900
 			;;
 
 		normal)
 			if [[ -n "${var_ctid:-}" ]]; then
-				# Remove existing CTID occupant and hostname matches.
+				# Remove the existing CTID occupant and hostname matches.
 				for file in /etc/pve/lxc/*.conf; do
 					[[ -f "$file" ]] || continue
 
@@ -214,35 +260,9 @@ reserve_ctid() {
 
 					_pct_remove "$id" || return 1
 				done
-
-				id="$var_ctid"
-			else
-				# Independent test CT: no hostname cleanup.
-				id=100
 			fi
 			;;
 	esac
-
-	# Reserve the selected CTID.
-	while :; do
-		if [[ "$var_update" != "1" ]]; then
-			id=$(get_valid_container_id "$id") || return 1
-		fi
-
-		exec {CSNG_CTID_LOCK_FD}> "/run/lock/csng-ctid-${id}.lock" || return 1
-
-		if flock -n "$CSNG_CTID_LOCK_FD" &&
-			{ [[ "$var_update" == "1" ]] || validate_container_id "$id"; }; then
-			var_ctid=$id
-			return 0
-		fi
-
-		flock -u "$CSNG_CTID_LOCK_FD"
-		exec {CSNG_CTID_LOCK_FD}>&-
-
-		[[ "$var_update" == "1" ]] && return 1
-		id=$((id + 1))
-	done
 }
 
 update_container() {
