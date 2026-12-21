@@ -109,79 +109,34 @@ _pct_clone_creation() {
 	zfs get -H -p -o value creation "$dataset"
 }
 
-reserve_ctid() {
-	local id
-	local -a matches=()
-
-	var_update=0
-
-	# An update reserves the existing image CTID. If no image exists,
-	# it becomes a template build and reserves from the image range.
-	if [[ "${var_method:-normal}" == "update" ]]; then
-		mapfile -t matches < <(_pct_find_named image)
-
-		if ((${#matches[@]})); then
-			id="${matches[0]}"
-			var_update=1
-		else
-			var_method="template"
-		fi
-	fi
-
-	if [[ "$var_update" != "1" ]]; then
-		case "${var_method:-normal}" in
-			template) id=800 ;;
-			clone) id=900 ;;
-			normal) id="${var_ctid:-100}" ;;
-		esac
-	fi
-
-	# Reserve the selected CTID.
-	while :; do
-		if [[ "$var_update" != "1" ]]; then
-			id=$(get_valid_container_id "$id") || return 1
-		fi
-
-		exec {CSNG_CTID_LOCK_FD}> "/run/lock/csng-ctid-${id}.lock" || return 1
-
-		if flock -n "$CSNG_CTID_LOCK_FD" &&
-			{ [[ "$var_update" == "1" ]] || validate_container_id "$id"; }; then
-			var_ctid=$id
-			return 0
-		fi
-
-		flock -u "$CSNG_CTID_LOCK_FD"
-		exec {CSNG_CTID_LOCK_FD}>&-
-
-		[[ "$var_update" == "1" ]] && return 1
-		id=$((id + 1))
-	done
-}
-
 prepare_container() {
 	local file id hostname rootfs
 	local storage dataset creation
 	local target_storage
+	local os version release arch
+	local template_search template_pattern
 	local -a matches=()
+	local -a local_templates=()
 
 	local -A newest_by_storage=()
 	local -A dataset_by_id=()
 	local -A storage_by_id=()
 	local -A creation_by_id=()
 
-	# CS build_container normally exports these before creating the CT.
-	# The update path skips build_container, but template naming/export still
-	# requires TEMPLATE_STORAGE.
-	export var_container_storage="${var_container_storage:-guest-lxc}"
-	export var_template_storage="${var_template_storage:-images}"
-	export CONTAINER_STORAGE="$var_container_storage"
-	export TEMPLATE_STORAGE="$var_template_storage"
+	var_update=0
 
-	CTID="$var_ctid"
+	# UPDATE: reuse the existing image, or fall back to a template build.
+	if [[ "${var_method:-normal}" == "update" ]]; then
+		mapfile -t matches < <(_pct_find_named image)
 
-	# An update operates on the existing image. Do not clean, stop, start,
-	# or rebuild it here.
-	[[ "$var_update" == "1" ]] && return 0
+		if ((${#matches[@]})); then
+			var_ctid="${matches[0]}"
+			var_update=1
+			return 0
+		fi
+
+		var_method="template"
+	fi
 
 	case "${var_method:-normal}" in
 		template)
@@ -191,12 +146,33 @@ prepare_container() {
 			for id in "${matches[@]}"; do
 				_pct_remove "$id" || return 1
 			done
+
+			ct_tag "template"
 			;;
 
 		clone)
+			# Resolve the actual destination storage inputs before
+			# deciding which existing clone templates to retain.
+			if resolve_storage_preselect container "${var_container_storage:-}"; then
+				var_container_storage="$STORAGE_RESULT"
+			else
+				_storage_preselect_recover container "${var_container_storage:-}" || return 1
+				var_container_storage="$STORAGE_RESULT"
+			fi
+
+			if resolve_storage_preselect template "${var_template_storage:-}"; then
+				var_template_storage="$STORAGE_RESULT"
+			else
+				_storage_preselect_recover template "${var_template_storage:-}" || return 1
+				var_template_storage="$STORAGE_RESULT"
+			fi
+
 			target_storage="$var_container_storage"
 
-			# Inventory existing clone templates.
+			var_linked_clone=0
+			var_linked_clone_source=""
+
+			# Every Proxmox template (template: 1) is eligible here.
 			mapfile -t matches < <(_pct_find_named clone)
 
 			for id in "${matches[@]}"; do
@@ -224,8 +200,8 @@ prepare_container() {
 				fi
 			done
 
-			# Keep dependent clones and the newest unlinked clone on
-			# each non-target storage. Remove the other old templates.
+			# Keep dependent templates and the newest unlinked template
+			# on each non-target storage. Remove the other old templates.
 			for id in "${matches[@]}"; do
 				storage="${storage_by_id[$id]}"
 				dataset="${dataset_by_id[$id]}"
@@ -244,11 +220,61 @@ prepare_container() {
 
 				_pct_remove "$id" || return 1
 			done
+
+			# Resolve the destination OS and version.
+			os="$var_os"
+			version="$var_version"
+
+			msg_info "Clone source: os=${var_os}, version=${var_version}, build=${var_build:-<base>}"
+
+			if [[ -n "${var_build:-}" ]]; then
+				release="${OS_CODENAME["${var_os}:${var_version}"]-}"
+				[[ -n "$release" ]] && os="${var_os}_${release}"
+				version="$var_build"
+			fi
+
+			msg_info "Clone destination: os=${os}, version=${version}"
+			msg_info "Clone template storage: ${var_template_storage}"
+
+			template_search="${os}-${version}"
+			template_pattern=""
+
+			case "${os%%_*}" in
+				debian | ubuntu) template_pattern="-standard_" ;;
+				alpine | fedora | rocky | centos) template_pattern="-default_" ;;
+			esac
+
+			arch="${ARCH:-$(dpkg --print-architecture)}"
+
+			msg_info "Clone image search: search=${template_search}, pattern=${template_pattern}, arch=${arch}"
+
+			mapfile -t local_templates < <(
+				pveam list "$var_template_storage" 2> /dev/null |
+					awk -v search="$template_search" -v pattern="$template_pattern" -v arch="$arch" \
+						'$1 ~ ("vztmpl/" search pattern) && $1 ~ ("_" arch "\\.(tar\\.zst|tar\\.xz|tar\\.gz)$") {print $1}' |
+					sed 's|.*/||' |
+					sort -t - -k 2 -V
+			)
+
+			if ((${#local_templates[@]})); then
+				msg_ok "Clone destination image found: ${local_templates[-1]}"
+				msg_info "Switching container source to destination image and selecting image-update."
+
+				var_os="$os"
+				var_version="$version"
+				var_install="image-update"
+			else
+				msg_warn "Clone destination image not found: ${template_search}${template_pattern}*_${arch}.tar.*"
+				msg_info "Keeping original source identity and install workload."
+			fi
+
+			msg_info "Clone build selection: os=${var_os}, version=${var_version}, install=${var_install}"
+
+			ct_tag "template"
 			;;
 
 		normal)
 			if [[ -n "${var_ctid:-}" ]]; then
-				# Remove the existing CTID occupant and hostname matches.
 				for file in /etc/pve/lxc/*.conf; do
 					[[ -f "$file" ]] || continue
 
@@ -263,6 +289,46 @@ prepare_container() {
 			fi
 			;;
 	esac
+}
+
+reserve_ctid() {
+	local id
+
+	# prepare_container owns the method and update decisions.
+	# Reservation only reserves the selected CSNG CTID input.
+	if [[ "${var_update:-0}" == "1" ]]; then
+		id="${var_ctid:-}"
+		[[ -n "$id" ]] || {
+			msg_error "Update preparation did not select an existing image CTID."
+			return 1
+		}
+	else
+		case "${var_method:-normal}" in
+			template) id=800 ;;
+			clone) id=900 ;;
+			normal) id="${var_ctid:-${NEXTID:-}}" ;;
+		esac
+
+		# With no explicit normal CTID, get_valid_container_id uses
+		# the same Proxmox next-ID fallback as Community Scripts.
+		id=$(get_valid_container_id "$id") || return 1
+	fi
+
+	while :; do
+		exec {CSNG_CTID_LOCK_FD}> "/run/lock/csng-ctid-${id}.lock" || return 1
+
+		if flock -n "$CSNG_CTID_LOCK_FD" &&
+			{ [[ "${var_update:-0}" == "1" ]] || validate_container_id "$id"; }; then
+			var_ctid="$id"
+			return 0
+		fi
+
+		flock -u "$CSNG_CTID_LOCK_FD"
+		exec {CSNG_CTID_LOCK_FD}>&-
+
+		[[ "${var_update:-0}" == "1" ]] && return 1
+		id=$((id + 1))
+	done
 }
 
 update_container() {
