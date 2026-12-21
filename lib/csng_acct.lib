@@ -292,8 +292,7 @@ csng_configure_file_mounts() {
 					break
 				fi
 
-				dest_parent="${dest#/}"
-				dest_parent="${dest_parent%/*}"
+				dest_parent="$(dirname "${dest#/}")"
 				current="$rootfs"
 				IFS=/ read -r -a path_parts <<<"$dest_parent"
 
@@ -318,7 +317,7 @@ csng_configure_file_mounts() {
 				entry="lxc.mount.entry: ${source} ${dest} none ${options} 0 0"
 
 				if ! grep -Fqx -- "$entry" "$config"; then
-					if ! printf '%s\\n' "$entry" >>"$config"; then
+					if ! printf '%s\n' "$entry" >>"$config"; then
 						echo "ERROR: Failed to add file mount entry: $dest" >&2
 						break
 					fi
@@ -365,8 +364,7 @@ csng_configure_files() {
 					break
 				fi
 
-				dest_parent="${dest#/}"
-				dest_parent="${dest_parent%/*}"
+				dest_parent="$(dirname "${dest#/}")"
 				current="$rootfs"
 				IFS=/ read -r -a path_parts <<<"$dest_parent"
 
