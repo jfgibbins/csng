@@ -49,10 +49,10 @@ _pct_find_named() {
 		case "$wanted_type:$template" in
 			image: | image:0)
 				[[ "$id" =~ ^[0-9]+$ ]] && ((id >= 800 && id <= 899)) || continue
-				printf '%s\n' "$id"
+				printf '%s\\n' "$id"
 				;;
 			clone:1)
-				printf '%s\n' "$id"
+				printf '%s\\n' "$id"
 				;;
 		esac
 	done
@@ -81,30 +81,9 @@ _pct_volume_dataset() {
 		'
 }
 
-_pct_zfs_origin_in_use() {
-	local dataset="$1"
-	local pool origins
-
-	pool="${dataset%%/*}"
-
-	origins=$(zfs get -H -o value origin -r "$pool") || {
-		msg_error "Could not inspect ZFS clone dependencies for ${dataset}."
-		return 2
-	}
-
-	awk -v dataset="$dataset" '
-	$0 != "-" && $0 != "none" {
-		origin=$0
-		sub(/@.*/, "", origin)
-		if (origin == dataset) found=1
-	}
-	END {exit !found}
-	' <<< "$origins"
-}
-
 _pct_clone_storage() {
 	local volume="$1"
-	printf '%s\n' "${volume%%:*}"
+	printf '%s\\n' "${volume%%:*}"
 }
 
 _pct_clone_creation() {
@@ -115,14 +94,13 @@ _pct_clone_creation() {
 prepare_container() {
 	local file id hostname rootfs
 	local storage dataset creation
-	local target_storage origin_rc
+	local target_storage
 	local os version release arch
 	local template_search template_pattern
 	local -a matches=()
 	local -a local_templates=()
 
 	local -A newest_by_storage=()
-	local -A dataset_by_id=()
 	local -A storage_by_id=()
 	local -A creation_by_id=()
 
@@ -132,7 +110,7 @@ prepare_container() {
 	if [[ "${var_method:-normal}" == "update" ]]; then
 		mapfile -t matches < <(_pct_find_named image)
 
-		if ((${#matches[@]})); then
+		if (("${#matches[@]}")); then
 			var_ctid="${matches[0]}"
 			var_update=1
 			return 0
@@ -159,7 +137,7 @@ prepare_container() {
 			var_linked_clone=0
 			var_linked_clone_source=""
 
-			# Every Proxmox template (template: 1) is eligible here.
+			# Find existing clone templates for this application.
 			mapfile -t matches < <(_pct_find_named clone)
 
 			for id in "${matches[@]}"; do
@@ -179,7 +157,6 @@ prepare_container() {
 				}
 
 				storage_by_id["$id"]="$storage"
-				dataset_by_id["$id"]="$dataset"
 				creation_by_id["$id"]="$creation"
 
 				if ((creation > ${newest_by_storage[$storage]:-0})); then
@@ -187,23 +164,11 @@ prepare_container() {
 				fi
 			done
 
-			# Keep dependent templates and the newest unlinked template
-			# on each non-target storage. Remove the other old templates.
+			# Remove every old template on the target storage.
+			# On other storages, retain only the newest template.
 			for id in "${matches[@]}"; do
 				storage="${storage_by_id[$id]}"
-				dataset="${dataset_by_id[$id]}"
 				creation="${creation_by_id[$id]}"
-
-				if _pct_zfs_origin_in_use "$dataset"; then
-					msg_info "Keeping clone ${id} on ${storage}: dependent clones exist."
-					continue
-				else
-					origin_rc=$?
-					if ((origin_rc != 1)); then
-						msg_error "Could not determine whether clone ${id} has dependent clones."
-						return 1
-					fi
-				fi
 
 				if [[ "$storage" != "$target_storage" ]] &&
 					((creation == newest_by_storage[$storage])); then
@@ -245,12 +210,12 @@ prepare_container() {
 			mapfile -t local_templates < <(
 				pveam list "$var_template_storage" 2> /dev/null |
 					awk -v search="$template_search" -v pattern="$template_pattern" -v arch="$arch" \
-						'$1 ~ ("vztmpl/" search pattern) && $1 ~ ("_" arch "\\.(tar\\.zst|tar\\.xz|tar\\.gz)$") {print $1}' |
+						'$1 ~ ("vztmpl/" search pattern) && $1 ~ ("_" arch "\\\\.(tar\\\\.zst|tar\\\\.xz|tar\\\\.gz)$") {print $1}' |
 					sed 's|.*/||' |
 					sort -t - -k 2 -V
 			)
 
-			if ((${#local_templates[@]})); then
+			if (("${#local_templates[@]}")); then
 				msg_ok "Clone destination image found: ${local_templates[-1]}"
 				msg_info "Switching container source to destination image and selecting image-update."
 
@@ -397,7 +362,7 @@ _pct_create() {
 	for ((i = 0; i < ${#pct_args[@]}; i++)); do
 		if [[ "${pct_args[i]}" == "--tags" || "${pct_args[i]}" == "-tags" ]]; then
 			tags="${pct_args[i + 1]//,/;}"
-			tags="$(tr ';' '\n' <<< "$tags" | grep -vx 'community-script' | paste -sd ';' -)"
+			tags="$(tr ';' '\\n' <<< "$tags" | grep -vx 'community-script' | paste -sd ';' -)"
 
 			if [[ -n "$tags" ]]; then
 				pct_args[i + 1]="$tags"
