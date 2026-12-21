@@ -87,7 +87,10 @@ _pct_zfs_origin_in_use() {
 
 	pool="${dataset%%/*}"
 
-	origins=$(zfs get -H -o value origin -r "$pool") || return 0
+	origins=$(zfs get -H -o value origin -r "$pool") || {
+		msg_error "Could not inspect ZFS clone dependencies for ${dataset}."
+		return 2
+	}
 
 	awk -v dataset="$dataset" '
 	$0 != "-" && $0 != "none" {
@@ -112,7 +115,7 @@ _pct_clone_creation() {
 prepare_container() {
 	local file id hostname rootfs
 	local storage dataset creation
-	local target_storage
+	local target_storage origin_rc
 	local os version release arch
 	local template_search template_pattern
 	local -a matches=()
@@ -151,7 +154,11 @@ prepare_container() {
 			;;
 
 		clone)
-			target_storage="${var_container_storage:-${CONTAINER_STORAGE:-}}"
+			target_storage="${var_container_storage:-}"
+			[[ -n "$target_storage" ]] || {
+				msg_error "Container storage was not set before clone preparation."
+				return 1
+			}
 
 			var_linked_clone=0
 			var_linked_clone_source=""
@@ -194,6 +201,12 @@ prepare_container() {
 				if _pct_zfs_origin_in_use "$dataset"; then
 					msg_info "Keeping clone ${id} on ${storage}: dependent clones exist."
 					continue
+				else
+					origin_rc=$?
+					if ((origin_rc != 1)); then
+						msg_error "Could not determine whether clone ${id} has dependent clones."
+						return 1
+					fi
 				fi
 
 				if [[ "$storage" != "$target_storage" ]] &&
