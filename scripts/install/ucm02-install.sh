@@ -87,13 +87,12 @@ fi
 # The host-side CT script provisions the existing PSK after container
 # creation. Enable the tunnel here; the CT script starts it after pct push.
 if [[ -s "$PSK_FILE" ]]; then
-	chmod 0600 "$PSK_FILE"
 	systemctl enable --now stunnel@pkcs11-proxy.service
 else
 	systemctl enable stunnel@pkcs11-proxy.service
 fi
 
-systemctl enable --now ucm
+systemctl enable --now -q ucm
 systemctl restart ucm
 
 msg_ok "Configured UCM with PicoHSM SUNET PKCS#11 proxy module"

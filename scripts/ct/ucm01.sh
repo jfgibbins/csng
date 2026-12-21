@@ -18,7 +18,7 @@ create_bind_mount ucm \
 	secure logs /var/log/ucm
 
 # Install the existing host bootstrap PSK before the UCM installer runs.
-PSK_SOURCE="${CSNG_ROOT}/secret/ucm-root.psk"
+PSK_SOURCE="${CSNG_ROOT}/secret/picohsm/ucm-root.psk"
 PSK_TARGET="/etc/stunnel/ucm-root.psk"
 [[ -s "$PSK_SOURCE" ]] || {
 	msg_error "Required bootstrap PSK is missing: $PSK_SOURCE"
