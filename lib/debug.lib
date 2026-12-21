@@ -36,4 +36,5 @@ csng_debug_pct_args() {
 # Only load debugging helpers when enabled.
 [[ "${DEBUG_ALL:-0}" == "1" ]] || return 0
 
+header_info() { :; }
 clear() { :; }

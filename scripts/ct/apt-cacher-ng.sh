@@ -3,13 +3,13 @@ cs_script_header
 
 # Container
 ct_id 404
-ct_network 10.0.4.4/8 10.0.0.1
+ct_network 10.0.4.5/8 10.0.0.1
 ct_os ubuntu gold
 ct_resources 1 2 8
 ct_tag infra
 
 # Service accounts
-create_service_account apt-cacher-ng 1404 "apt-cacher-ultra cache daemon"
+create_service_account apt-cacher-ng 1405 "apt-cacher-ultra cache daemon"
 
 # Bind mounts
 create_bind_mount apt-cacher-ng \

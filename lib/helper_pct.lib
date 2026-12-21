@@ -346,7 +346,6 @@ update_container() {
 	export INSTALL_LOG="/root/.install-${SESSION_ID}.log"
 	export COMMUNITY_SCRIPTS_URL COMMUNITY_SCRIPTS_CORE_URL
 	export MODE="${METHOD:-default}"
-	export BOOTSTRAP_PAYLOAD
 
 	start_install_timer
 	export CONTAINER_INSTALLING=true

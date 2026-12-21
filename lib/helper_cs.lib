@@ -1,3 +1,5 @@
+export BOOTSTRAP_PAYLOAD
+
 # ============================================================================
 # SCRIPT INITIALIZATION
 # ============================================================================
@@ -24,16 +26,16 @@ cs_script_footer() {
 	fi
 
 	case "${var_method:-normal}" in
-		clone)
-			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-			pct stop "$var_ctid" || return 1
-			pct template "$var_ctid" || return 1
-			;;
-		template | update)
-			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-			tpl_template_export "$var_ctid" "$(tpl_template_name)" || return 1
-			msg_ok "Builder container ${var_ctid} is stopped and available as $(tpl_template_name)."
-			;;
+	clone)
+		pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+		pct stop "$var_ctid" || return 1
+		pct template "$var_ctid" || return 1
+		;;
+	template | update)
+		pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+		tpl_template_export "$var_ctid" "$(tpl_template_name)" || return 1
+		msg_ok "Builder container ${var_ctid} is stopped and available as $(tpl_template_name)."
+		;;
 	esac
 	description
 
@@ -46,9 +48,9 @@ cs_script_footer() {
 # ============================================================================
 
 cs_container_header() {
-	source /dev/stdin <<< "$FUNCTIONS_FILE_PATH"
+	source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 	if [[ -n "${BOOTSTRAP_PAYLOAD:-}" ]]; then
-		source /dev/stdin <<< "$BOOTSTRAP_PAYLOAD"
+		source /dev/stdin <<<"$BOOTSTRAP_PAYLOAD"
 	fi
 	color
 	verb_ip6
@@ -96,6 +98,4 @@ cs_bootstrap() {
 		BOOTSTRAP_PAYLOAD+=$'\n'
 		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
 	done
-
-	export BOOTSTRAP_PAYLOAD
 }
