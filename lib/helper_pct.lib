@@ -93,7 +93,7 @@ _pct_clone_creation() {
 
 prepare_container() {
 	local file id hostname rootfs
-	local storage dataset creation
+	local storage dataset creation newest_creation
 	local target_storage
 	local os version release arch
 	local template_search template_pattern
@@ -170,8 +170,9 @@ prepare_container() {
 				storage="${storage_by_id[$id]}"
 				creation="${creation_by_id[$id]}"
 
-				if [[ "$storage" != "$target_storage" ]] &&
-					((creation == newest_by_storage[$storage])); then
+				newest_creation="${newest_by_storage[$storage]}"
+
+				if [[ "$storage" != "$target_storage" && "$creation" == "$newest_creation" ]]; then
 					msg_info "Keeping newest clone ${id} on ${storage}."
 					continue
 				fi
