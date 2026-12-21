@@ -117,7 +117,7 @@ prepare_container() {
 	local storage dataset creation
 	local target_storage origin_rc
 	local os version release arch
-	local template_search template_pattern template_storage
+	local template_search template_pattern
 	local -a matches=()
 	local -a local_templates=()
 
@@ -228,18 +228,6 @@ prepare_container() {
 
 			msg_info "Clone destination: os=${os}, version=${version}"
 
-			template_storage="${var_template_storage:-}"
-			if resolve_storage_preselect template "$template_storage"; then
-				template_storage="$STORAGE_RESULT"
-			else
-				_storage_preselect_recover template "$template_storage" || return 1
-				template_storage="$STORAGE_RESULT"
-			fi
-			[[ -n "$template_storage" ]] || {
-				msg_error "Template storage was not selected for clone preparation."
-				return 1
-			}
-			var_template_storage="$template_storage"
 			msg_info "Clone template storage: ${var_template_storage}"
 
 			template_search="${os}-${version}"
@@ -255,7 +243,7 @@ prepare_container() {
 			msg_info "Clone image search: search=${template_search}, pattern=${template_pattern}, arch=${arch}"
 
 			mapfile -t local_templates < <(
-				pveam list "$template_storage" 2> /dev/null |
+				pveam list "$var_template_storage" 2> /dev/null |
 					awk -v search="$template_search" -v pattern="$template_pattern" -v arch="$arch" \
 						'$1 ~ ("vztmpl/" search pattern) && $1 ~ ("_" arch "\\.(tar\\.zst|tar\\.xz|tar\\.gz)$") {print $1}' |
 					sed 's|.*/||' |
