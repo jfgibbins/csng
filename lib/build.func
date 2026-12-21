@@ -1,0 +1,7 @@
+_cs_probe_run() {
+	local dir="$1" name="$2" rc=0
+	shift 2
+	"$@" > "${dir}/${name}.out" 2> /dev/null || rc=$?
+	printf '%s\n' "$rc" > "${dir}/${name}.tmp" &&
+		mv -f "${dir}/${name}.tmp" "${dir}/${name}.rc"
+}

@@ -13,20 +13,21 @@ cs_script_header() {
 }
 
 cs_script_footer() {
+	reserve_ctid
 	mode=${mode:-userdefaults} start
 	build_container
 
 	case "${var_method:-normal}" in
-	clone)
-		pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-		pct stop "$CTID" || return 1
-		pct template "$CTID" || return 1
-		;;
-	template | update)
-		pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-		tpl_template_export "$CTID" "$(tpl_template_name)" || return 1
-		msg_ok "Builder container ${CTID} is stopped and available as $(tpl_template_name)."
-		;;
+		clone)
+			pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+			pct stop "$CTID" || return 1
+			pct template "$CTID" || return 1
+			;;
+		template | update)
+			pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+			tpl_template_export "$CTID" "$(tpl_template_name)" || return 1
+			msg_ok "Builder container ${CTID} is stopped and available as $(tpl_template_name)."
+			;;
 	esac
 	description
 
@@ -39,9 +40,9 @@ cs_script_footer() {
 # ============================================================================
 
 cs_container_header() {
-	source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+	source /dev/stdin <<< "$FUNCTIONS_FILE_PATH"
 	if [[ -n "${BOOTSTRAP_PAYLOAD:-}" ]]; then
-		source /dev/stdin <<<"$BOOTSTRAP_PAYLOAD"
+		source /dev/stdin <<< "$BOOTSTRAP_PAYLOAD"
 	fi
 	color
 	verb_ip6

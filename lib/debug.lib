@@ -1,6 +1,39 @@
+csng_debug_pct_args() {
+	local i argc arg next
+	local -a args=()
+
+	argc="${BASH_ARGC[2]:-0}"
+
+	for ((i = argc - 1; i >= 0; i--)); do
+		args+=("${BASH_ARGV[i]}")
+	done
+
+	{
+		printf '\n'
+		printf '%s\n' '┌──────────────────── PCT CREATE ARGUMENTS ──────────────────────────'
+		printf '│  CTID:      %s\n' "${args[0]:-}"
+		printf '│  TEMPLATE:  %s\n' "${args[1]:-}"
+		printf '%s\n' '├────────────────────────────────────────────────────────────────────'
+
+		for ((i = 2; i < argc; i++)); do
+			arg="${args[i]}"
+
+			if [[ "$arg" == -* && "$arg" != *=* ]] &&
+				((i + 1 < argc)) &&
+				[[ "${args[i + 1]}" != -* ]]; then
+				next="${args[i + 1]}"
+				printf '│  %-18s %q\n' "$arg" "$next"
+				((i++))
+			else
+				printf '│  %s\n' "$arg"
+			fi
+		done
+
+		printf '%s\n\n' '└────────────────────────────────────────────────────────────────────'
+	} > /dev/tty
+}
+
 # Only load debugging helpers when enabled.
-[[ "${DEBUG:-0}" == "1" ]] || return 0
+[[ "${DEBUG_ALL:-0}" == "1" ]] || return 0
 
-clear
-
-header_info() { :; }
+clear() { :; }

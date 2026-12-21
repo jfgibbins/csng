@@ -182,6 +182,15 @@ add_bind_mount() {
 	MOUNTS_ARGS+=("${mounts[@]}")
 }
 
+csng_configure_bind_mounts() {
+	[[ ${#MOUNTS_ARGS[@]} -gt 0 ]] || return 0
+
+	pct set "$CTID" "${MOUNTS_ARGS[@]}" || {
+		echo "ERROR: Failed to configure bind mounts for CT ${CTID}" >&2
+		return 1
+	}
+}
+
 # root:x:0:0:root:/root:/bin/bash
 # daemon:x:1:1:daemon:/usr/sbin/nologin
 # bin:x:2:2:bin:/usr/sbin/nologin
