@@ -14,7 +14,7 @@ msg_info "Installing GoAccess"
 install -d -m 0755 /usr/share/keyrings
 curl -fsSL https://deb.goaccess.io/gnugpg.key |
 	gpg --dearmor --yes -o /usr/share/keyrings/goaccess.gpg
-cat > /etc/apt/sources.list.d/goaccess.sources <<- EOF
+cat >/etc/apt/sources.list.d/goaccess.sources <<-EOF
 	Types: deb
 	URIs: https://deb.goaccess.io/
 	Suites: ${VERSION_CODENAME}
@@ -91,7 +91,7 @@ configure_squid_ssl_bump() (
 		printf 'CA_ROOT_DIR=%q\nCA_ROOT_REQUEST=%q\nCA_ROOT_CERT=%q\n' \
 			"$CA_ROOT_DIR" "$ca_request" "$ca_certificate"
 		printf 'CA_ROOT_PASSPHRASE_B64=%q\n' "$ca_passphrase_b64"
-		cat <<- 'REMOTE'
+		cat <<-'REMOTE'
 			set -euo pipefail
 			CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
 			export CA_ROOT_PASSPHRASE
@@ -153,7 +153,7 @@ configure_squid_ssl_bump() (
 		return 1
 	}
 
-	openssl verify -CAfile "${temp_dir}/root-ca.crt" "${temp_dir}/squid-intermediate.crt" > /dev/null || {
+	openssl verify -CAfile "${temp_dir}/root-ca.crt" "${temp_dir}/squid-intermediate.crt" >/dev/null || {
 		msg_error "Squid intermediate certificate does not verify against the root CA."
 		return 1
 	}
@@ -167,7 +167,7 @@ configure_squid_ssl_bump() (
 	fi
 
 	cat "${temp_dir}/squid-intermediate.crt" "${temp_dir}/root-ca.crt" \
-		> "${temp_dir}/squid-bump-chain.pem" || return 1
+		>"${temp_dir}/squid-bump-chain.pem" || return 1
 	install -o root -g proxy -m 0644 \
 		"${temp_dir}/squid-bump-chain.pem" "${squid_ssl_dir}/squid-bump-chain.pem" || return 1
 	install -o root -g root -m 0644 \
@@ -248,7 +248,7 @@ configure_stats_certificate() (
 			"$CA_ROOT_DIR" "$ca_request" "$ca_certificate"
 		printf 'CA_ROOT_PASSPHRASE_B64=%q\nCA_STATS_IP=%q\n' \
 			"$ca_passphrase_b64" "$LOCAL_IP"
-		cat <<- 'REMOTE'
+		cat <<-'REMOTE'
 			set -euo pipefail
 			CA_ROOT_PASSPHRASE="$(printf '%s' "$CA_ROOT_PASSPHRASE_B64" | base64 -d)"
 			export CA_ROOT_PASSPHRASE
@@ -304,7 +304,7 @@ configure_stats_certificate() (
 		return 1
 	}
 
-	openssl verify -CAfile /etc/squid/ssl_cert/root-ca.crt "${temp_dir}/squid-stats.crt" > /dev/null || {
+	openssl verify -CAfile /etc/squid/ssl_cert/root-ca.crt "${temp_dir}/squid-stats.crt" >/dev/null || {
 		msg_error "Dashboard server certificate does not verify against the root CA."
 		return 1
 	}
@@ -314,8 +314,8 @@ configure_stats_certificate() (
 		msg_error "Dashboard server certificate does not match its private key."
 		return 1
 	fi
-	openssl x509 -in "${temp_dir}/squid-stats.crt" -noout -checkhost squid.gw > /dev/null || return 1
-	openssl x509 -in "${temp_dir}/squid-stats.crt" -noout -checkip "$LOCAL_IP" > /dev/null || return 1
+	openssl x509 -in "${temp_dir}/squid-stats.crt" -noout -checkhost squid.gw >/dev/null || return 1
+	openssl x509 -in "${temp_dir}/squid-stats.crt" -noout -checkip "$LOCAL_IP" >/dev/null || return 1
 	install -o root -g root -m 0644 "${temp_dir}/squid-stats.crt" "$stats_cert" || return 1
 )
 
@@ -323,7 +323,7 @@ configure_stats_certificate || exit $?
 msg_ok "Issued the Squid dashboard HTTPS certificate from Greywolfe CA"
 
 msg_info "Configuring Squid"
-cat > /etc/squid/squid.conf <<- EOF
+cat >/etc/squid/squid.conf <<-EOF
 	acl localnet src 10.0.0.0/8
 	acl localdst dst 10.0.0.0/8
 	acl squid_dashboard dst ${LOCAL_IP}
@@ -369,13 +369,13 @@ msg_ok "Configured Squid"
 msg_info "Configuring GoAccess Dashboard"
 mkdir -p /var/www/html/squid
 install -m 0644 /etc/squid/ssl_cert/root-ca.crt /var/www/html/squid/csng-root-ca.crt
-cat > /var/www/html/squid/proxy.pac <<- 'PAC'
+cat >/var/www/html/squid/proxy.pac <<-'PAC'
 	function FindProxyForURL(url, host) {
-	    return "PROXY 10.0.4.3:3128; DIRECT";
+	    return "PROXY 10.0.4.4:3128; DIRECT";
 	}
 PAC
 chmod 0644 /var/www/html/squid/proxy.pac
-cat > /etc/systemd/system/goaccess.service <<- EOF
+cat >/etc/systemd/system/goaccess.service <<-EOF
 	[Unit]
 	Description=GoAccess Squid Dashboard
 	After=network.target squid.service
@@ -390,7 +390,7 @@ cat > /etc/systemd/system/goaccess.service <<- EOF
 	WantedBy=multi-user.target
 EOF
 
-cat > /etc/nginx/sites-available/squid-stats <<- EOF
+cat >/etc/nginx/sites-available/squid-stats <<-EOF
 	server {
 		listen 80;
 		listen 443 ssl;

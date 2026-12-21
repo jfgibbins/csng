@@ -29,16 +29,16 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SECRETS_DIR="$SCRIPT_DIR/../../secret"
 
 TEMP_DIR=$(mktemp -d)
-pushd "$TEMP_DIR" > /dev/null
+pushd "$TEMP_DIR" >/dev/null
 
 # Build stunnel's PSK secrets file with all client identities.
 PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
-: > "$PICO_PSK_FILE"
+: >"$PICO_PSK_FILE"
 for identity in ucm-root openbao ucm-intermediate; do
 	key_file="$SECRETS_DIR/${identity}.psk"
 	# printf '%s:' "$identity" >> "$PICO_PSK_FILE"
-	tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
-	printf '\n' >> "$PICO_PSK_FILE"
+	tr -d '\r\n' <"$key_file" >>"$PICO_PSK_FILE"
+	printf '\n' >>"$PICO_PSK_FILE"
 done
 chmod 600 "$PICO_PSK_FILE"
 
@@ -51,7 +51,7 @@ function default_settings() {
 	vm_apply_machine_type q35
 	DISK_SIZE="8G"
 	DISK_CACHE=""
-	STORAGE="secure"
+	STORAGE="secure-vm"
 	HN="picohsm"
 	CPU_TYPE=" -cpu host"
 	CORE_COUNT="1"
@@ -82,7 +82,7 @@ default_settings
 
 # Select the first active image-capable storage when none is specified.
 if [[ -z "${STORAGE:-}" ]]; then
-	STORAGE="$(pvesm status -content images 2> /dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
+	STORAGE="$(pvesm status -content images 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
 fi
 [[ -n "$STORAGE" ]] || {
 	msg_error "No active image-capable storage pool is available."
@@ -91,7 +91,7 @@ fi
 
 # Static Cloud-Init networking requires storage supporting snippets.
 if [[ -z "${CLOUDINIT_SNIPPET_STORAGE:-}" ]]; then
-	CLOUDINIT_SNIPPET_STORAGE="$(pvesm status -content snippets 2> /dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
+	CLOUDINIT_SNIPPET_STORAGE="$(pvesm status -content snippets 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
 fi
 [[ -n "$CLOUDINIT_SNIPPET_STORAGE" ]] || {
 	msg_error "Static Cloud-Init networking requires active storage with Snippets content."
@@ -169,7 +169,7 @@ qm set "$VMID" \
 	-scsi0 "${VM_IMPORTED_DISK},${DISK_CACHE}${THIN}size=${DISK_SIZE}" \
 	-boot order=scsi0 \
 	-serial0 socket \
-	-usb0 host=2e8a:10fd > /dev/null
+	-usb0 host=2e8a:10fd >/dev/null
 
 set_description
 vm_resize_disk
@@ -186,7 +186,7 @@ setup_cloud_init_network_no_rename \
 	"$CLOUDINIT_DNS" \
 	"$CLOUDINIT_SEARCH_DOMAIN"
 
-if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info > /dev/null 2>&1; then
+if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info >/dev/null 2>&1; then
 	display_cloud_init_info "$VMID" "$HN"
 fi
 

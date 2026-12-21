@@ -2,7 +2,7 @@
 
 for id in "$@"; do
 	for storage in storage guest perf; do
-		path="/$storage/appdata/$id"
+		path="/prox/$storage/appdata/$id"
 		[[ -d "$path" ]] && rm -rf -- "$path"
 	done
 done
