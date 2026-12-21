@@ -159,6 +159,8 @@ prepare_container() {
 				storage_by_id["$id"]="$storage"
 				creation_by_id["$id"]="$creation"
 
+				msg_info "Clone cleanup inventory: CT ${id}, rootfs=${rootfs}, storage=${storage}, target=${target_storage}, creation=${creation}."
+
 				if ((creation > ${newest_by_storage[$storage]:-0})); then
 					newest_by_storage["$storage"]="$creation"
 				fi
