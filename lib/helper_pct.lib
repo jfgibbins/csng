@@ -124,7 +124,6 @@ reserve_ctid() {
 		if ((${#matches[@]})); then
 			id="${matches[0]}"
 			var_update=1
-			var_install="image-update"
 		else
 			var_method="template"
 		fi
@@ -244,6 +243,70 @@ reserve_ctid() {
 		[[ "$var_update" == "1" ]] && return 1
 		id=$((id + 1))
 	done
+}
+
+update_container() {
+	local lxc_exit install_exit
+
+	CTID="$var_ctid"
+
+	if ! pct status "$CTID" | grep -q "status: running"; then
+		msg_info "Starting container ${CTID}."
+		pct start "$CTID" || return 1
+		msg_ok "Container ${CTID} started."
+	fi
+
+	var_install="image-update"
+	_pve_fetch_install_script || return $?
+
+	export FUNCTIONS_FILE_PATH="${FUNCTIONS_FILE_PATH:-$(_cs_fetch_text "lxc/install.func")}"
+	export SESSION_ID EXECUTION_ID
+	export APPLICATION="$APP"
+	export app="$NSAPP"
+	export CTID
+	export PCT_OSTYPE="$var_os"
+	export PCT_OSVERSION="$var_version"
+	export PCT_ARCH="$(dpkg --print-architecture 2> /dev/null || uname -m)"
+	export BUILD_LOG
+	export INSTALL_LOG="/root/.install-${SESSION_ID}.log"
+	export COMMUNITY_SCRIPTS_URL COMMUNITY_SCRIPTS_CORE_URL
+	export MODE="${METHOD:-default}"
+	export BOOTSTRAP_PAYLOAD
+
+	start_install_timer
+	export CONTAINER_INSTALLING=true
+
+	stop_spinner
+	_MSG_BLOCKS=()
+
+	_CS_INSTALL_STARTED="$(date +%s)"
+
+	lxc-attach -n "$CTID" -- bash -c "
+	export COMMUNITY_SCRIPTS_NO_PREFETCH=1
+	printf '%s' \$\$ >/root/.install-${SESSION_ID}.pid
+	$_install_script"
+	lxc_exit=$?
+
+	pct exec "$CTID" -- rm -f \
+		"/root/.install-${SESSION_ID}.pid" \
+		"/root/.install-${SESSION_ID}.done" 2> /dev/null || true
+
+	unset CONTAINER_INSTALLING
+
+	install_exit="$lxc_exit"
+
+	if pct exec "$CTID" -- test -f "/root/.install-${SESSION_ID}.failed" 2> /dev/null; then
+		install_exit="$(pct exec "$CTID" -- cat "/root/.install-${SESSION_ID}.failed" 2> /dev/null | tr -d '[:space:]')"
+		[[ "$install_exit" =~ ^[0-9]+$ ]] || install_exit="$lxc_exit"
+		pct exec "$CTID" -- rm -f "/root/.install-${SESSION_ID}.failed" 2> /dev/null || true
+	fi
+
+	if ((install_exit != 0)); then
+		msg_error "Installation failed in container ${CTID} (exit code: ${install_exit})"
+		return "$install_exit"
+	fi
+
+	msg_ok "Container update completed."
 }
 
 _pct_create() {

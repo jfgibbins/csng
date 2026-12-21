@@ -16,7 +16,10 @@ cs_script_footer() {
 	reserve_ctid
 
 	if [[ "$var_update" == "1" ]]; then
-		CTID="$var_ctid"
+		update_container
+		msg_info "Starting container ${var_ctid}."
+		pct status "$var_ctid" | grep -q "status: running" || pct start "$CTID" || return 1
+		msg_ok "Container ${var_ctid} started."
 	else
 		mode=${mode:-userdefaults} start
 		build_container
@@ -24,14 +27,14 @@ cs_script_footer() {
 
 	case "${var_method:-normal}" in
 		clone)
-			pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-			pct stop "$CTID" || return 1
-			pct template "$CTID" || return 1
+			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+			pct stop "$var_ctid" || return 1
+			pct template "$var_ctid" || return 1
 			;;
 		template | update)
-			pct exec "$CTID" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-			tpl_template_export "$CTID" "$(tpl_template_name)" || return 1
-			msg_ok "Builder container ${CTID} is stopped and available as $(tpl_template_name)."
+			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+			tpl_template_export "$var_ctid" "$(tpl_template_name)" || return 1
+			msg_ok "Builder container ${var_ctid} is stopped and available as $(tpl_template_name)."
 			;;
 	esac
 	description
