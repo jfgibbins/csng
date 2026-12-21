@@ -91,6 +91,24 @@ _pct_clone_creation() {
 	zfs get -H -p -o value creation "$dataset"
 }
 
+_pct_zfs_origin_in_use() {
+	local dataset="$1"
+	local pool origins
+
+	pool="${dataset%%/*}"
+
+	origins=$(zfs get -H -o value origin -r "$pool") || return 0
+
+	awk -v dataset="$dataset" '
+	$0 != "-" && $0 != "none" {
+		origin=$0
+		sub(/@.*/, "", origin)
+		if (origin == dataset) found=1
+	}
+	END {exit !found}
+	' <<< "$origins"
+}
+
 prepare_container() {
 	local file id hostname rootfs
 	local storage dataset creation newest_creation
@@ -101,6 +119,7 @@ prepare_container() {
 	local -a local_templates=()
 
 	local -A newest_by_storage=()
+	local -A dataset_by_id=()
 	local -A storage_by_id=()
 	local -A creation_by_id=()
 
@@ -132,7 +151,7 @@ prepare_container() {
 			;;
 
 		clone)
-			target_storage="${var_container_storage:-}"
+			target_storage="${var_container_storage:-guest-lxc}"
 
 			var_linked_clone=0
 			var_linked_clone_source=""
@@ -157,6 +176,7 @@ prepare_container() {
 				}
 
 				storage_by_id["$id"]="$storage"
+				dataset_by_id["$id"]="$dataset"
 				creation_by_id["$id"]="$creation"
 
 				msg_info "Clone cleanup inventory: CT ${id}, rootfs=${rootfs}, storage=${storage}, target=${target_storage}, creation=${creation}."
@@ -166,15 +186,22 @@ prepare_container() {
 				fi
 			done
 
-			# Remove every old template on the target storage.
-			# On other storages, retain only the newest template.
+			# Remove every unlinked old template on the target storage.
+			# On other storages, retain only the newest unlinked template.
 			for id in "${matches[@]}"; do
 				storage="${storage_by_id[$id]}"
+				dataset="${dataset_by_id[$id]}"
 				creation="${creation_by_id[$id]}"
+
+				if _pct_zfs_origin_in_use "$dataset"; then
+					msg_info "Keeping clone ${id} on ${storage}: dependent clones exist."
+					continue
+				fi
 
 				newest_creation="${newest_by_storage[$storage]}"
 
-				if [[ "$storage" != "$target_storage" && "$creation" == "$newest_creation" ]]; then
+				if [[ "$storage" != "$target_storage" ]] &&
+					((creation == newest_creation)); then
 					msg_info "Keeping newest clone ${id} on ${storage}."
 					continue
 				fi
@@ -268,15 +295,15 @@ reserve_ctid() {
 		case "${var_method:-normal}" in
 			template) id=800 ;;
 			clone) id=900 ;;
-			normal) id="${var_ctid:-${NEXTID:-}}" ;;
+			normal) id="${var_ctid:-100}" ;;
 		esac
-
-		# With no explicit normal CTID, get_valid_container_id uses
-		# the same Proxmox next-ID fallback as Community Scripts.
-		id=$(get_valid_container_id "$id") || return 1
 	fi
 
 	while :; do
+		if [[ "${var_update:-0}" != "1" ]]; then
+			id=$(get_valid_container_id "$id") || return 1
+		fi
+
 		exec {CSNG_CTID_LOCK_FD}> "/run/lock/csng-ctid-${id}.lock" || return 1
 
 		if flock -n "$CSNG_CTID_LOCK_FD" &&
