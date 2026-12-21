@@ -257,132 +257,148 @@ csng_configure_bind_mounts() {
 }
 
 csng_configure_file_mounts() {
-	local source dest options entry rootfs dest_dir uid gid
+	local source dest options entry output rootfs dest_parent uid gid current component
 	local index=0
 	local config="/etc/pve/lxc/${CTID}.conf"
-	local result=0
+	local -a path_parts=()
 
-	((${#FILE_MOUNTS_ARGS[@]})) || return 0
+	(("${#FILE_MOUNTS_ARGS[@]}")) || return 0
 
 	[[ -f "$config" ]] || {
 		echo "ERROR: Container configuration not found: $config" >&2
 		return 0
 	}
 
-	csng_mount_rootfs
-	if (($? != 0)); then
-		return 0
-	fi
-	rootfs="$CSNG_ROOTFS"
+	if output="$(pct mount "$CTID")"; then
+		rootfs="$(sed -n "s/.* in '\\(.*\\)'$/\\1/p" <<<"$output")"
 
-	if grep -q '^unprivileged: 1$' <<<"$(pct config "$CTID")"; then
-		uid=100000
-		gid=100000
-	else
-		uid=0
-		gid=0
-	fi
-
-	while ((index < ${#FILE_MOUNTS_ARGS[@]})); do
-		source="${FILE_MOUNTS_ARGS[index]}"
-		dest="${FILE_MOUNTS_ARGS[index + 1]}"
-		options="${FILE_MOUNTS_ARGS[index + 2]}"
-		index=$((index + 3))
-
-		if [[ ! -f "$source" ]]; then
-			echo "ERROR: Source file does not exist: $source" >&2
-			result=1
-			break
-		fi
-
-		if [[ "$dest" != /* ]]; then
-			echo "ERROR: Destination must be an absolute path: $dest" >&2
-			result=1
-			break
-		fi
-
-		dest_dir="${rootfs%/}/$(dirname "${dest#/}")"
-		if ! mkdir -p "$dest_dir" || ! chown "$uid:$gid" "$dest_dir"; then
-			echo "ERROR: Failed to prepare mount destination: $dest_dir" >&2
-			result=1
-			break
-		fi
-
-		source="${source//\\/\\134}"
-		source="${source// /\\040}"
-		dest="${dest//\\/\\134}"
-		dest="${dest// /\\040}"
-
-		entry="lxc.mount.entry: ${source} ${dest} none ${options},bind,create=file 0 0"
-
-		if ! grep -Fqx -- "$entry" "$config"; then
-			if ! printf '%s\n' "$entry" >>"$config"; then
-				echo "ERROR: Failed to add file mount entry: $dest" >&2
-				result=1
-				break
+		if [[ -n "$rootfs" && -d "$rootfs" ]]; then
+			if grep -q '^unprivileged: 1$' "$config"; then
+				uid=100000
+				gid=100000
+			else
+				uid=0
+				gid=0
 			fi
-		fi
-	done
 
-	_csng_unmount_rootfs
+			while ((index < ${#FILE_MOUNTS_ARGS[@]})); do
+				source="${FILE_MOUNTS_ARGS[index]}"
+				dest="${FILE_MOUNTS_ARGS[index + 1]}"
+				options="${FILE_MOUNTS_ARGS[index + 2]}"
+				index=$((index + 3))
+
+				if [[ ! -f "$source" || "$dest" != /* ]]; then
+					echo "ERROR: Invalid file mount: $source -> $dest" >&2
+					break
+				fi
+
+				dest_parent="${dest#/}"
+				dest_parent="${dest_parent%/*}"
+				current="$rootfs"
+				IFS=/ read -r -a path_parts <<<"$dest_parent"
+
+				for component in "${path_parts[@]}"; do
+					[[ -n "$component" ]] || continue
+					current="${current%/}/${component}"
+
+					if [[ ! -d "$current" ]]; then
+						if ! mkdir "$current" || ! chown "$uid:$gid" "$current"; then
+							echo "ERROR: Failed to create file mount directory: $current" >&2
+							break 2
+						fi
+					fi
+				done
+
+				source="${source//\\/\\134}"
+				source="${source// /\\040}"
+				dest="${dest#/}"
+				dest="${dest//\\/\\134}"
+				dest="${dest// /\\040}"
+
+				entry="lxc.mount.entry: ${source} ${dest} none ${options} 0 0"
+
+				if ! grep -Fqx -- "$entry" "$config"; then
+					if ! printf '%s\\n' "$entry" >>"$config"; then
+						echo "ERROR: Failed to add file mount entry: $dest" >&2
+						break
+					fi
+				fi
+			done
+		else
+			echo "ERROR: Unable to determine mounted rootfs for CT ${CTID}" >&2
+		fi
+
+		if ! pct unmount "$CTID"; then
+			echo "ERROR: Failed to unmount rootfs for CT ${CTID}" >&2
+		fi
+	else
+		echo "ERROR: Failed to mount rootfs for CT ${CTID}" >&2
+	fi
 }
 
 csng_configure_files() {
-	local source dest mode uid gid rootfs dest_dir offset
+	local source dest mode uid gid output rootfs dest_parent offset current component
 	local index=0
-	local result=0
+	local -a path_parts=()
 
-	((${#FILES_ARGS[@]})) || return 0
+	(("${#FILES_ARGS[@]}")) || return 0
 
-	csng_mount_rootfs
-	if (($? != 0)); then
-		return 0
+	if output="$(pct mount "$CTID")"; then
+		rootfs="$(sed -n "s/.* in '\\(.*\\)'$/\\1/p" <<<"$output")"
+
+		if [[ -n "$rootfs" && -d "$rootfs" ]]; then
+			offset=0
+			if grep -q '^unprivileged: 1$' "/etc/pve/lxc/${CTID}.conf"; then
+				offset=100000
+			fi
+
+			while ((index < ${#FILES_ARGS[@]})); do
+				source="${FILES_ARGS[index]}"
+				dest="${FILES_ARGS[index + 1]}"
+				mode="${FILES_ARGS[index + 2]}"
+				uid="${FILES_ARGS[index + 3]}"
+				gid="${FILES_ARGS[index + 4]}"
+				index=$((index + 5))
+
+				if [[ ! -f "$source" || "$dest" != /* ]]; then
+					echo "ERROR: Invalid file copy: $source -> $dest" >&2
+					break
+				fi
+
+				dest_parent="${dest#/}"
+				dest_parent="${dest_parent%/*}"
+				current="$rootfs"
+				IFS=/ read -r -a path_parts <<<"$dest_parent"
+
+				for component in "${path_parts[@]}"; do
+					[[ -n "$component" ]] || continue
+					current="${current%/}/${component}"
+
+					if [[ ! -d "$current" ]]; then
+						if ! mkdir "$current" || ! chown "$((offset)):$((offset))" "$current"; then
+							echo "ERROR: Failed to create file destination directory: $current" >&2
+							break 2
+						fi
+					fi
+				done
+
+				if ! install -o "$((uid + offset))" -g "$((gid + offset))" \
+					-m "$mode" "$source" "${rootfs%/}${dest}"; then
+					echo "ERROR: Failed to install file: $dest" >&2
+					break
+				fi
+			done
+		else
+			echo "ERROR: Unable to determine mounted rootfs for CT ${CTID}" >&2
+		fi
+
+		if ! pct unmount "$CTID"; then
+			echo "ERROR: Failed to unmount rootfs for CT ${CTID}" >&2
+		fi
+	else
+		echo "ERROR: Failed to mount rootfs for CT ${CTID}" >&2
 	fi
-	rootfs="$CSNG_ROOTFS"
-
-	offset=0
-	if grep -q '^unprivileged: 1$' <<<"$(pct config "$CTID")"; then
-		offset=100000
-	fi
-
-	while ((index < ${#FILES_ARGS[@]})); do
-		source="${FILES_ARGS[index]}"
-		dest="${FILES_ARGS[index + 1]}"
-		mode="${FILES_ARGS[index + 2]}"
-		uid="${FILES_ARGS[index + 3]}"
-		gid="${FILES_ARGS[index + 4]}"
-		index=$((index + 5))
-
-		if [[ ! -f "$source" ]]; then
-			echo "ERROR: Source file does not exist: $source" >&2
-			result=1
-			break
-		fi
-
-		if [[ "$dest" != /* ]]; then
-			echo "ERROR: Destination must be an absolute path: $dest" >&2
-			result=1
-			break
-		fi
-
-		dest_dir="${rootfs%/}/$(dirname "${dest#/}")"
-		if ! mkdir -p "$dest_dir"; then
-			echo "ERROR: Failed to create destination directory: $dest_dir" >&2
-			result=1
-			break
-		fi
-
-		if ! install -o "$((uid + offset))" -g "$((gid + offset))" \
-			-m "$mode" "$source" "${rootfs%/}${dest}"; then
-			echo "ERROR: Failed to install file: $dest" >&2
-			result=1
-			break
-		fi
-	done
-
-	_csng_unmount_rootfs
 }
-
 # root:x:0:0:root:/root:/bin/bash
 # daemon:x:1:1:daemon:/usr/sbin/nologin
 # bin:x:2:2:bin:/usr/sbin/nologin
