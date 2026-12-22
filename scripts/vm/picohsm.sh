@@ -183,21 +183,16 @@ fi
 vm_start_vm
 vm_wait_for_ip
 
-# Wait until Cloud-Init has completed before running guest configuration.
-cloud_init_result=""
-for attempt in {1..60}; do
-	if cloud_init_result="$(qm guest exec "$VMID" --timeout 0 -- /bin/bash -lc 'cloud-init status --wait' 2>/dev/null)"; then
-		if jq -e '.exitcode == 0' >/dev/null <<<"$cloud_init_result"; then
-			break
-		fi
-	fi
-	if ((attempt == 60)); then
-		msg_error "Cloud-Init did not complete successfully in VM $VMID."
-		jq -r '.["err-data"] // .["out-data"] // empty' <<<"$cloud_init_result" >&2
-		exit 1
-	fi
-	sleep 5
-done
+# Confirm Cloud-Init completed before running guest configuration.
+cloud_init_result="$(qm guest exec "$VMID" --timeout 0 -- /bin/bash -lc 'cloud-init status' 2>/dev/null)" || {
+	msg_error "Unable to query Cloud-Init status in VM $VMID."
+	exit 1
+}
+if ! jq -e '.exitcode == 0' >/dev/null <<<"$cloud_init_result"; then
+	msg_error "Cloud-Init did not complete successfully in VM $VMID."
+	jq -r '."err-data" // ."out-data" // empty' <<<"$cloud_init_result" >&2
+	exit 1
+fi
 
 # Start the smart-card socket and allow device discovery to settle.
 qm guest exec "$VMID" --timeout 0 -- /bin/systemctl start pcscd.socket >/dev/null
