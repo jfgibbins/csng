@@ -146,8 +146,6 @@ virt-customize -q -a "$FILE" \
 		EOF
 		systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service'
 
-# ${HSM_SO_PIN}
-
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
 	-name "$HN" -tags ca -net0 "virtio,bridge=${BRG},macaddr=${MAC}${VLAN}${MTU}" -onboot 1 -ostype l26 -scsihw virtio-scsi-pci
@@ -184,5 +182,143 @@ fi
 
 vm_start_vm
 vm_wait_for_ip
-vm_print_summary
+
+# Supported key_type values:
+# RSA: rsa:1024, rsa:1536, rsa:2048, rsa:3072, rsa:4096
+# ECC: EC:secp192r1, EC:secp224r1, EC:secp256r1,
+#      EC:secp320r1, EC:secp384r1, EC:secp512r1, EC:secp521r1
+# ${HSM_USER_PIN}
+# Key definitions: TYPE|SIZE|PURPOSE|LABEL
+#
+# TYPE:    RSA, EC, AES
+# SIZE:    RSA bits; EC curve; AES bits
+# PURPOSE: signing, encryption, wrapping, all
+#
+# Examples:
+HSM_KEYS=(
+	"EC|secp521r1|signing|Greywolfe Root CA R1"
+	"EC|secp521r1|signing|Greywolfe Root CA R2"
+	"EC|secp521r1|signing|Greywolfe Intermediate CA X1"
+	"EC|secp521r1|signing|Greywolfe Intermediate CA X2"
+	"EC|secp521r1|signing|Greywolfe SSH CA H1"
+	"EC|secp521r1|signing|Greywolfe SSH CA U1"
+	"RSA|4096|encryption|OpenBao Seal"
+)
+qm guest exec "$VMID" -- /bin/bash -s -- "$HSM_USER_PIN" "${HSM_KEYS[@]}" <<-'GUEST_SCRIPT' |
+	jq -e '.exitcode == 0' >/dev/null
+	set -euo pipefail
+
+	module="/usr/local/lib/libsc-hsm-pkcs11.so"
+	pin="$1"
+	shift
+
+	pkcs11-tool --module "$module" --list-slots >/dev/null
+
+	generate_key() {
+	local type="$1"
+	local size="$2"
+	local purpose="$3"
+	local label="$4"
+	local key_type
+	local keygen
+	local -a usage=()
+
+	case "$type" in
+		RSA)
+			key_type="rsa:$size"
+			keygen="--keypairgen"
+			case "$purpose" in
+				signing)   usage=(--usage-sign) ;;
+				encryption) usage=(--usage-decrypt) ;;
+				wrapping)  usage=(--usage-decrypt) ;;
+				all)       usage=(--usage-sign --usage-decrypt) ;;
+				*) echo "Invalid RSA purpose: $purpose" >&2; return 1 ;;
+			esac
+			;;
+		EC)
+			key_type="EC:$size"
+			keygen="--keypairgen"
+			case "$purpose" in
+				signing|all) usage=(--usage-sign) ;;
+				encryption|wrapping)
+					echo "EC does not support this purpose in the UCM mapping." >&2
+					return 1
+					;;
+				*) echo "Invalid EC purpose: $purpose" >&2; return 1 ;;
+			esac
+			;;
+		AES)
+			key_type="aes:$((size / 8))"
+			keygen="--keygen"
+			case "$purpose" in
+				signing)
+					echo "AES cannot be used for signing." >&2
+					return 1
+					;;
+				encryption) usage=(--usage-decrypt) ;;
+				wrapping) usage=(--usage-decrypt --usage-wrap) ;;
+				all) usage=(--usage-decrypt --usage-wrap) ;;
+				*) echo "Invalid AES purpose: $purpose" >&2; return 1 ;;
+			esac
+			;;
+		*)
+			echo "Unsupported key type: $type" >&2
+			return 1
+			;;
+	esac
+
+	case "$type" in
+		RSA)
+			case "$size" in
+				2048|3072|4096) ;;
+				*) echo "Unsupported RSA size: $size" >&2; return 1 ;;
+			esac
+			;;
+		EC)
+			case "$size" in
+				prime192v1|secp224r1|prime256v1|secp384r1|secp521r1) ;;
+				*) echo "Unsupported EC curve: $size" >&2; return 1 ;;
+			esac
+			;;
+		AES)
+			case "$size" in
+				128|192|256) ;;
+				*) echo "Unsupported AES size: $size" >&2; return 1 ;;
+			esac
+			;;
+	esac
+
+	if pkcs11-tool --module "$module" \
+		--login --pin "$pin" \
+		--list-objects --type privkey 2>/dev/null |
+		grep -Fq "label: $label"; then
+		echo "Already exists: $label"
+		return 0
+	fi
+
+	if [[ "$type" == AES ]] &&
+		pkcs11-tool --module "$module" \
+			--login --pin "$pin" \
+			--list-objects --type secrkey 2>/dev/null |
+			grep -Fq "label: $label"; then
+		echo "Already exists: $label"
+		return 0
+	fi
+
+	echo "Generating $type $size ($purpose): $label"
+
+	pkcs11-tool --module "$module" \
+		--login --pin "$pin" \
+		"$keygen" \
+		--key-type "$key_type" \
+		--label "$label" \
+		"${usage[@]}"
+	}
+
+	for definition in "$@"; do
+	IFS='|' read -r type size purpose label <<< "$definition"
+	generate_key "$type" "$size" "$purpose" "$label"
+	done
+GUEST_SCRIPT
+	vm_print_summary
 vm_finish
