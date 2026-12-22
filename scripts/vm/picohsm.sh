@@ -204,11 +204,13 @@ HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe SSH CA U1"
 	"RSA|4096|encryption|OpenBao Seal"
 )
-GUEST_SCRIPT_FILE="$TEMP_DIR/picohsm-keygen.sh"
-printf 'pin=%q\n' "$HSM_USER_PIN"
-cat >>"$GUEST_SCRIPT_FILE" <<-'GUEST_SCRIPT'
+guest_result="$(
+	{
+		printf '%s\n' "$HSM_USER_PIN"
+		cat <<-'GUEST_SCRIPT'
 	set -euo pipefail
 
+	pin="$HSM_USER_PIN"
 	module="/usr/local/lib/libsc-hsm-pkcs11.so"
 
 	pkcs11-tool --module "$module" --list-slots >/dev/null
@@ -319,10 +321,7 @@ cat >>"$GUEST_SCRIPT_FILE" <<-'GUEST_SCRIPT'
 	generate_key "$type" "$size" "$purpose" "$label"
 	done
 GUEST_SCRIPT
-chmod 600 "$GUEST_SCRIPT_FILE"
-
-guest_result="$(
-	qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "${HSM_KEYS[@]}" <"$GUEST_SCRIPT_FILE"
+	} | qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -c 'IFS= read -r HSM_USER_PIN; export HSM_USER_PIN; exec /bin/bash -s -- "$@"' picohsm-keygen "${HSM_KEYS[@]}"
 )"
 jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
 
