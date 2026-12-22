@@ -204,7 +204,7 @@ HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe SSH CA U1"
 	"RSA|4096|encryption|OpenBao Seal"
 )
-qm guest exec "$VMID" -- /bin/bash -s -- "$HSM_USER_PIN" "${HSM_KEYS[@]}" <<-'GUEST_SCRIPT' |
+qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "$HSM_USER_PIN" "${HSM_KEYS[@]}" <<-'GUEST_SCRIPT' |
 	jq -e '.exitcode == 0' >/dev/null
 	set -euo pipefail
 
