@@ -185,47 +185,12 @@ fi
 vm_start_vm
 vm_wait_for_ip
 
-# Wait for Cloud-Init to finish before running guest configuration.
-cloud_init_result=""
-cloud_init_done=0
-for attempt in {1..60}; do
-	if cloud_init_result="$(qm guest exec "$VMID" --timeout 30 -- /bin/bash -c 'cloud-init status' 2>/dev/null)" &&
-		jq -e '."out-data" | test("status: done") and test("errors: \\[\\]")' >/dev/null <<<"$cloud_init_result"; then
-		cloud_init_done=1
-		break
-	fi
-
-	if (( attempt < 60 )); then
-		sleep 5
-	fi
-done
-if (( ! cloud_init_done )); then
-	msg_error "Cloud-Init did not complete within 5 minutes in VM $VMID."
-	jq -r '."err-data" // ."out-data" // empty' <<<"$cloud_init_result" >&2
-	exit 1
-fi
-
-# Start the smart-card socket and allow device discovery to settle.
-qm guest exec "$VMID" --timeout 0 -- /bin/systemctl start pcscd.socket >/dev/null
-qm guest exec "$VMID" --timeout 0 -- /bin/udevadm settle
-
 [[ -n "${HSM_USER_PIN:-}" ]] || {
 	msg_error "HSM_USER_PIN is not set."
 	exit 1
 }
 
-# Supported key_type values:
-# RSA: rsa:1024, rsa:1536, rsa:2048, rsa:3072, rsa:4096
-# ECC: EC:secp192r1, EC:secp224r1, EC:secp256r1,
-#      EC:secp320r1, EC:secp384r1, EC:secp512r1, EC:secp521r1
-# ${HSM_USER_PIN}
-# Key definitions: TYPE|SIZE|PURPOSE|LABEL
-#
-# TYPE:    RSA, EC, AES
-# SIZE:    RSA bits; EC curve; AES bits
-# PURPOSE: signing, encryption, wrapping, all
-#
-# Examples:
+# HSM configuration and key generation run inside Cloud-Init on first boot.
 HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe Root CA R1"
 	"EC|secp521r1|signing|Greywolfe Root CA R2"
@@ -235,131 +200,187 @@ HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe SSH CA U1"
 	"RSA|4096|encryption|OpenBao Seal"
 )
-guest_result="$(
-	{
-		printf '%s\n' "$HSM_USER_PIN"
-		cat <<-'GUEST_SCRIPT'
-			set -euo pipefail
+PICO_INIT_SCRIPT="$TEMP_DIR/picohsm-init.sh"
+PICO_VENDOR_FILE="$TEMP_DIR/picohsm-vendor.yaml"
+{
+	printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+	printf 'HSM_USER_PIN=%q\n' "$HSM_USER_PIN"
+	cat <<'PICO_GUEST_INIT'
+set -euo pipefail
 
-			pin="$HSM_USER_PIN"
-			module="/usr/local/lib/libsc-hsm-pkcs11.so"
+pin="$HSM_USER_PIN"
+module="/usr/local/lib/libsc-hsm-pkcs11.so"
 
-			pkcs11-tool --module "$module" --list-slots >/dev/null
+pkcs11-tool --module "$module" --list-slots >/dev/null
 
-			generate_key() {
-			local type="$1"
-			local size="$2"
-			local purpose="$3"
-			local label="$4"
-			local key_type
-			local keygen
-			local -a usage=()
+generate_key() {
+local type="$1"
+local size="$2"
+local purpose="$3"
+local label="$4"
+local key_type
+local keygen
+local -a usage=()
 
-			case "$type" in
-				RSA)
-					key_type="rsa:$size"
-					keygen="--keypairgen"
-					case "$purpose" in
-						signing)   usage=(--usage-sign) ;;
-						encryption) usage=(--usage-decrypt) ;;
-						wrapping)  usage=(--usage-decrypt) ;;
-						all)       usage=(--usage-sign --usage-decrypt) ;;
-						*) echo "Invalid RSA purpose: $purpose" >&2; return 1 ;;
-					esac
-					;;
-				EC)
-					key_type="EC:$size"
-					keygen="--keypairgen"
-					case "$purpose" in
-						signing|all) usage=(--usage-sign) ;;
-						encryption|wrapping)
-							echo "EC does not support this purpose in the UCM mapping." >&2
-							return 1
-							;;
-						*) echo "Invalid EC purpose: $purpose" >&2; return 1 ;;
-					esac
-					;;
-				AES)
-					key_type="aes:$((size / 8))"
-					keygen="--keygen"
-					case "$purpose" in
-						signing)
-							echo "AES cannot be used for signing." >&2
-							return 1
-							;;
-						encryption) usage=(--usage-decrypt) ;;
-						wrapping) usage=(--usage-decrypt --usage-wrap) ;;
-						all) usage=(--usage-decrypt --usage-wrap) ;;
-						*) echo "Invalid AES purpose: $purpose" >&2; return 1 ;;
-					esac
-					;;
-				*)
-					echo "Unsupported key type: $type" >&2
-					return 1
-					;;
-			esac
+case "$type" in
+	RSA)
+		key_type="rsa:$size"
+		keygen="--keypairgen"
+		case "$purpose" in
+			signing)   usage=(--usage-sign) ;;
+			encryption) usage=(--usage-decrypt) ;;
+			wrapping)  usage=(--usage-decrypt) ;;
+			all)       usage=(--usage-sign --usage-decrypt) ;;
+			*) echo "Invalid RSA purpose: $purpose" >&2; return 1 ;;
+		esac
+		;;
+	EC)
+		key_type="EC:$size"
+		keygen="--keypairgen"
+		case "$purpose" in
+			signing|all) usage=(--usage-sign) ;;
+			encryption|wrapping)
+				echo "EC does not support this purpose in the UCM mapping." >&2
+				return 1
+				;;
+			*) echo "Invalid EC purpose: $purpose" >&2; return 1 ;;
+		esac
+		;;
+	AES)
+		key_type="aes:$((size / 8))"
+		keygen="--keygen"
+		case "$purpose" in
+			signing)
+				echo "AES cannot be used for signing." >&2
+				return 1
+				;;
+			encryption) usage=(--usage-decrypt) ;;
+			wrapping) usage=(--usage-decrypt --usage-wrap) ;;
+			all) usage=(--usage-decrypt --usage-wrap) ;;
+			*) echo "Invalid AES purpose: $purpose" >&2; return 1 ;;
+		esac
+		;;
+	*)
+		echo "Unsupported key type: $type" >&2
+		return 1
+		;;
+esac
 
-			case "$type" in
-				RSA)
-					case "$size" in
-						2048|3072|4096) ;;
-						*) echo "Unsupported RSA size: $size" >&2; return 1 ;;
-					esac
-					;;
-				EC)
-					case "$size" in
-						prime192v1|secp224r1|prime256v1|secp384r1|secp521r1) ;;
-						*) echo "Unsupported EC curve: $size" >&2; return 1 ;;
-					esac
-					;;
-				AES)
-					case "$size" in
-						128|192|256) ;;
-						*) echo "Unsupported AES size: $size" >&2; return 1 ;;
-					esac
-					;;
-			esac
+case "$type" in
+	RSA)
+		case "$size" in
+			2048|3072|4096) ;;
+			*) echo "Unsupported RSA size: $size" >&2; return 1 ;;
+		esac
+		;;
+	EC)
+		case "$size" in
+			prime192v1|secp224r1|prime256v1|secp384r1|secp521r1) ;;
+			*) echo "Unsupported EC curve: $size" >&2; return 1 ;;
+		esac
+		;;
+	AES)
+		case "$size" in
+			128|192|256) ;;
+			*) echo "Unsupported AES size: $size" >&2; return 1 ;;
+		esac
+		;;
+esac
 
-			if pkcs11-tool --module "$module" \
-				--login --pin "$pin" \
-				--list-objects --type privkey 2>/dev/null |
-				grep -Fq "label: $label"; then
-				echo "Already exists: $label"
-				return 0
-			fi
+if pkcs11-tool --module "$module" \
+	--login --pin "$pin" \
+	--list-objects --type privkey 2>/dev/null |
+	grep -Fq "label: $label"; then
+	echo "Already exists: $label"
+	return 0
+fi
 
-			if [[ "$type" == AES ]] &&
-				pkcs11-tool --module "$module" \
-					--login --pin "$pin" \
-					--list-objects --type secrkey 2>/dev/null |
-					grep -Fq "label: $label"; then
-				echo "Already exists: $label"
-				return 0
-			fi
+if [[ "$type" == AES ]] &&
+	pkcs11-tool --module "$module" \
+		--login --pin "$pin" \
+		--list-objects --type secrkey 2>/dev/null |
+		grep -Fq "label: $label"; then
+	echo "Already exists: $label"
+	return 0
+fi
 
-			echo "Generating $type $size ($purpose): $label"
+echo "Generating $type $size ($purpose): $label"
 
-			pkcs11-tool --module "$module" \
-				--login --pin "$pin" \
-				"$keygen" \
-				--key-type "$key_type" \
-				--label "$label" \
-				"${usage[@]}"
-			}
+pkcs11-tool --module "$module" \
+	--login --pin "$pin" \
+	"$keygen" \
+	--key-type "$key_type" \
+	--label "$label" \
+	"${usage[@]}"
+}
 
-			for definition in "$@"; do
-			IFS='|' read -r type size purpose label <<< "$definition"
-			generate_key "$type" "$size" "$purpose" "$label"
-			done
-		GUEST_SCRIPT
-	} | qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -c 'IFS= read -r HSM_USER_PIN; export HSM_USER_PIN; exec /bin/bash -s -- "$@"' picohsm-keygen "${HSM_KEYS[@]}"
-)"
-if ! jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"; then
-	jq -r '"Guest key generation failed (exit code: " + (.exitcode | tostring) + ")"' <<<"$guest_result" >&2
-	jq -r '."err-data" // empty' <<<"$guest_result" >&2
-	jq -r '."out-data" // empty' <<<"$guest_result" >&2
+for definition in "$@"; do
+IFS='|' read -r type size purpose label <<< "$definition"
+generate_key "$type" "$size" "$purpose" "$label"
+done
+PICO_GUEST_INIT
+} >"$PICO_INIT_SCRIPT"
+chmod 0700 "$PICO_INIT_SCRIPT"
+
+PICO_INIT_B64="$(base64 -w0 "$PICO_INIT_SCRIPT")"
+cat >"$PICO_VENDOR_FILE" <<EOF
+#cloud-config
+write_files:
+  - path: /usr/local/sbin/picohsm-init
+    owner: root:root
+    permissions: '0700'
+    encoding: b64
+    content: $PICO_INIT_B64
+runcmd:
+  - [ /bin/bash, /usr/local/sbin/picohsm-init,
+      "EC|secp521r1|signing|Greywolfe Root CA R1",
+      "EC|secp521r1|signing|Greywolfe Root CA R2",
+      "EC|secp521r1|signing|Greywolfe Intermediate CA X1",
+      "EC|secp521r1|signing|Greywolfe Intermediate CA X2",
+      "EC|secp521r1|signing|Greywolfe SSH CA H1",
+      "EC|secp521r1|signing|Greywolfe SSH CA U1",
+      "RSA|4096|encryption|OpenBao Seal" ]
+EOF
+
+PICO_VENDOR_NAME="picohsm-vendor-$VMID.yaml"
+PICO_VENDOR_VOLID="$CLOUDINIT_SNIPPET_STORAGE:snippets/$PICO_VENDOR_NAME"
+pvesm alloc "$CLOUDINIT_SNIPPET_STORAGE" 0 "$PICO_VENDOR_NAME" "$(stat -c%s "$PICO_VENDOR_FILE")" >/dev/null 2>&1 || true
+PICO_VENDOR_PATH="$(pvesm path "$PICO_VENDOR_VOLID")"
+install -m 0600 "$PICO_VENDOR_FILE" "$PICO_VENDOR_PATH"
+
+existing_cicustom="$(qm config "$VMID" | awk -F': ' '$1 == "cicustom" {print $2}')"
+if [[ -n "$existing_cicustom" ]]; then
+	new_cicustom="${existing_cicustom},vendor=$PICO_VENDOR_VOLID"
+else
+	new_cicustom="vendor=$PICO_VENDOR_VOLID"
+fi
+qm set "$VMID" --cicustom "$new_cicustom" >/dev/null
+qm cloudinit update "$VMID"
+
+vm_start_vm
+vm_wait_for_ip
+
+# Cloud-Init performs the HSM initialization and key generation before completing.
+cloud_init_result=""
+cloud_init_done=0
+for attempt in {1..120}; do
+	if cloud_init_result="$(qm guest exec "$VMID" --timeout 30 -- /bin/bash -c 'cloud-init status --long' 2>/dev/null)" &&
+		jq -e '."out-data" | test("status: done") and test("errors: \\[\\]")' >/dev/null <<<"$cloud_init_result"; then
+		cloud_init_done=1
+		break
+	fi
+	if (( attempt < 120 )); then sleep 5; fi
+done
+if (( ! cloud_init_done )); then
+	msg_error "Cloud-Init HSM initialization/key generation did not complete within 10 minutes in VM $VMID."
+	jq -r '."err-data" // ."out-data" // empty' <<<"$cloud_init_result" >&2
 	exit 1
 fi
+
+# Remove the one-time vendor-data configuration after successful initialization.
+qm set "$VMID" --delete cicustom >/dev/null
+qm cloudinit update "$VMID"
+rm -f "$PICO_VENDOR_PATH"
 
 vm_print_summary
 vm_finish
