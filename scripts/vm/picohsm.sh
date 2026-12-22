@@ -165,6 +165,8 @@ vm_resize_disk
 
 # Core reads CLOUDINIT_* variables, not the old CI_* names.
 vm_provision "$VMID"
+# Do not let Proxmox Cloud-Init run a full apt dist-upgrade on first boot.
+qm set "$VMID" --ciupgrade 0 >/dev/null
 qm set "$VMID" --delete cipassword >/dev/null
 
 # Match the guest interface by MAC to avoid interface-renaming problems.
