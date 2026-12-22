@@ -344,9 +344,8 @@ EOF
 
 PICO_VENDOR_NAME="picohsm-vendor-$VMID.yaml"
 PICO_VENDOR_VOLID="$CLOUDINIT_SNIPPET_STORAGE:snippets/$PICO_VENDOR_NAME"
-pvesm alloc "$CLOUDINIT_SNIPPET_STORAGE" 0 "$PICO_VENDOR_NAME" "$(stat -c%s "$PICO_VENDOR_FILE")" >/dev/null 2>&1 || true
 PICO_VENDOR_PATH="$(pvesm path "$PICO_VENDOR_VOLID")"
-install -m 0600 "$PICO_VENDOR_FILE" "$PICO_VENDOR_PATH"
+install -D -m 0600 "$PICO_VENDOR_FILE" "$PICO_VENDOR_PATH"
 
 existing_cicustom="$(qm config "$VMID" | awk -F': ' '$1 == "cicustom" {print $2}')"
 if [[ -n "$existing_cicustom" ]]; then
