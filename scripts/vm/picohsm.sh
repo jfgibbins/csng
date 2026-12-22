@@ -2,6 +2,8 @@
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
+qm stop 490
+qm destroy 490
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
@@ -208,119 +210,119 @@ guest_result="$(
 	{
 		printf '%s\n' "$HSM_USER_PIN"
 		cat <<-'GUEST_SCRIPT'
-	set -euo pipefail
+			set -euo pipefail
 
-	pin="$HSM_USER_PIN"
-	module="/usr/local/lib/libsc-hsm-pkcs11.so"
+			pin="$HSM_USER_PIN"
+			module="/usr/local/lib/libsc-hsm-pkcs11.so"
 
-	pkcs11-tool --module "$module" --list-slots >/dev/null
+			pkcs11-tool --module "$module" --list-slots >/dev/null
 
-	generate_key() {
-	local type="$1"
-	local size="$2"
-	local purpose="$3"
-	local label="$4"
-	local key_type
-	local keygen
-	local -a usage=()
+			generate_key() {
+			local type="$1"
+			local size="$2"
+			local purpose="$3"
+			local label="$4"
+			local key_type
+			local keygen
+			local -a usage=()
 
-	case "$type" in
-		RSA)
-			key_type="rsa:$size"
-			keygen="--keypairgen"
-			case "$purpose" in
-				signing)   usage=(--usage-sign) ;;
-				encryption) usage=(--usage-decrypt) ;;
-				wrapping)  usage=(--usage-decrypt) ;;
-				all)       usage=(--usage-sign --usage-decrypt) ;;
-				*) echo "Invalid RSA purpose: $purpose" >&2; return 1 ;;
-			esac
-			;;
-		EC)
-			key_type="EC:$size"
-			keygen="--keypairgen"
-			case "$purpose" in
-				signing|all) usage=(--usage-sign) ;;
-				encryption|wrapping)
-					echo "EC does not support this purpose in the UCM mapping." >&2
+			case "$type" in
+				RSA)
+					key_type="rsa:$size"
+					keygen="--keypairgen"
+					case "$purpose" in
+						signing)   usage=(--usage-sign) ;;
+						encryption) usage=(--usage-decrypt) ;;
+						wrapping)  usage=(--usage-decrypt) ;;
+						all)       usage=(--usage-sign --usage-decrypt) ;;
+						*) echo "Invalid RSA purpose: $purpose" >&2; return 1 ;;
+					esac
+					;;
+				EC)
+					key_type="EC:$size"
+					keygen="--keypairgen"
+					case "$purpose" in
+						signing|all) usage=(--usage-sign) ;;
+						encryption|wrapping)
+							echo "EC does not support this purpose in the UCM mapping." >&2
+							return 1
+							;;
+						*) echo "Invalid EC purpose: $purpose" >&2; return 1 ;;
+					esac
+					;;
+				AES)
+					key_type="aes:$((size / 8))"
+					keygen="--keygen"
+					case "$purpose" in
+						signing)
+							echo "AES cannot be used for signing." >&2
+							return 1
+							;;
+						encryption) usage=(--usage-decrypt) ;;
+						wrapping) usage=(--usage-decrypt --usage-wrap) ;;
+						all) usage=(--usage-decrypt --usage-wrap) ;;
+						*) echo "Invalid AES purpose: $purpose" >&2; return 1 ;;
+					esac
+					;;
+				*)
+					echo "Unsupported key type: $type" >&2
 					return 1
 					;;
-				*) echo "Invalid EC purpose: $purpose" >&2; return 1 ;;
 			esac
-			;;
-		AES)
-			key_type="aes:$((size / 8))"
-			keygen="--keygen"
-			case "$purpose" in
-				signing)
-					echo "AES cannot be used for signing." >&2
-					return 1
+
+			case "$type" in
+				RSA)
+					case "$size" in
+						2048|3072|4096) ;;
+						*) echo "Unsupported RSA size: $size" >&2; return 1 ;;
+					esac
 					;;
-				encryption) usage=(--usage-decrypt) ;;
-				wrapping) usage=(--usage-decrypt --usage-wrap) ;;
-				all) usage=(--usage-decrypt --usage-wrap) ;;
-				*) echo "Invalid AES purpose: $purpose" >&2; return 1 ;;
+				EC)
+					case "$size" in
+						prime192v1|secp224r1|prime256v1|secp384r1|secp521r1) ;;
+						*) echo "Unsupported EC curve: $size" >&2; return 1 ;;
+					esac
+					;;
+				AES)
+					case "$size" in
+						128|192|256) ;;
+						*) echo "Unsupported AES size: $size" >&2; return 1 ;;
+					esac
+					;;
 			esac
-			;;
-		*)
-			echo "Unsupported key type: $type" >&2
-			return 1
-			;;
-	esac
 
-	case "$type" in
-		RSA)
-			case "$size" in
-				2048|3072|4096) ;;
-				*) echo "Unsupported RSA size: $size" >&2; return 1 ;;
-			esac
-			;;
-		EC)
-			case "$size" in
-				prime192v1|secp224r1|prime256v1|secp384r1|secp521r1) ;;
-				*) echo "Unsupported EC curve: $size" >&2; return 1 ;;
-			esac
-			;;
-		AES)
-			case "$size" in
-				128|192|256) ;;
-				*) echo "Unsupported AES size: $size" >&2; return 1 ;;
-			esac
-			;;
-	esac
+			if pkcs11-tool --module "$module" \\
+				--login --pin "$pin" \\
+				--list-objects --type privkey 2>/dev/null |
+				grep -Fq "label: $label"; then
+				echo "Already exists: $label"
+				return 0
+			fi
 
-	if pkcs11-tool --module "$module" \\
-		--login --pin "$pin" \\
-		--list-objects --type privkey 2>/dev/null |
-		grep -Fq "label: $label"; then
-		echo "Already exists: $label"
-		return 0
-	fi
+			if [[ "$type" == AES ]] &&
+				pkcs11-tool --module "$module" \\
+					--login --pin "$pin" \\
+					--list-objects --type secrkey 2>/dev/null |
+					grep -Fq "label: $label"; then
+				echo "Already exists: $label"
+				return 0
+			fi
 
-	if [[ "$type" == AES ]] &&
-		pkcs11-tool --module "$module" \\
-			--login --pin "$pin" \\
-			--list-objects --type secrkey 2>/dev/null |
-			grep -Fq "label: $label"; then
-		echo "Already exists: $label"
-		return 0
-	fi
+			echo "Generating $type $size ($purpose): $label"
 
-	echo "Generating $type $size ($purpose): $label"
+			pkcs11-tool --module "$module" \\
+				--login --pin "$pin" \\
+				"$keygen" \\
+				--key-type "$key_type" \\
+				--label "$label" \\
+				"${usage[@]}"
+			}
 
-	pkcs11-tool --module "$module" \\
-		--login --pin "$pin" \\
-		"$keygen" \\
-		--key-type "$key_type" \\
-		--label "$label" \\
-		"${usage[@]}"
-	}
-
-	for definition in "$@"; do
-	IFS='|' read -r type size purpose label <<< "$definition"
-	generate_key "$type" "$size" "$purpose" "$label"
-	done
-GUEST_SCRIPT
+			for definition in "$@"; do
+			IFS='|' read -r type size purpose label <<< "$definition"
+			generate_key "$type" "$size" "$purpose" "$label"
+			done
+		GUEST_SCRIPT
 	} | qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -c 'IFS= read -r HSM_USER_PIN; export HSM_USER_PIN; exec /bin/bash -s -- "$@"' picohsm-keygen "${HSM_KEYS[@]}"
 )"
 jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
