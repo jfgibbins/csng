@@ -205,10 +205,8 @@ done
 qm guest exec "$VMID" --timeout 0 -- /bin/systemctl start pcscd.socket >/dev/null
 qm guest exec "$VMID" --timeout 0 -- /bin/udevadm settle
 
-read -rsp "Enter HSM user PIN: " HSM_USER_PIN
-printf '\\n'
-[[ -n "$HSM_USER_PIN" ]] || {
-	msg_error "The HSM user PIN cannot be empty."
+[[ -n "${HSM_SO_PIN:-}" ]] || {
+	msg_error "HSM_SO_PIN is not set."
 	exit 1
 }
 
@@ -216,7 +214,7 @@ printf '\\n'
 # RSA: rsa:1024, rsa:1536, rsa:2048, rsa:3072, rsa:4096
 # ECC: EC:secp192r1, EC:secp224r1, EC:secp256r1,
 #      EC:secp320r1, EC:secp384r1, EC:secp512r1, EC:secp521r1
-# ${HSM_USER_PIN}
+# ${HSM_SO_PIN}
 # Key definitions: TYPE|SIZE|PURPOSE|LABEL
 #
 # TYPE:    RSA, EC, AES
@@ -235,11 +233,11 @@ HSM_KEYS=(
 )
 guest_result="$(
 	{
-		printf '%s\n' "$HSM_USER_PIN"
+		printf '%s\n' "$HSM_SO_PIN"
 		cat <<-'GUEST_SCRIPT'
 			set -euo pipefail
 
-			pin="$HSM_USER_PIN"
+			pin="$HSM_SO_PIN"
 			module="/usr/local/lib/libsc-hsm-pkcs11.so"
 
 			pkcs11-tool --module "$module" --list-slots >/dev/null
@@ -350,7 +348,7 @@ guest_result="$(
 			generate_key "$type" "$size" "$purpose" "$label"
 			done
 		GUEST_SCRIPT
-	} | qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -c 'IFS= read -r HSM_USER_PIN; export HSM_USER_PIN; exec /bin/bash -s -- "$@"' picohsm-keygen "${HSM_KEYS[@]}"
+	} | qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -c 'IFS= read -r HSM_SO_PIN; export HSM_SO_PIN; exec /bin/bash -s -- "$@"' picohsm-keygen "${HSM_KEYS[@]}"
 )"
 if ! jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"; then
 	jq -r '"Guest key generation failed (exit code: " + (.exitcode | tostring) + ")"' <<<"$guest_result" >&2
