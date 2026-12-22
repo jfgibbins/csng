@@ -12,22 +12,22 @@ methods=()
 # Parse each app with the method active at its position
 for arg in "$@"; do
 	case "$arg" in
-		-c | --clone) method=clone ;;
-		-r | --repo) method=repo ;;
-		-t | --template) method=template ;;
-		-u | --update) method=update ;;
-		-s | --stack) method=stack ;;
-		-d | --debug) dev_mode=keep ;;
-		-dt) dev_mode=keep,trace ;;
-		-dm) dev_mode= ;;
-		-* | --*)
-			printf 'Unknown option: %s\n' "$arg" >&2
-			exit 1
-			;;
-		*)
-			apps+=("$arg")
-			methods+=("$method")
-			;;
+	-c | --clone) method=clone ;;
+	-r | --repo) method=repo ;;
+	-t | --template) method=template ;;
+	-u | --update) method=update ;;
+	-s | --stack) method=stack ;;
+	-d | --debug) dev_mode=keep ;;
+	-dt) dev_mode=keep,trace ;;
+	-dm) dev_mode= ;;
+	-* | --*)
+		printf 'Unknown option: %s\n' "$arg" >&2
+		exit 1
+		;;
+	*)
+		apps+=("$arg")
+		methods+=("$method")
+		;;
 	esac
 done
 
@@ -57,13 +57,15 @@ run_bootstrap() {
 	local var_os var_build var_version install
 
 	# Search for an exact application script (case-insensitive)
-	IFS= read -r -d '' script < <(
-		find "${CSNG_SCRIPTS_CT_DIR}" \
-			-maxdepth 1 \
-			-type f \
-			-iname "${app}.sh" \
-			-print0
-	)
+	for dir in "${CSNG_SCRIPTS_CT_DIR}" "${CSNG_SCRIPTS_VM_DIR}"; do
+		IFS= read -r -d '' script < <(
+			find "$dir" \
+				-maxdepth 1 \
+				-type f \
+				-iname "${app}.sh" \
+				-print0
+		) && break
+	done
 
 	# Stack mode: resolve the named stack script.
 	if [[ "$var_method" == "stack" ]]; then
@@ -77,11 +79,11 @@ run_bootstrap() {
 
 	# Pattern-based fallback for explicit template operations
 	if [[ -z "$script" && "$var_method" =~ ^(update|clone|template)$ ]]; then
-		IFS=- read -r var_os var_build var_version <<< "$app"
+		IFS=- read -r var_os var_build var_version <<<"$app"
 
 		case "${var_build,,}" in
-			"" | gold | dotnet | nodejs | go | uv) install="template" ;;
-			*) install="${var_os}-${var_build}" ;;
+		"" | gold | dotnet | nodejs | go | uv) install="template" ;;
+		*) install="${var_os}-${var_build}" ;;
 		esac
 
 		script="${CSNG_SCRIPTS_DIR}/ct/${install}.sh"
@@ -103,6 +105,7 @@ run_bootstrap() {
 	fi
 
 	# Source CS core and CSNG libraries only after resolving the script
+	COMMUNITY_SCRIPTS_CORE_URL="https://raw.githubusercontent.com/community-scripts/core/main"
 	source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL}/core/build.func") || return 1
 	for lib in "${CSNG_LIB_DIR}"/*.{lib,func}; do
 		[[ "${lib##*/}" == _* ]] && continue
@@ -126,7 +129,7 @@ if [[ "${CSNG_BACKGROUND:-0}" == "1" || "${1:-}" == "--background" ]]; then
 		[[ "${1:-}" == "--background" ]] && shift
 		CSNG_BACKGROUND=running
 		export CSNG_BACKGROUND
-		nohup "$0" "$@" > /dev/null 2>&1 &
+		nohup "$0" "$@" >/dev/null 2>&1 &
 		exit 0
 	fi
 fi
@@ -149,7 +152,7 @@ _main() {
 
 	# Run all requested apps in parallel, retaining each app's method
 	for ((i = 0; i < ${#apps[@]}; i++)); do
-		(run_bootstrap "${apps[i]}" "${methods[i]}" > "${tmpdir}/$BASHPID.log" 2>&1) &
+		(run_bootstrap "${apps[i]}" "${methods[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
 		pids+=("$!")
 	done
 
@@ -162,7 +165,7 @@ _main() {
 		fi
 
 		((result == 0)) || status=1
-		tail -n 8 "${tmpdir}/${pid}.log" 2> /dev/null || true
+		tail -n 8 "${tmpdir}/${pid}.log" 2>/dev/null || true
 	done
 
 	rm -rf "$tmpdir"
