@@ -147,6 +147,8 @@ virt-customize -q -a "$FILE" \
 		EOF
 		systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service'
 
+# ${HSM_SO_PIN}
+
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
 	-name "$HN" -tags ca -net0 "virtio,bridge=${BRG},macaddr=${MAC}${VLAN}${MTU}" -onboot 1 -ostype l26 -scsihw virtio-scsi-pci
