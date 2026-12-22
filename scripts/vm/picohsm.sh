@@ -2,8 +2,6 @@
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-qm stop 490
-qm destroy 490
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
@@ -193,7 +191,7 @@ for attempt in {1..60}; do
 			break
 		fi
 	fi
-	if (( attempt == 60 )); then
+	if ((attempt == 60)); then
 		msg_error "Cloud-Init did not complete successfully in VM $VMID."
 		jq -r '.["err-data"] // .["out-data"] // empty' <<<"$cloud_init_result" >&2
 		exit 1
