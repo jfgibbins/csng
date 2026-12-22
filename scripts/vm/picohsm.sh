@@ -204,13 +204,12 @@ HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe SSH CA U1"
 	"RSA|4096|encryption|OpenBao Seal"
 )
-guest_result="$(
-	qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "$HSM_USER_PIN" "${HSM_KEYS[@]}" <<-'GUEST_SCRIPT'
+GUEST_SCRIPT_FILE="$TEMP_DIR/picohsm-keygen.sh"
+printf 'pin=%q\\n' "$HSM_USER_PIN" >"$GUEST_SCRIPT_FILE"
+cat >>"$GUEST_SCRIPT_FILE" <<-'GUEST_SCRIPT'
 	set -euo pipefail
 
 	module="/usr/local/lib/libsc-hsm-pkcs11.so"
-	pin="$1"
-	shift
 
 	pkcs11-tool --module "$module" --list-slots >/dev/null
 
@@ -288,8 +287,8 @@ guest_result="$(
 			;;
 	esac
 
-	if pkcs11-tool --module "$module" \
-		--login --pin "$pin" \
+	if pkcs11-tool --module "$module" \\
+		--login --pin "$pin" \\
 		--list-objects --type privkey 2>/dev/null |
 		grep -Fq "label: $label"; then
 		echo "Already exists: $label"
@@ -297,8 +296,8 @@ guest_result="$(
 	fi
 
 	if [[ "$type" == AES ]] &&
-		pkcs11-tool --module "$module" \
-			--login --pin "$pin" \
+		pkcs11-tool --module "$module" \\
+			--login --pin "$pin" \\
 			--list-objects --type secrkey 2>/dev/null |
 			grep -Fq "label: $label"; then
 		echo "Already exists: $label"
@@ -307,11 +306,11 @@ guest_result="$(
 
 	echo "Generating $type $size ($purpose): $label"
 
-	pkcs11-tool --module "$module" \
-		--login --pin "$pin" \
-		"$keygen" \
-		--key-type "$key_type" \
-		--label "$label" \
+	pkcs11-tool --module "$module" \\
+		--login --pin "$pin" \\
+		"$keygen" \\
+		--key-type "$key_type" \\
+		--label "$label" \\
 		"${usage[@]}"
 	}
 
@@ -320,7 +319,12 @@ guest_result="$(
 	generate_key "$type" "$size" "$purpose" "$label"
 	done
 GUEST_SCRIPT
+chmod 600 "$GUEST_SCRIPT_FILE"
+
+guest_result="$(
+	qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "${HSM_KEYS[@]}" <"$GUEST_SCRIPT_FILE"
 )"
+jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
 jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
 
 vm_print_summary
