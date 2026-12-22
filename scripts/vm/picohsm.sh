@@ -117,7 +117,7 @@ vm_expand_image "$FILE" "$DISK_SIZE"
 virt-customize -q -a "$FILE" \
 	--mkdir /etc/stunnel \
 	--upload "$PICO_PSK_FILE:/etc/stunnel/pkcs11-proxy.psk" \
-	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,stunnel,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
+	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,stunnel,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev,qemu-guest-agent \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
 	--run-command 'systemctl enable pcscd.socket' \
 	--run-command 'install -d -m 0755 -o root -g root /etc/stunnel && chown root:root /etc/stunnel/pkcs11-proxy.psk && chmod 0600 /etc/stunnel/pkcs11-proxy.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<-"EOF"
