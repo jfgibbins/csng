@@ -185,6 +185,33 @@ fi
 vm_start_vm
 vm_wait_for_ip
 
+# Wait until Cloud-Init has completed before running guest configuration.
+cloud_init_result=""
+for attempt in {1..60}; do
+	if cloud_init_result="$(qm guest exec "$VMID" --timeout 0 -- /bin/bash -lc 'cloud-init status --wait' 2>/dev/null)"; then
+		if jq -e '.exitcode == 0' >/dev/null <<<"$cloud_init_result"; then
+			break
+		fi
+	fi
+	if (( attempt == 60 )); then
+		msg_error "Cloud-Init did not complete successfully in VM $VMID."
+		jq -r '.["err-data"] // .["out-data"] // empty' <<<"$cloud_init_result" >&2
+		exit 1
+	fi
+	sleep 5
+done
+
+# Start the smart-card socket and allow device discovery to settle.
+qm guest exec "$VMID" --timeout 0 -- /bin/systemctl start pcscd.socket >/dev/null
+qm guest exec "$VMID" --timeout 0 -- /bin/udevadm settle
+
+read -rsp "Enter HSM user PIN: " HSM_USER_PIN
+printf '\\n'
+[[ -n "$HSM_USER_PIN" ]] || {
+	msg_error "The HSM user PIN cannot be empty."
+	exit 1
+}
+
 # Supported key_type values:
 # RSA: rsa:1024, rsa:1536, rsa:2048, rsa:3072, rsa:4096
 # ECC: EC:secp192r1, EC:secp224r1, EC:secp256r1,
@@ -291,8 +318,8 @@ guest_result="$(
 					;;
 			esac
 
-			if pkcs11-tool --module "$module" \\
-				--login --pin "$pin" \\
+			if pkcs11-tool --module "$module" \
+				--login --pin "$pin" \
 				--list-objects --type privkey 2>/dev/null |
 				grep -Fq "label: $label"; then
 				echo "Already exists: $label"
@@ -300,8 +327,8 @@ guest_result="$(
 			fi
 
 			if [[ "$type" == AES ]] &&
-				pkcs11-tool --module "$module" \\
-					--login --pin "$pin" \\
+				pkcs11-tool --module "$module" \
+					--login --pin "$pin" \
 					--list-objects --type secrkey 2>/dev/null |
 					grep -Fq "label: $label"; then
 				echo "Already exists: $label"
@@ -310,11 +337,11 @@ guest_result="$(
 
 			echo "Generating $type $size ($purpose): $label"
 
-			pkcs11-tool --module "$module" \\
-				--login --pin "$pin" \\
-				"$keygen" \\
-				--key-type "$key_type" \\
-				--label "$label" \\
+			pkcs11-tool --module "$module" \
+				--login --pin "$pin" \
+				"$keygen" \
+				--key-type "$key_type" \
+				--label "$label" \
 				"${usage[@]}"
 			}
 
