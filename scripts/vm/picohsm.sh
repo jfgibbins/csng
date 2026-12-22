@@ -182,9 +182,6 @@ if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info >/dev/nul
 	display_cloud_init_info "$VMID" "$HN"
 fi
 
-vm_start_vm
-vm_wait_for_ip
-
 [[ -n "${HSM_USER_PIN:-}" ]] || {
 	msg_error "HSM_USER_PIN is not set."
 	exit 1
@@ -356,6 +353,7 @@ fi
 qm set "$VMID" --cicustom "$new_cicustom" >/dev/null
 qm cloudinit update "$VMID"
 
+# Attach all Cloud-Init configuration before the first boot.
 vm_start_vm
 vm_wait_for_ip
 
