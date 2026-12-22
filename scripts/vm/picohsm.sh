@@ -65,8 +65,7 @@ function default_settings() {
 
 	# Cloud-Init configuration
 	USE_CLOUD_INIT="yes"
-	CLOUDINIT_USER="ubuntu"
-	CLOUDINIT_PASSWORD="changeme"
+	CLOUDINIT_USER=root
 	CLOUDINIT_NETWORK_MODE="static"
 	CLOUDINIT_IP="10.0.4.90/8"
 	CLOUDINIT_GW="10.0.0.1"
@@ -120,15 +119,6 @@ virt-customize -q -a "$FILE" \
 	--upload "$PICO_PSK_FILE:/etc/stunnel/pkcs11-proxy.psk" \
 	--install usbutils,pcscd,pcsc-tools,opensc,libccid,p11-kit,polkitd,libpkcs11-proxy0,pkcs11-daemon,stunnel,build-essential,git,libssl-dev,autoconf,automake,libtool,pkg-config,libpcsclite-dev \
 	--run-command 'git clone https://github.com/CardContact/sc-hsm-embedded.git /tmp/sc-hsm-embedded && git -C /tmp/sc-hsm-embedded checkout --detach d840f2de15a9c767ffe1258984c75e1abac6bf53 && cd /tmp/sc-hsm-embedded && autoreconf -fi && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install && ldconfig && test -s /usr/local/lib/libsc-hsm-pkcs11.so && rm -rf /tmp/sc-hsm-embedded && apt-get purge -y build-essential git libssl-dev autoconf automake libtool pkg-config libpcsclite-dev && apt-get autoremove -y && apt-get clean' \
-	--run-command 'printf "%s\n" \
-		"polkit.addRule(function(action, subject) {" \
-		"    if (subject.user == \"ubuntu\" &&" \
-		"        (action.id == \"org.debian.pcsc-lite.access_pcsc\" ||" \
-		"         action.id == \"org.debian.pcsc-lite.access_card\")) {" \
-		"        return polkit.Result.YES;" \
-		"    }" \
-		"});" \
-		> /etc/polkit-1/rules.d/50-picohsm.rules' \
 	--run-command 'systemctl enable pcscd.socket' \
 	--run-command 'install -d -m 0755 -o root -g root /etc/stunnel && chown root:root /etc/stunnel/pkcs11-proxy.psk && chmod 0600 /etc/stunnel/pkcs11-proxy.psk && cat > /etc/stunnel/pkcs11-proxy.conf <<-"EOF"
 		foreground = yes
@@ -176,6 +166,7 @@ vm_resize_disk
 
 # Core reads CLOUDINIT_* variables, not the old CI_* names.
 vm_provision "$VMID"
+qm set "$VMID" --delete cipassword >/dev/null
 
 # Match the guest interface by MAC to avoid interface-renaming problems.
 setup_cloud_init_network_no_rename \
