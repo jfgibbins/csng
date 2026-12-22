@@ -204,8 +204,8 @@ HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe SSH CA U1"
 	"RSA|4096|encryption|OpenBao Seal"
 )
-qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "$HSM_USER_PIN" "${HSM_KEYS[@]}" <<-'GUEST_SCRIPT' |
-	jq -e '.exitcode == 0' >/dev/null
+guest_result="$(
+	qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "$HSM_USER_PIN" "${HSM_KEYS[@]}" <<-'GUEST_SCRIPT'
 	set -euo pipefail
 
 	module="/usr/local/lib/libsc-hsm-pkcs11.so"
@@ -320,5 +320,8 @@ qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "$HSM_USER_PIN
 	generate_key "$type" "$size" "$purpose" "$label"
 	done
 GUEST_SCRIPT
-	vm_print_summary
+)"
+jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
+
+vm_print_summary
 vm_finish
