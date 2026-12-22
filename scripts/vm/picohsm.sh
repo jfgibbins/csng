@@ -183,13 +183,22 @@ fi
 vm_start_vm
 vm_wait_for_ip
 
-# Confirm Cloud-Init completed before running guest configuration.
-cloud_init_result="$(qm guest exec "$VMID" --timeout 0 -- /bin/bash -lc 'cloud-init status' 2>/dev/null)" || {
-	msg_error "Unable to query Cloud-Init status in VM $VMID."
-	exit 1
-}
-if ! jq -e '.exitcode == 0' >/dev/null <<<"$cloud_init_result"; then
-	msg_error "Cloud-Init did not complete successfully in VM $VMID."
+# Wait for Cloud-Init to finish before running guest configuration.
+cloud_init_result=""
+cloud_init_done=0
+for attempt in {1..60}; do
+	if cloud_init_result="$(qm guest exec "$VMID" --timeout 30 -- /bin/bash -c 'cloud-init status' 2>/dev/null)" &&
+		jq -e '.exitcode == 0 and (."out-data" | test("status: done"))' >/dev/null <<<"$cloud_init_result"; then
+		cloud_init_done=1
+		break
+	fi
+
+	if (( attempt < 60 )); then
+		sleep 5
+	fi
+done
+if (( ! cloud_init_done )); then
+	msg_error "Cloud-Init did not complete within 5 minutes in VM $VMID."
 	jq -r '."err-data" // ."out-data" // empty' <<<"$cloud_init_result" >&2
 	exit 1
 fi
