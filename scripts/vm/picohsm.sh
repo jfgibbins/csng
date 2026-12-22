@@ -3,8 +3,8 @@
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 
-COMMUNITY_SCRIPTS_URL="https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"
-source <(curl -fsSL "https://raw.githubusercontent.com/community-scripts/core/main/pve/vm-core.func")
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
+source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
 load_functions
 VM_UNATTENDED=1
 
@@ -36,7 +36,6 @@ PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
 : >"$PICO_PSK_FILE"
 for identity in ucm-root openbao ucm-intermediate; do
 	key_file="$SECRETS_DIR/${identity}.psk"
-	# printf '%s:' "$identity" >> "$PICO_PSK_FILE"
 	tr -d '\r\n' <"$key_file" >>"$PICO_PSK_FILE"
 	printf '\n' >>"$PICO_PSK_FILE"
 done
