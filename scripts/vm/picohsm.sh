@@ -188,7 +188,7 @@ cloud_init_result=""
 cloud_init_done=0
 for attempt in {1..60}; do
 	if cloud_init_result="$(qm guest exec "$VMID" --timeout 30 -- /bin/bash -c 'cloud-init status' 2>/dev/null)" &&
-		jq -e '."out-data" as $out | ($out | test("status: done")) and (($out | capture("errors:\\n(?<errors>.*?)(?:\\nrecoverable_errors:|$)"; "s").errors // "") | test("^[[:space:]]*$"))' >/dev/null <<<"$cloud_init_result"; then
+		jq -e '."out-data" | test("status: done") and test("errors: \\[\\]")' >/dev/null <<<"$cloud_init_result"; then
 		cloud_init_done=1
 		break
 	fi
