@@ -325,7 +325,12 @@ guest_result="$(
 		GUEST_SCRIPT
 	} | qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -c 'IFS= read -r HSM_USER_PIN; export HSM_USER_PIN; exec /bin/bash -s -- "$@"' picohsm-keygen "${HSM_KEYS[@]}"
 )"
-jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
+if ! jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"; then
+	jq -r '"Guest key generation failed (exit code: " + (.exitcode | tostring) + ")"' <<<"$guest_result" >&2
+	jq -r '."err-data" // empty' <<<"$guest_result" >&2
+	jq -r '."out-data" // empty' <<<"$guest_result" >&2
+	exit 1
+fi
 
 vm_print_summary
 vm_finish
