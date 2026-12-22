@@ -205,7 +205,7 @@ HSM_KEYS=(
 	"RSA|4096|encryption|OpenBao Seal"
 )
 GUEST_SCRIPT_FILE="$TEMP_DIR/picohsm-keygen.sh"
-printf 'pin=%q\\n' "$HSM_USER_PIN" >"$GUEST_SCRIPT_FILE"
+printf 'pin=%q\n' "$HSM_USER_PIN"
 cat >>"$GUEST_SCRIPT_FILE" <<-'GUEST_SCRIPT'
 	set -euo pipefail
 
@@ -324,7 +324,6 @@ chmod 600 "$GUEST_SCRIPT_FILE"
 guest_result="$(
 	qm guest exec "$VMID" --pass-stdin --timeout 0 -- /bin/bash -s -- "${HSM_KEYS[@]}" <"$GUEST_SCRIPT_FILE"
 )"
-jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
 jq -e '.exitcode == 0' >/dev/null <<<"$guest_result"
 
 vm_print_summary
