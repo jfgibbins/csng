@@ -9,6 +9,11 @@
 : "${PKCS11_PROXY_MODULE_NAME:=picohsm-proxy}"
 : "${PKCS11_PROXY_MODULE_FILE:=/etc/pkcs11/modules/${PKCS11_PROXY_MODULE_NAME}.module}"
 
+: "${PKCS11_DAEMON_NAME:=pkcs11-daemon}"
+: "${PKCS11_DAEMON_SOCKET:=tcp://127.0.0.1:2346}"
+: "${PKCS11_DAEMON_MODULE:=/usr/local/lib/libsc-hsm-pkcs11.so}"
+: "${PKCS11_DAEMON_SERVICE_FILE:=/etc/systemd/system/${PKCS11_DAEMON_NAME}.service}"
+
 # ------------------------------------------------------------------------------
 # RUNTIME STATE
 # ------------------------------------------------------------------------------
@@ -17,12 +22,17 @@
 _PKCS11_SERVICE_LOADED=1
 
 # ------------------------------------------------------------------------------
-# REFERENCE
+# REFERENCES
 # ------------------------------------------------------------------------------
 
 pkcs11_reference() {
 	pkcs11_install
 	pkcs11_configure
+}
+
+pkcs11_daemon_reference() {
+	pkcs11_daemon_install
+	pkcs11_daemon_configure
 }
 
 # endregion
@@ -40,6 +50,12 @@ pkcs11_install() {
 	msg_info "Installing PKCS#11 libraries"
 	pkg_install opensc p11-kit p11-kit-modules libpkcs11-proxy0
 	msg_ok "PKCS#11 libraries installed"
+}
+
+pkcs11_daemon_install() {
+	msg_info "Installing PKCS#11 daemon"
+	pkg_install pkcs11-daemon
+	msg_ok "PKCS#11 daemon installed"
 }
 
 # ------------------------------------------------------------------------------
@@ -64,6 +80,30 @@ EOF
 	chmod 0644 "${PKCS11_PROXY_MODULE_FILE}"
 
 	msg_ok "Configured PKCS#11 proxy module"
+}
+
+pkcs11_daemon_configure() {
+	cat > "${PKCS11_DAEMON_SERVICE_FILE}" << EOF
+[Unit]
+Description=PKCS#11 daemon
+Wants=network-online.target pcscd.socket
+After=network-online.target pcscd.socket
+
+[Service]
+Type=simple
+Environment=PKCS11_DAEMON_SOCKET=${PKCS11_DAEMON_SOCKET}
+ExecStart=/usr/bin/pkcs11-daemon ${PKCS11_DAEMON_MODULE}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+	systemctl daemon-reload
+	systemctl enable --now "${PKCS11_DAEMON_NAME}.service"
+
+	msg_ok "Configured PKCS#11 daemon"
 }
 
 # endregion
