@@ -87,11 +87,7 @@ ct_tag() {
 }
 
 ct_app() {
-	local -n app_array="$1"
-	local -n svc_array="$2"
-	local -n lib_array="$3"
-
-	declare -g -a APP_ARGS=("${app_array[@]}")
-	declare -g -a SVC_ARGS=("${svc_array[@]}")
-	declare -g -a LIB_ARGS=("${lib_array[@]}")
+	declare -gn APP_ARGS="$1"
+	declare -gn SVC_ARGS="$2"
+	declare -gn LIB_ARGS="$3"
 }
