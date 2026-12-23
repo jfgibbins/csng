@@ -39,9 +39,9 @@ csng_apps() {
 		(("${#APP_ARGS[@]}")) || return 0
 
 		rootfs="$(pct config "$var_ctid" |
-			sed -n 's/^rootfs: //p')"
+			sed -n 's/^rootfs: //p')" || return 1
 		rootfs="${rootfs%%,*}"
-		rootfs="$(pvesm path "$rootfs")"
+		rootfs="$(pvesm path "$rootfs")" || return 1
 
 		for app in "${APP_ARGS[@]}"; do
 			src="${CSNG_APP_DIR}/${app}"
@@ -51,11 +51,11 @@ csng_apps() {
 				return 1
 			}
 
-			mkdir -p "${rootfs}/tmp/${app}"
-			cp -LR "${src}/." "${rootfs}/tmp/${app}/"
+			mkdir -p "${rootfs}/tmp/${app}" || return 1
+			cp -LR "${src}/." "${rootfs}/tmp/${app}/" || return 1
 		done
 	}
 
-	_cs_bootstrap "${SVC_ARGS[@]}" "${LIB_ARGS[@]}"
+	_cs_bootstrap "${SVC_ARGS[@]}" "${LIB_ARGS[@]}" || return $?
 	_csng_stage
 }
