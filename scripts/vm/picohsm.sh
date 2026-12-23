@@ -182,9 +182,6 @@ if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info > /dev/nu
 	display_cloud_init_info "$VMID" "$HN"
 fi
 
-vm_start_vm
-vm_wait_for_ip
-
 [[ -n "${HSM_USER_PIN:-}" ]] || {
 	msg_error "HSM_USER_PIN is not set."
 	exit 1
