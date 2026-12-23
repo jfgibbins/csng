@@ -4,7 +4,7 @@ INITIAL_ADMIN_PASSWORD="${CSNG_ADMIN_LONG_PASSWORD}"
 # HTTPS_PORT="443"
 
 msg_info "Installing UCM with PicoHSM SUNET PKCS#11 proxy access"
-pkg_install curl ca-certificates opensc p11-kit p11-kit-modules libpkcs11-proxy0 stunnel4
+pkg_install curl ca-certificates
 
 fetch_and_deploy_gh_release \
 	"ucm" \
@@ -16,36 +16,6 @@ UCM_HOME="$(getent passwd ucm | cut -d: -f6)"
 	msg_error "Unexpected UCM service home: $UCM_HOME"
 	exit 1
 }
-
-PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | awk '/\/libpkcs11-proxy\.so([.][0-9]+)*$/ && !found {print; found=1}' || true)"
-[[ -n "$PROXY_MODULE" && -s "$PROXY_MODULE" ]] || {
-	msg_error "SUNET PKCS#11 proxy module was not installed"
-	exit 1
-}
-
-PSK_FILE="/etc/stunnel/ucm-root.psk"
-
-install -d -m 0755 /etc/stunnel /etc/pkcs11/modules
-
-# The stack provisions the existing bootstrap PSK after both CTs are built.
-# Never generate, replace, or rewrite this identity key.
-cat > /etc/stunnel/pkcs11-proxy.conf << EOF
-foreground = yes
-client = yes
-
-[pkcs11-proxy]
-accept = 127.0.0.1:2345
-connect = picohsm.greywolfe.gw:2345
-PSKsecrets = ${PSK_FILE}
-PSKidentity = ucm-root
-sslVersionMin = TLSv1.3
-EOF
-chmod 0644 /etc/stunnel/pkcs11-proxy.conf
-
-cat > /etc/pkcs11/modules/picohsm-proxy.module << EOF
-module: ${PROXY_MODULE}
-EOF
-chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 
 [[ -f /etc/ucm/ucm.env ]] || {
 	msg_error "UCM environment file was not created: /etc/ucm/ucm.env"
@@ -83,14 +53,6 @@ if grep -q '^PKCS11_PROXY_SOCKET=' /etc/ucm/ucm.env; then
 	sed -i 's|^PKCS11_PROXY_SOCKET=.*$|PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345|' /etc/ucm/ucm.env
 else
 	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >> /etc/ucm/ucm.env
-fi
-
-# The host-side CT script provisions the existing PSK after container
-# creation. Enable the tunnel here; the CT script starts it after pct push.
-if [[ -s "$PSK_FILE" ]]; then
-	systemctl enable --now stunnel@pkcs11-proxy.service
-else
-	systemctl enable stunnel@pkcs11-proxy.service
 fi
 
 systemctl enable --now -q ucm
