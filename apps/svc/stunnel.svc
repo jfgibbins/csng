@@ -31,11 +31,11 @@ stunnel_reference() {
 	: "${STUNNEL_RESTART_UNIT:=stunnel-${service}-restart.service}"
 	: "${STUNNEL_SECTION:=${service}}"
 	: "${STUNNEL_PORT:=2345}"
-	: "${STUNNEL_ACCEPT:=127.0.0.1:${STUNNEL_PORT}}"
 	: "${STUNNEL_TLS_MIN_VERSION:=TLSv1.3}"
 
 	case "${STUNNEL_ROLE}" in
 		client)
+			: "${STUNNEL_ACCEPT:=127.0.0.1:${STUNNEL_PORT}}"
 			: "${STUNNEL_HOST:?Client role requires STUNNEL_HOST}"
 			: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:${STUNNEL_PORT}}"
 			: "${STUNNEL_PSK_IDENTITY:?Client role requires STUNNEL_PSK_IDENTITY}"
