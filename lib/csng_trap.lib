@@ -57,9 +57,10 @@ _csng_debug_trap() {
 				;;
 
 			configure_additional_devices)
-				msg_ok "Configuring additional devices, bind mounts, and files" >&2
+				msg_ok "Configuring additional devices, bind mounts, files, and application files" >&2
 				csng_configure_bind_mounts
 				csng_configure_file_mounts
+				_csng_stage
 				;;
 
 			start_install_timer)
