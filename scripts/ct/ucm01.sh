@@ -8,6 +8,8 @@ ct_resources 1 2
 ct_storage secure-lxc
 ct_tag infra ca
 
+APP_ARGS=(ucm)
+
 # Service accounts
 create_service_account ucm 1600 "ucm daemon"
 

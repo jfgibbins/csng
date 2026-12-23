@@ -51,7 +51,8 @@ csng_apps() {
 				fi
 
 				mkdir -p "${rootfs}/tmp/${app}"
-				cp -LR "${src}/." "${rootfs}/tmp/${app}/"
+				cp -LR "${src}/." "${rootfs}/root/${app}/"
+				chown -R 100000:100000 "${rootfs}/root/${app}"
 			done
 		fi
 	}

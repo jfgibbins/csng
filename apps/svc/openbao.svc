@@ -1,0 +1,782 @@
+# ==============================================================================
+# region SERVICE DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# REQUIRED CONFIGURATION
+# ------------------------------------------------------------------------------
+
+# Organizational identity
+# DNS namespaces
+# BACKEND_TLD: internal host-to-host direct service communication
+# PUBLIC_TLD: public/reverse-proxy UI endpoints (e.g. via Nginx reverse proxy)
+: "${ORG_DOMAIN:?Must be configured}"
+: "${PUBLIC_TLD:?Must be configured}"
+: "${BACKEND_TLD:?Must be configured}"
+
+# Service node identities
+: "${OPENBAO_NODE_NAME:?Must be configured}"
+: "${OPENBAO_DOMAIN:?Must be configured}"
+
+# OpenBao intermediate CA identity
+: "${OPENBAO_PKI_MOUNT:?Must be configured}"
+: "${OPENBAO_INTERMEDIATE_CA_NAME:?Must be configured}"
+: "${OPENBAO_INTERMEDIATE_CA_COMMON_NAME:?Must be configured}"
+: "${OPENBAO_INTERMEDIATE_CA_ORGANIZATION:?Must be configured}"
+: "${OPENBAO_INTERMEDIATE_CA_ORG_UNIT:?Must be configured}"
+: "${OPENBAO_INTERMEDIATE_CA_COUNTRY:?Must be configured}"
+
+# ------------------------------------------------------------------------------
+# DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${OPENBAO_AUDIT_ENABLED:=true}"
+: "${OPENBAO_UI_ENABLED:=true}"
+
+# ------------------------------------------------------------------------------
+# RUNTIME STATE
+# ------------------------------------------------------------------------------
+
+function openbao_init {
+	OPENBAO_FQDN="${OPENBAO_DOMAIN}.${ORG_DOMAIN}.${PUBLIC_TLD}"
+	OPENBAO_BACKEND_FQDN="${OPENBAO_NODE_NAME}.${ORG_DOMAIN}.${BACKEND_TLD}"
+}
+
+# ------------------------------------------------------------------------------
+# INTERNAL DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+OPENBAO_OPT="${OPENBAO_OPT:-/opt/openbao}"
+OPENBAO_CONFIG="${OPENBAO_CONFIG:-/etc/openbao}"
+OPENBAO_DATA="${OPENBAO_DATA:-/opt/openbao/data}"
+OPENBAO_HCL="${OPENBAO_HCL:-${OPENBAO_CONFIG}/openbao.hcl}"
+OPENBAO_PKI="${OPENBAO_PKI:-${OPENBAO_CONFIG}/pki}"
+
+# Persistent bootstrap credentials (stored in persistent /etc/openbao directory)
+OPENBAO_INIT="${OPENBAO_INIT:-${OPENBAO_CONFIG}/bootstrap.json}"
+
+OPENBAO_CSR="${OPENBAO_CSR:-${OPENBAO_PKI}/infrastructure-intermediate.csr}"
+OPENBAO_SIGNED_CA="${OPENBAO_SIGNED_CA:-${OPENBAO_PKI}/infrastructure-intermediate.crt}"
+OPENBAO_ROOT_CA="${OPENBAO_ROOT_CA:-${OPENBAO_PKI}/root-ca.crt}"
+OPENBAO_ISSUER_ID_FILE="${OPENBAO_ISSUER_ID_FILE:-${OPENBAO_PKI}/infrastructure-intermediate.issuer}"
+
+OPENBAO_UNSEAL_SCRIPT="${OPENBAO_UNSEAL_SCRIPT:-/usr/local/sbin/openbao-unseal}"
+OPENBAO_SYSTEMD_DROPIN="${OPENBAO_SYSTEMD_DROPIN:-/etc/systemd/system/openbao.service.d/override.conf}"
+
+OPENBAO_PKI_MOUNT="${OPENBAO_PKI_MOUNT:-pki_int}"
+OPENBAO_NODE_NAME="${OPENBAO_NODE_NAME:-openbao-01}"
+OPENBAO_UI_ENABLED="${OPENBAO_UI_ENABLED:-true}"
+OPENBAO_AUDIT_ENABLED="${OPENBAO_AUDIT_ENABLED:-true}"
+OPENBAO_VERSION="${OPENBAO_VERSION:-latest}"
+
+OPENBAO_FQDN="${OPENBAO_FQDN:-openbao.${ORG_DOMAIN:-greywolfe}.${PUBLIC_TLD:-gw}}"
+OPENBAO_BACKEND_FQDN="${OPENBAO_BACKEND_FQDN:-${OPENBAO_NODE_NAME}.${ORG_DOMAIN:-greywolfe}.${BACKEND_TLD:-svc}}"
+
+BAO_ADDR="${BAO_ADDR:-http://127.0.0.1:8200}"
+OPENBAO_ISSUER_ID="${OPENBAO_ISSUER_ID:-}"
+OPENBAO_LIFECYCLE=""
+
+CA_ROOT_USER="${CA_ROOT_USER:-root}"
+CA_ROOT_IP="${CA_ROOT_IP:-10.0.0.50}"
+CA_ROOT_DIR="${CA_ROOT_DIR:-/root/csng/ca}"
+
+# ------------------------------------------------------------------------------
+# REFERENCE
+# ------------------------------------------------------------------------------
+
+openbao_reference() {
+	openbao_install
+	openbao_prepare
+	openbao_initialize
+	openbao_ca
+	openbao_configure
+	openbao_verify
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region FUNCTION DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# INSTALL
+# ------------------------------------------------------------------------------
+
+openbao_install() {
+	local OPENBAO_PREREQS=(curl jq openssl ca-certificates gnupg
+		lsb-release openssh-client sshpass)
+	local OPENBAO_PACKAGE=(
+		"openbao"
+		"openbao/openbao"
+		"binary"
+		"${OPENBAO_VERSION}"
+		"/opt/openbao"
+		"openbao_*_linux_$(arch_resolve).deb"
+	)
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREREQUISITES
+	_openbao_prerequisites() {
+		msg_info "Installing OpenBao prerequisites"
+		$STD pkg_install "${OPENBAO_PREREQS[@]}"
+		msg_ok "OpenBao prerequisites installed"
+	}
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREPERATION
+	_openbao_prepare() { :; }
+
+	_openbao_prerequisites
+	_openbao_prepare
+
+	msg_info "Installing OpenBao binary"
+
+	fetch_and_deploy_gh_release "${OPENBAO_PACKAGE[@]}"
+
+	command -v bao > /dev/null || {
+		msg_error "OpenBao binary was not installed"
+		return 1
+	}
+
+	msg_custom "🔐" "${YW}" "$(bao version)"
+	msg_ok "OpenBao binary installed"
+}
+
+# ------------------------------------------------------------------------------
+# LIFECYCLE DETECTION (REINCARNATION VS BOOTSTRAP)
+# ------------------------------------------------------------------------------
+
+openbao_detect_lifecycle() {
+	# Migrate legacy /root credentials if present and persistent target is missing
+	if [[ ! -s "${OPENBAO_INIT}" && -s "/root/svc-boot-bootstrap.json" ]]; then
+		cp "/root/svc-boot-bootstrap.json" "${OPENBAO_INIT}"
+		chmod 0600 "${OPENBAO_INIT}"
+	fi
+
+	if [[ -d "${OPENBAO_DATA}" ]] &&
+		find "${OPENBAO_DATA}" -mindepth 1 -print -quit 2> /dev/null | grep -q . &&
+		[[ -s "${OPENBAO_INIT}" ]]; then
+		OPENBAO_LIFECYCLE="reincarnate"
+	else
+		OPENBAO_LIFECYCLE="bootstrap"
+	fi
+
+	export OPENBAO_LIFECYCLE
+}
+
+# ------------------------------------------------------------------------------
+# PREPARE
+# ------------------------------------------------------------------------------
+
+openbao_prepare() {
+	msg_info "Preparing OpenBao storage and configuration"
+
+	getent group openbao > /dev/null || groupadd --system openbao
+
+	if ! id openbao > /dev/null 2>&1; then
+		useradd --system \
+			--gid openbao \
+			--home-dir "${OPENBAO_CONFIG}" \
+			--no-create-home \
+			--shell /usr/sbin/nologin \
+			openbao
+	fi
+
+	install -d -o root -g openbao -m 0750 "${OPENBAO_CONFIG}"
+	install -d -o openbao -g openbao -m 0750 "${OPENBAO_OPT}"
+	install -d -o root -g openbao -m 0750 "${OPENBAO_PKI}"
+	install -d -o openbao -g openbao -m 0750 /var/lib/openbao/certmagic
+	if [[ "${OPENBAO_AUDIT_ENABLED}" == "true" ]]; then
+		install -d -o openbao -g openbao -m 0750 /var/log/openbao
+		touch /var/log/openbao/audit.log
+		chown openbao:openbao /var/log/openbao/audit.log
+		chmod 0600 /var/log/openbao/audit.log
+	fi
+
+	openbao_detect_lifecycle
+
+	# If reincarnating with existing production HCL (ACME or static TLS), retain it
+	if [[ "${OPENBAO_LIFECYCLE}" == "reincarnate" && -s "${OPENBAO_HCL}" ]] &&
+		grep -Fq 'tls_acme_ca_directory' "${OPENBAO_HCL}"; then
+		BAO_ADDR="https://${OPENBAO_FQDN}:8200"
+	else
+		# Initial bootstrap listener on loopback HTTP
+		cat > "${OPENBAO_HCL}" <<- EOF
+			ui = ${OPENBAO_UI_ENABLED}
+			api_addr = "http://127.0.0.1:8200"
+			cluster_addr = "https://127.0.0.1:8201"
+
+			storage "raft" {
+				path = "${OPENBAO_DATA}"
+				node_id = "${OPENBAO_NODE_NAME}"
+			}
+
+			listener "tcp" {
+				address = "127.0.0.1:8200"
+				tls_disable = true
+			}
+		EOF
+		chown root:openbao "${OPENBAO_HCL}"
+		chmod 0640 "${OPENBAO_HCL}"
+		BAO_ADDR="http://127.0.0.1:8200"
+	fi
+
+	export BAO_ADDR
+	openbao_api_init
+
+	msg_ok "OpenBao storage and configuration prepared"
+}
+
+# ------------------------------------------------------------------------------
+# UNSEAL HELPER
+# ------------------------------------------------------------------------------
+
+openbao_configure_auto_unseal() {
+	msg_info "Configuring OpenBao automatic unseal helper"
+
+	install -D -o root -g root -m 0750 /dev/null "${OPENBAO_UNSEAL_SCRIPT}"
+
+	cat > "${OPENBAO_UNSEAL_SCRIPT}" <<- EOF
+		#!/usr/bin/env bash
+		set -euo pipefail
+
+		INIT_FILE="${OPENBAO_INIT}"
+
+		CURL_ARGS=(
+			--silent --show-error --fail
+			--max-time 3
+		)
+
+		STATUS_JSON=""
+		BAO_ADDR=""
+
+		# Production uses the dedicated localhost listener.
+		# Initial bootstrap still uses the original loopback listener.
+		for candidate in \
+			"http://127.0.0.1:8202" \
+			"http://127.0.0.1:8200"; do
+
+			STATUS_JSON="\$(curl "\${CURL_ARGS[@]}" \
+				"\${candidate}/v1/sys/seal-status" 2>/dev/null || true)"
+
+			if [[ -n "\${STATUS_JSON}" ]]; then
+				BAO_ADDR="\${candidate}"
+				break
+			fi
+
+			sleep 1
+		done
+
+		[[ -n "\${STATUS_JSON}" ]] || exit 1
+
+		[[ "\$(jq -r '.initialized // false' <<<"\${STATUS_JSON}")" == "true" ]] || exit 0
+		[[ "\$(jq -r '.sealed // true' <<<"\${STATUS_JSON}")" == "true" ]] || exit 0
+		[[ -s "\${INIT_FILE}" ]] || exit 1
+
+		UNSEAL_KEY="\$(jq -er '.unseal_keys_b64[0]' "\${INIT_FILE}")"
+
+		RESPONSE="\$(
+			jq -nc --arg key "\${UNSEAL_KEY}" '{key:\$key}' |
+				curl "\${CURL_ARGS[@]}" \
+					--request PUT \
+					--header 'Content-Type: application/json' \
+					--data-binary @- \
+					"\${BAO_ADDR}/v1/sys/unseal"
+		)"
+
+		jq -e '.sealed == false' <<<"\${RESPONSE}" >/dev/null
+	EOF
+
+	chmod 0750 "${OPENBAO_UNSEAL_SCRIPT}"
+
+	install -d -m 0755 "$(dirname "${OPENBAO_SYSTEMD_DROPIN}")"
+
+	cat > "${OPENBAO_SYSTEMD_DROPIN}" <<- EOF
+		[Service]
+		ExecStartPost=+${OPENBAO_UNSEAL_SCRIPT}
+		CapabilityBoundingSet=CAP_SYSLOG CAP_NET_BIND_SERVICE
+		     AmbientCapabilities=CAP_NET_BIND_SERVICE
+	EOF
+
+	chmod 0644 "${OPENBAO_SYSTEMD_DROPIN}"
+
+	msg_ok "OpenBao automatic unseal helper configured"
+}
+
+# ------------------------------------------------------------------------------
+# INITIALIZE / REINCARNATE
+# ------------------------------------------------------------------------------
+
+openbao_initialize() {
+	msg_info "Starting OpenBao daemon"
+
+	# Initial bootstrap runs on loopback HTTP; ensure no CA cert is expected yet
+	if [[ "${OPENBAO_LIFECYCLE}" != "reincarnate" ]]; then
+		BAO_ADDR="http://127.0.0.1:8200"
+		export BAO_ADDR
+		openbao_api_init
+	fi
+
+	$STD systemctl enable openbao
+	$STD systemctl restart openbao
+
+	openbao_wait_api 60 || {
+		msg_error "OpenBao daemon did not respond"
+		journalctl -u openbao -n 50 --no-pager || true
+		return 1
+	}
+
+	local status initialized sealed init_tmp
+	status="$(bao status -format=json 2> /dev/null || true)"
+	initialized="$(jq -r '.initialized // false' <<< "${status}")"
+
+	if [[ "${initialized}" != "true" ]]; then
+		if [[ "${OPENBAO_LIFECYCLE}" == "reincarnate" ]]; then
+			msg_error "Reincarnation failed: persistent data found but OpenBao reports uninitialized"
+			return 1
+		fi
+
+		init_tmp="$(mktemp "${OPENBAO_INIT}.XXXXXX")"
+		if ! (umask 077 && bao operator init -key-shares=1 -key-threshold=1 -format=json > "${init_tmp}"); then
+			rm -f "${init_tmp}"
+			msg_error "OpenBao operator init failed"
+			return 1
+		fi
+
+		chmod 0600 "${init_tmp}"
+		mv "${init_tmp}" "${OPENBAO_INIT}"
+	fi
+
+	[[ -s "${OPENBAO_INIT}" ]] || {
+		msg_error "OpenBao bootstrap credentials (${OPENBAO_INIT}) are missing"
+		return 1
+	}
+
+	BAO_UNSEAL_KEY="$(jq -er '.unseal_keys_b64[0]' "${OPENBAO_INIT}")"
+	BAO_TOKEN="$(jq -er '.root_token' "${OPENBAO_INIT}")"
+	export BAO_TOKEN
+
+	status="$(bao status -format=json 2> /dev/null || true)"
+	sealed="$(jq -r '.sealed // true' <<< "${status}")"
+
+	if [[ "${sealed}" == "true" ]]; then
+		$STD bao operator unseal "${BAO_UNSEAL_KEY}"
+	fi
+
+	$STD bao status
+	msg_ok "OpenBao initialized and unsealed"
+}
+
+# ------------------------------------------------------------------------------
+# INTERMEDIATE CA ISSUANCE AND RECONCILIATION
+# ------------------------------------------------------------------------------
+
+openbao_ca() {
+	msg_info "Reconciling OpenBao intermediate PKI"
+
+	# Enable PKI secrets engine if absent
+	local mounts
+	mounts="$(bao secrets list -format=json 2> /dev/null || echo '{}')"
+	if ! jq -e --arg mount "${OPENBAO_PKI_MOUNT}/" 'has($mount)' <<< "${mounts}" > /dev/null; then
+		bao secrets enable -path="${OPENBAO_PKI_MOUNT}" pki
+	fi
+
+	$STD bao secrets tune -max-lease-ttl=87600h "${OPENBAO_PKI_MOUNT}"
+
+	# If reincarnating and the CA files already exist and verify, reuse them directly
+	if [[ -s "${OPENBAO_SIGNED_CA}" && -s "${OPENBAO_ROOT_CA}" && -s "${OPENBAO_ISSUER_ID_FILE}" ]]; then
+		if openssl verify -CAfile "${OPENBAO_ROOT_CA}" "${OPENBAO_SIGNED_CA}" > /dev/null 2>&1; then
+			OPENBAO_ISSUER_ID="$(< "${OPENBAO_ISSUER_ID_FILE}")"
+			export OPENBAO_ISSUER_ID
+			msg_ok "Reincarnated existing intermediate CA: ${OPENBAO_ISSUER_ID}"
+			return 0
+		fi
+	fi
+
+	# Generate CSR if missing
+	if [[ ! -s "${OPENBAO_CSR}" ]]; then
+		local csr_tmp
+		csr_tmp="$(mktemp "${OPENBAO_PKI}/.csr.XXXXXX")"
+
+		local ca_cn="${OPENBAO_INTERMEDIATE_CA_COMMON_NAME:-${OPENBAO_INTERMEDIATE_CA_NAME:-Greywolfe Infrastructure Intermediate CA X1}}"
+		local ca_org="${OPENBAO_INTERMEDIATE_CA_ORGANIZATION:-Greywolfe}"
+
+		bao write -format=json \
+			"${OPENBAO_PKI_MOUNT}/intermediate/generate/internal" \
+			common_name="${ca_cn}" \
+			organization="${ca_org}" \
+			key_type=rsa \
+			key_bits=4096 \
+			> /tmp/openbao-response.json
+
+		printf 'bao exit: %s\n' "$?"
+
+		jq -er '.data.csr' /tmp/openbao-response.json > "${csr_tmp}"
+
+		grep -q 'BEGIN CERTIFICATE REQUEST' "${csr_tmp}" || {
+			rm -f "${csr_tmp}"
+			msg_error "OpenBao CSR generation failed"
+			return 1
+		}
+
+		chown root:openbao "${csr_tmp}"
+		chmod 0640 "${csr_tmp}"
+		mv "${csr_tmp}" "${OPENBAO_CSR}"
+	fi
+
+	local ca_root_request="${CA_ROOT_DIR}/requests/infrastructure-intermediate.csr"
+	local ca_root_cert="${CA_ROOT_DIR}/certs/infrastructure-intermediate.crt"
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e scp \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=no \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${OPENBAO_CSR}" \
+		"${CA_ROOT_USER}@${CA_ROOT_IP}:${ca_root_request}"
+
+	local ca_root_passphrase_b64
+	ca_root_passphrase_b64="$(printf '%s' "${CA_ROOT_PASSPHRASE}" | base64 -w 0)"
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e ssh \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=no \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${CA_ROOT_USER}@${CA_ROOT_IP}" \
+		"CA_ROOT_DIR='${CA_ROOT_DIR}' CA_ROOT_REQUEST='${ca_root_request}' CA_ROOT_CERT='${ca_root_cert}' CA_ROOT_PASSPHRASE_B64='${ca_root_passphrase_b64}' bash -s" <<- 'REMOTE'
+			set -euo pipefail
+
+			CA_ROOT_PASSPHRASE="$(printf '%s' "${CA_ROOT_PASSPHRASE_B64}" | base64 -d)"
+			export CA_ROOT_PASSPHRASE
+
+			openssl req -in "${CA_ROOT_REQUEST}" -verify -noout
+
+			CSR_PUB="$(openssl req -in "${CA_ROOT_REQUEST}" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+			CERT_PUB=""
+			if [[ -s "${CA_ROOT_CERT}" ]]; then
+				CERT_PUB="$(openssl x509 -in "${CA_ROOT_CERT}" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+			fi
+
+			if [[ "${CSR_PUB}" != "${CERT_PUB}" ]]; then
+				CERT_TMP="$(mktemp "${CA_ROOT_CERT}.XXXXXX")"
+				trap 'rm -f "${CERT_TMP}"' EXIT
+
+				openssl ca \
+					-config "${CA_ROOT_DIR}/ca-issuance.cnf" \
+					-extensions intermediate_ca \
+					-in "${CA_ROOT_REQUEST}" \
+					-out "${CERT_TMP}" \
+					-notext -batch \
+					-passin env:CA_ROOT_PASSPHRASE
+
+				openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "${CERT_TMP}"
+				mv -f "${CERT_TMP}" "${CA_ROOT_CERT}"
+				trap - EXIT
+			fi
+
+			openssl verify -CAfile "${CA_ROOT_DIR}/root-ca.crt" "${CA_ROOT_CERT}"
+		REMOTE
+
+	local signed_tmp="${OPENBAO_SIGNED_CA}.tmp.$$"
+	local root_tmp="${OPENBAO_ROOT_CA}.tmp.$$"
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e scp \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=no \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${CA_ROOT_USER}@${CA_ROOT_IP}:${ca_root_cert}" \
+		"${signed_tmp}"
+
+	SSHPASS="${CSNG_ADMIN_PASSWORD}" sshpass -e scp \
+		-o BatchMode=no \
+		-o StrictHostKeyChecking=no \
+		-o PreferredAuthentications=password \
+		-o PubkeyAuthentication=no \
+		"${CA_ROOT_USER}@${CA_ROOT_IP}:${CA_ROOT_DIR}/root-ca.crt" \
+		"${root_tmp}"
+
+	openssl verify -CAfile "${root_tmp}" "${signed_tmp}" || {
+		rm -f "${signed_tmp}" "${root_tmp}"
+		msg_error "Signed intermediate does not verify against Root CA"
+		return 1
+	}
+
+	install -o root -g openbao -m 0640 "${signed_tmp}" "${OPENBAO_SIGNED_CA}"
+	install -o root -g openbao -m 0640 "${root_tmp}" "${OPENBAO_ROOT_CA}"
+	rm -f "${signed_tmp}" "${root_tmp}"
+
+	# Import signed certificate into OpenBao
+	local import_resp
+	import_resp="$(bao write -format=json "${OPENBAO_PKI_MOUNT}/intermediate/set-signed" certificate=@"${OPENBAO_SIGNED_CA}")"
+	OPENBAO_ISSUER_ID="$(jq -r '.data.imported_issuers[0] // empty' <<< "${import_resp}")"
+
+	if [[ -z "${OPENBAO_ISSUER_ID}" ]]; then
+		OPENBAO_ISSUER_ID="$(bao list -format=json "${OPENBAO_PKI_MOUNT}/issuers" | jq -r '.[0] // empty')"
+	fi
+
+	[[ -n "${OPENBAO_ISSUER_ID}" ]] || {
+		msg_error "Failed to resolve OpenBao intermediate issuer ID"
+		return 1
+	}
+
+	printf '%s\n' "${OPENBAO_ISSUER_ID}" > "${OPENBAO_ISSUER_ID_FILE}"
+	chown root:openbao "${OPENBAO_ISSUER_ID_FILE}"
+	chmod 0640 "${OPENBAO_ISSUER_ID_FILE}"
+
+	export OPENBAO_ISSUER_ID
+	msg_ok "OpenBao intermediate CA imported: ${OPENBAO_ISSUER_ID}"
+}
+
+# ------------------------------------------------------------------------------
+# CONFIGURE PKI, LISTENER CERTIFICATE AND PRODUCTION HTTPS
+# ------------------------------------------------------------------------------
+
+openbao_configure() {
+	msg_info "Configuring OpenBao PKI URLs and HTTPS listener"
+
+	[[ -s "${OPENBAO_SIGNED_CA}" && -s "${OPENBAO_ROOT_CA}" ]] || {
+		msg_error "OpenBao CA certificates are missing"
+		return 1
+	}
+
+	if [[ -z "${OPENBAO_ISSUER_ID:-}" && -s "${OPENBAO_ISSUER_ID_FILE}" ]]; then
+		OPENBAO_ISSUER_ID="$(< "${OPENBAO_ISSUER_ID_FILE}")"
+		export OPENBAO_ISSUER_ID
+	fi
+
+	$STD bao write "${OPENBAO_PKI_MOUNT}/config/urls" \
+		issuing_certificates="https://${OPENBAO_FQDN}:8200/v1/${OPENBAO_PKI_MOUNT}/ca" \
+		crl_distribution_points="https://${OPENBAO_FQDN}:8200/v1/${OPENBAO_PKI_MOUNT}/crl"
+
+	# Configure PKI cluster URL for ACME
+	$STD bao write "${OPENBAO_PKI_MOUNT}/config/cluster" \
+		path="http://127.0.0.1:8202/v1/${OPENBAO_PKI_MOUNT}"
+
+	# Enable ACME on the PKI mount so CertMagic can obtain the listener cert
+	$STD bao write "${OPENBAO_PKI_MOUNT}/config/acme" \
+		enabled=true \
+		eab_policy=not-required
+
+	# ACME protocol requires these headers to be exposed by the PKI mount.
+	$STD bao secrets tune \
+		-allowed-response-headers="Replay-Nonce" \
+		-allowed-response-headers="Link" \
+		-allowed-response-headers="Location" \
+		"${OPENBAO_PKI_MOUNT}"
+
+	# Configure role for ACME-issued listener certificate
+	$STD bao write "${OPENBAO_PKI_MOUNT}/roles/openbao-listener" \
+		issuer_ref="${OPENBAO_ISSUER_ID}" \
+		allowed_domains="${OPENBAO_FQDN},${OPENBAO_BACKEND_FQDN},localhost" \
+		allow_bare_domains=true \
+		allow_subdomains=false \
+		allow_localhost=true \
+		allow_ip_sans=true \
+		server_flag=true \
+		client_flag=false \
+		key_type=rsa \
+		key_bits=2048 \
+		max_ttl=8760h
+
+	openbao_configure_auto_unseal
+
+	if [[ "${OPENBAO_AUDIT_ENABLED}" == "true" ]]; then
+		install -d -o openbao -g openbao -m 0750 /var/log/openbao
+	fi
+
+	# Deploy production HCL with separate local ACME and public HTTPS listeners
+	cat > "${OPENBAO_HCL}" <<- EOF
+		ui = ${OPENBAO_UI_ENABLED}
+		api_addr = "https://${OPENBAO_FQDN}:8200"
+		cluster_addr = "https://127.0.0.1:8201"
+
+		storage "raft" {
+			path = "${OPENBAO_DATA}"
+			node_id = "${OPENBAO_NODE_NAME}"
+		}
+
+		# Internal HTTP listener for ACME bootstrap and automatic unseal
+		listener "tcp" {
+			address         = "127.0.0.1:8202"
+			cluster_address = "127.0.0.1:8203"
+			tls_disable     = true
+		}
+
+		# Production HTTPS listener with OpenBao PKI ACME
+		listener "tcp" {
+			address         = "0.0.0.0:8200"
+			cluster_address = "0.0.0.0:8201"
+
+			tls_acme_ca_directory = "http://127.0.0.1:8202/v1/${OPENBAO_PKI_MOUNT}/acme/directory"
+			tls_acme_cache_path   = "/var/lib/openbao/certmagic"
+			tls_acme_domains      = ["${OPENBAO_FQDN}", "${OPENBAO_BACKEND_FQDN}"]
+		}
+	EOF
+
+	if [[ "${OPENBAO_AUDIT_ENABLED}" == "true" ]]; then
+		cat >> "${OPENBAO_HCL}" <<- 'AUDIT'
+
+			# File audit device
+			audit "file" "file" {
+			description = "OpenBao file audit device"
+
+			options {
+				file_path     = "/var/log/openbao/audit.log"
+				mode          = "0600"
+				format        = "json"
+				hmac_accessor = "true"
+				log_raw       = "false"
+			}
+			}
+		AUDIT
+	fi
+
+	chown root:openbao "${OPENBAO_HCL}"
+	chmod 0640 "${OPENBAO_HCL}"
+
+	# Install the internal root CA before using the HTTPS API
+	install -o root -g root -m 0644 \
+		"${OPENBAO_ROOT_CA}" \
+		/usr/local/share/ca-certificates/csng-root-ca.crt
+	$STD update-ca-certificates
+	export BAO_CACERT="${OPENBAO_ROOT_CA}"
+
+	# Initialize API environment and trust configuration.
+	BAO_ADDR="https://${OPENBAO_FQDN}:8200"
+	export BAO_ADDR
+	openbao_api_init
+
+	$STD systemctl daemon-reload
+	$STD systemctl restart openbao
+
+	# Stage 1: Wait for internal HTTP listener.
+	BAO_ADDR="http://127.0.0.1:8202"
+	export BAO_ADDR
+
+	openbao_wait_api 30 || {
+		msg_error "OpenBao internal HTTP listener did not start"
+		journalctl -u openbao -n 50 --no-pager || true
+		return 1
+	}
+
+	# Stage 2: Wait for active, unsealed OpenBao.
+	openbao_wait_ready 60 || {
+		msg_error "OpenBao did not become active and unsealed"
+		journalctl -u openbao -n 80 --no-pager || true
+		return 1
+	}
+
+	# Stage 3: Wait for ACME certificate and public HTTPS.
+	BAO_ADDR="https://${OPENBAO_FQDN}:8200"
+	export BAO_ADDR
+
+	openbao_wait_ready 180 || {
+		msg_error "OpenBao HTTPS API did not become ready"
+		journalctl -u openbao -n 80 --no-pager || true
+		return 1
+	}
+
+	# Restore the externally advertised PKI cluster URL.
+	$STD bao write "${OPENBAO_PKI_MOUNT}/config/cluster" \
+		path="https://${OPENBAO_FQDN}:8200/v1/${OPENBAO_PKI_MOUNT}"
+
+	$STD bao read "${OPENBAO_PKI_MOUNT}/config/cluster"
+
+	msg_ok "OpenBao configured for production HTTPS"
+}
+
+# ------------------------------------------------------------------------------
+# VERIFY
+# ------------------------------------------------------------------------------
+
+openbao_verify() {
+	msg_info "Verifying OpenBao service and HTTPS TLS"
+
+	systemctl is-active --quiet openbao || {
+		msg_error "OpenBao systemd service is not active"
+		return 1
+	}
+
+	openbao_wait_ready 30 || {
+		msg_error "OpenBao API health verification failed"
+		return 1
+	}
+
+	local tls_result
+	tls_result="$(openssl s_client \
+		-connect 127.0.0.1:8200 \
+		-servername "${OPENBAO_FQDN}" \
+		-verify_hostname "${OPENBAO_FQDN}" \
+		-CAfile "${OPENBAO_ROOT_CA}" \
+		-verify_return_error < /dev/null 2>&1 || true)"
+
+	grep -Fq "Verify return code: 0 (ok)" <<< "${tls_result}" || {
+		printf '%s\n' "${tls_result}"
+		msg_error "OpenBao TLS certificate verification failed"
+		return 1
+	}
+
+	msg_ok "OpenBao service, API, and TLS verified"
+}
+
+# ------------------------------------------------------------------------------
+# CONSUL REGISTRATION (PHASE 3)
+# ------------------------------------------------------------------------------
+
+openbao_register_consul() {
+	msg_info "Registering OpenBao service in Consul"
+
+	# Install Root CA into system trust store so Consul agent trusts internal HTTPS
+	if [[ -s "${OPENBAO_ROOT_CA}" ]]; then
+		install -o root -g root -m 0644 "${OPENBAO_ROOT_CA}" /usr/local/share/ca-certificates/csng-root-ca.crt
+		update-ca-certificates > /dev/null 2>&1 || true
+	fi
+
+	consul_api_init
+
+	local payload
+	payload="$(jq -n \
+		--arg id "openbao" \
+		--arg name "openbao" \
+		--arg fqdn "${OPENBAO_FQDN}" \
+		--arg addr "${LOCAL_IP:-127.0.0.1}" \
+		'{
+			ID: $id,
+			Name: $name,
+			Tags: ["vault", "openbao", "pki", "secrets"],
+			Address: $addr,
+			Port: 8200,
+			Meta: {
+				external_url: ("https://" + $fqdn + ":8200/ui/")
+			},
+			Check: {
+				Name: "OpenBao HTTPS Health Check",
+				HTTP: ("https://" + $fqdn + ":8200/v1/sys/health"),
+				Method: "GET",
+				TLSSkipVerify: true,
+				tls_skip_verify: true,
+				Interval: "10s",
+				Timeout: "2s"
+			}
+		}')"
+
+	consul_api_service_register "${payload}" || {
+		msg_error "Failed to register OpenBao service in Consul"
+		return 1
+	}
+
+	msg_ok "OpenBao registered in Consul with active health check"
+}
+
+openbao_completion() {
+	msg_custom "🌐" "${YW}" "OpenBao UI:   https://${OPENBAO_FQDN}:8200/ui/"
+	msg_custom "🔑" "${YW}" "OpenBao root token: ${BAO_TOKEN}\n"
+	unset BAO_TOKEN
+}
+
+# endregion
+# ==============================================================================

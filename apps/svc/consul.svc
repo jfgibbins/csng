@@ -1,0 +1,612 @@
+# ==============================================================================
+# region SERVICE DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# REQUIRED CONFIGURATION
+# ------------------------------------------------------------------------------
+
+# Organizational identity
+# DNS namespaces
+# BACKEND_TLD: internal host-to-host direct service communication
+# PUBLIC_TLD: public/reverse-proxy UI endpoints (e.g. via Nginx reverse proxy)
+: "${ORG_DOMAIN:?Must be configured}"
+: "${PUBLIC_TLD:?Must be configured}"
+: "${BACKEND_TLD:?Must be configured}"
+
+# Service node identities
+: "${CONSUL_NODE_NAME:?Must be configured}"
+: "${CONSUL_DATACENTER:?Must be configured}"
+: "${CONSUL_DOMAIN:?Must be configured}"
+
+# ------------------------------------------------------------------------------
+# DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${CONSUL_ACL_ENABLED:=true}"
+: "${CONSUL_ACL_DEFAULT_POLICY:=deny}"
+: "${CONSUL_GOSSIP_ENCRYPTION_ENABLED:=true}"
+: "${CONSUL_TLS_VERIFY_INCOMING:=true}"
+: "${CONSUL_TLS_VERIFY_OUTGOING:=true}"
+
+CONSUL_FQDN="${CONSUL_DOMAIN}.${ORG_DOMAIN}.${PUBLIC_TLD}"
+CONSUL_BACKEND_FQDN="${CONSUL_NODE_NAME}.${ORG_DOMAIN}.${BACKEND_TLD}"
+
+# ------------------------------------------------------------------------------
+# INTERNAL DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${CONSUL_CONFIG:=/etc/consul.d}"
+: "${CONSUL_CERTS:=${CONSUL_CONFIG}/certs}"
+: "${CONSUL_DATA:=/opt/consul}"
+
+: "${CONSUL_SERVER_NAME:=server.${CONSUL_DATACENTER}.${CONSUL_DOMAIN}}"
+: "${CONSUL_FQDN:=consul.${ORG_DOMAIN:-greywolfe}.${PUBLIC_TLD:-gw}}"
+: "${CONSUL_BACKEND_FQDN:=${CONSUL_NODE_NAME}.${ORG_DOMAIN:-greywolfe}.${BACKEND_TLD:-svc}}"
+
+: "${CONSUL_GOSSIP_KEY_FILE:=${CONSUL_CERTS}/gossip.key}"
+: "${CONSUL_CA:=${CONSUL_CERTS}/consul-agent-ca.pem}"
+: "${CONSUL_CERT:=${CONSUL_CERTS}/consul-server.pem}"
+: "${CONSUL_KEY:=${CONSUL_CERTS}/consul-server-key.pem}"
+
+: "${CONSUL_HCL:=${CONSUL_CONFIG}/consul.hcl}"
+: "${CONSUL_SERVER_HCL:=${CONSUL_CONFIG}/server.hcl}"
+
+: "${CONSUL_CLIENT_TEMPLATE:=/usr/share/doc/consul/csng-client-agent.hcl.example}"
+: "${CONSUL_ENROLLMENT_DOC:=/usr/share/doc/consul/CSNG-CLIENT-ENROLLMENT.md}"
+
+: "${CONSUL_PKI_ROLE:=consul-agents}"
+: "${CONSUL_KV_MOUNT:=secret}"
+: "${CONSUL_KV_PREFIX:=csng/consul}"
+
+CONSUL_CLUSTER_SEED="${CONSUL_CLUSTER_SEED:-}"
+CONSUL_LIFECYCLE=""
+
+# ------------------------------------------------------------------------------
+# REFERENCE
+# ------------------------------------------------------------------------------
+
+consul_reference() {
+	consul_install
+	consul_initialize
+	consul_bootstrap
+	consul_configure
+	consul_verify
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region FUNCTION DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# INSTALL
+# ------------------------------------------------------------------------------
+
+consul_install() {
+	local CONSUL_PREREQS=(curl jq openssl ca-certificates gnupg lsb-release)
+	local CONSUL_PACKAGES=(
+		"hashicorp"
+		"https://apt.releases.hashicorp.com/gpg"
+		"https://apt.releases.hashicorp.com"
+		"$(. /etc/os-release && printf '%s' "${VERSION_CODENAME}")"
+		"main"
+		"$(dpkg --print-architecture)"
+	)
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREREQUISITES
+	_consul_install_prerequisites() {
+		msg_info "Installing Consul prerequisites"
+		$STD pkg_install "${CONSUL_PREREQS[@]}"
+		msg_ok "Consul prerequisites installed"
+	}
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREPERATION
+	_consul_prepare() {
+		msg_info "Preparing Consul account, directories, and network identity"
+
+		getent group consul > /dev/null || groupadd --system consul
+
+		if ! id consul > /dev/null 2>&1; then
+			useradd --system \
+				--gid consul \
+				--home-dir "${CONSUL_CONFIG}" \
+				--no-create-home \
+				--shell /usr/sbin/nologin \
+				consul
+		fi
+
+		install -d -o root -g consul -m 0750 "${CONSUL_CONFIG}" "${CONSUL_CERTS}"
+		chown root:consul "${CONSUL_CONFIG}" "${CONSUL_CERTS}"
+		install -d -o consul -g consul -m 0750 "${CONSUL_DATA}"
+		chown -R consul:consul "${CONSUL_DATA}"
+
+		# Fix ownership on persistent mounts in case container UID changed on reincarnation
+		msg_ok "Consul storage and network identity prepared"
+	}
+
+	_consul_install_prerequisites
+	_consul_prepare
+
+	msg_info "Installing Consul package"
+
+	setup_deb822_repo "${CONSUL_PACKAGES[@]}"
+	$STD pkg_install consul
+
+	systemctl disable --now consul > /dev/null 2>&1 || true
+
+	msg_custom "🔐" "${YW}" "$(consul version)"
+	msg_ok "Consul package installed"
+}
+
+# ------------------------------------------------------------------------------
+# LIFECYCLE DETECTION (REINCARNATION VS BOOTSTRAP VS JOIN)
+# ------------------------------------------------------------------------------
+
+consul_seed_available() {
+	local seed="$1"
+	[[ -n "${seed}" ]] || return 1
+
+	local leader
+	leader="$(curl -fsS --connect-timeout 3 --max-time 5 "http://${seed}:8500/v1/status/leader" 2> /dev/null || true)"
+	[[ -n "${leader}" && "${leader}" != '""' ]]
+}
+
+consul_detect_lifecycle() {
+	if [[ -d "${CONSUL_DATA}/raft" ]] &&
+		find "${CONSUL_DATA}/raft" -mindepth 1 -print -quit 2> /dev/null | grep -q .; then
+		CONSUL_LIFECYCLE="reincarnate"
+	elif [[ -n "${CONSUL_CLUSTER_SEED}" ]] && consul_seed_available "${CONSUL_CLUSTER_SEED}"; then
+		CONSUL_LIFECYCLE="join"
+	else
+		CONSUL_LIFECYCLE="bootstrap"
+	fi
+
+	export CONSUL_LIFECYCLE
+}
+
+consul_initialize() {
+	msg_info "Initializing Consul lifecycle"
+	consul_detect_lifecycle
+	msg_ok "Consul lifecycle: ${CONSUL_LIFECYCLE}"
+}
+
+# ------------------------------------------------------------------------------
+# OPENBAO SECRETS AND PKI PROVISIONING
+# ------------------------------------------------------------------------------
+
+consul_bootstrap() {
+	msg_info "Provisioning Consul secrets and TLS certificates from OpenBao"
+
+	openbao_api_init
+	openbao_wait_ready 30 || {
+		msg_error "OpenBao is not ready; cannot provision Consul secrets"
+		return 1
+	}
+
+	openbao_kv_prepare "${CONSUL_KV_MOUNT}" || {
+		msg_error "Unable to initialize OpenBao KV engine on mount '${CONSUL_KV_MOUNT}'"
+		return 1
+	}
+
+	# Ensure issuer ID is loaded
+	if [[ -z "${OPENBAO_ISSUER_ID:-}" && -s "${OPENBAO_ISSUER_ID_FILE}" ]]; then
+		OPENBAO_ISSUER_ID="$(< "${OPENBAO_ISSUER_ID_FILE}")"
+		export OPENBAO_ISSUER_ID
+	fi
+
+	# Configure Consul agent PKI role on OpenBao intermediate
+	payload="$(jq -n \
+		--arg issuer "${OPENBAO_ISSUER_ID}" \
+		--argjson domains "$(jq -cn \
+			--arg a "consul" \
+			--arg b "${CONSUL_DOMAIN}" \
+			--arg c "${CONSUL_FQDN}" \
+			--arg d "${CONSUL_BACKEND_FQDN}" \
+			--arg e "localhost" \
+			'[$a,$b,$c,$d,$e] | unique')" \
+		'{
+			issuer_ref: $issuer,
+			allowed_domains: $domains,
+			allow_bare_domains: true,
+			allow_subdomains: true,
+			allow_localhost: true,
+			allow_ip_sans: true,
+			server_flag: true,
+			client_flag: true,
+			key_type: "rsa",
+			key_bits: 2048,
+			key_usage: ["DigitalSignature", "KeyEncipherment"],
+			ext_key_usage: ["ServerAuth", "ClientAuth"],
+			max_ttl: "8760h"
+		}')"
+
+	openbao_api_post \
+		"${OPENBAO_PKI_MOUNT}/roles/${CONSUL_PKI_ROLE}" \
+		"${payload}" > /dev/null || return 1
+
+	# Install CA trust bundle
+	local source_ca="${OPENBAO_SIGNED_CA}"
+	[[ -s "${source_ca}" ]] || source_ca="${OPENBAO_ROOT_CA}"
+	[[ -s "${source_ca}" ]] || {
+		msg_error "No OpenBao CA certificate available to install for Consul"
+		return 1
+	}
+	install -o root -g consul -m 0644 "${source_ca}" "${CONSUL_CA}"
+
+	# Reconcile Gossip Encryption Key via OpenBao KV
+	CONSUL_GOSSIP_KEY="$(openbao_kv_read "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/gossip" key 2> /dev/null || true)"
+	if [[ -z "${CONSUL_GOSSIP_KEY}" ]]; then
+		CONSUL_GOSSIP_KEY="$(consul keygen)"
+		openbao_kv_write "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/gossip" key "${CONSUL_GOSSIP_KEY}"
+	fi
+
+	[[ -n "${CONSUL_GOSSIP_KEY}" ]] || {
+		msg_error "Consul gossip encryption key could not be obtained"
+		return 1
+	}
+
+	printf '%s\n' "${CONSUL_GOSSIP_KEY}" > "${CONSUL_GOSSIP_KEY_FILE}"
+	chown root:consul "${CONSUL_GOSSIP_KEY_FILE}"
+	chmod 0640 "${CONSUL_GOSSIP_KEY_FILE}"
+
+	# Reconcile Consul Server TLS Certificate via OpenBao KV and PKI
+	local cert key cert_tmp key_tmp bundle_tmp valid=false
+	cert="$(openbao_kv_read "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/server-certificate" certificate 2> /dev/null || true)"
+	key="$(openbao_kv_read "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/server-certificate" private_key 2> /dev/null || true)"
+
+	cert_tmp="$(mktemp /run/consul-leaf.XXXXXX)"
+	key_tmp="$(mktemp /run/consul-key.XXXXXX)"
+	bundle_tmp="$(mktemp /run/consul-bundle.XXXXXX)"
+
+	if [[ -n "${cert}" && -n "${key}" ]]; then
+		printf '%s\n' "${cert}" > "${cert_tmp}"
+		printf '%s\n' "${key}" > "${key_tmp}"
+
+		if openssl x509 -in "${cert_tmp}" -noout -checkend 2592000 > /dev/null 2>&1 &&
+			openssl x509 -in "${cert_tmp}" -noout -checkhost "${CONSUL_SERVER_NAME}" > /dev/null 2>&1 &&
+			openssl x509 -in "${cert_tmp}" -noout -checkip "${LOCAL_IP}" > /dev/null 2>&1; then
+			valid=true
+		fi
+	fi
+
+	if [[ "${valid}" != "true" ]]; then
+		local resp
+		local payload
+
+		payload="$(jq -n \
+			--arg common_name "${CONSUL_SERVER_NAME}" \
+			--arg alt_names "${CONSUL_SERVER_NAME},${CONSUL_FQDN},${CONSUL_BACKEND_FQDN},localhost" \
+			--arg ip_sans "${LOCAL_IP},127.0.0.1" \
+			'{
+				common_name: $common_name,
+				alt_names: $alt_names,
+				ip_sans: $ip_sans,
+				ttl: "8760h"
+			}')"
+
+		resp="$(openbao_api_post \
+			"${OPENBAO_PKI_MOUNT}/issue/${CONSUL_PKI_ROLE}" \
+			"${payload}")" || {
+			rm -f "${cert_tmp}" "${key_tmp}" "${bundle_tmp}"
+			msg_error "OpenBao failed to issue Consul server certificate"
+			return 1
+		}
+
+		cert="$(jq -er '.data.certificate' <<< "${resp}")"
+		key="$(jq -er '.data.private_key' <<< "${resp}")"
+
+		printf '%s\n' "${cert}" > "${cert_tmp}"
+		printf '%s\n' "${key}" > "${key_tmp}"
+
+		openbao_kv_write_pair "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/server-certificate" \
+			certificate "${cert}" \
+			private_key "${key}"
+	fi
+
+	# Bundle leaf cert with intermediate CA
+	cat "${cert_tmp}" "${OPENBAO_SIGNED_CA}" > "${bundle_tmp}"
+
+	install -o root -g consul -m 0644 "${bundle_tmp}" "${CONSUL_CERT}"
+	install -o root -g consul -m 0640 "${key_tmp}" "${CONSUL_KEY}"
+
+	rm -f "${cert_tmp}" "${key_tmp}" "${bundle_tmp}"
+	msg_ok "Consul gossip key, CA, and server certificate provisioned"
+}
+
+# ------------------------------------------------------------------------------
+# CONFIGURATION
+# ------------------------------------------------------------------------------
+
+consul_configure() {
+	msg_info "Configuring Consul daemon and client template"
+
+	[[ -s "${CONSUL_CA}" && -s "${CONSUL_CERT}" && -s "${CONSUL_KEY}" ]] || {
+		msg_error "Consul TLS certificate files are incomplete"
+		return 1
+	}
+
+	local bootstrap_expect retry_join
+	case "${CONSUL_LIFECYCLE}" in
+		bootstrap)
+			bootstrap_expect=1
+			retry_join=""
+			;;
+		join)
+			bootstrap_expect=0
+			retry_join="retry_join = [\"${CONSUL_CLUSTER_SEED}\"]"
+			;;
+		reincarnate)
+			if [[ -s "${CONSUL_SERVER_HCL}" ]]; then
+				return 0
+			fi
+			bootstrap_expect=1
+			retry_join=""
+			;;
+		*)
+			msg_error "Consul lifecycle was not determined"
+			return 1
+			;;
+	esac
+
+	cat > "${CONSUL_HCL}" <<- EOF
+		node_name = "${CONSUL_NODE_NAME}"
+		datacenter = "${CONSUL_DATACENTER}"
+		domain = "${CONSUL_DOMAIN}"
+		data_dir = "${CONSUL_DATA}"
+		bind_addr = "${LOCAL_IP}"
+		advertise_addr = "${LOCAL_IP}"
+		encrypt = "${CONSUL_GOSSIP_KEY}"
+
+		acl {
+			enabled = ${CONSUL_ACL_ENABLED}
+			default_policy = "${CONSUL_ACL_DEFAULT_POLICY}"
+			enable_token_persistence = true
+		}
+
+		tls {
+			defaults {
+				ca_file = "${CONSUL_CA}"
+				cert_file = "${CONSUL_CERT}"
+				key_file = "${CONSUL_KEY}"
+				verify_incoming = ${CONSUL_TLS_VERIFY_INCOMING}
+				verify_outgoing = ${CONSUL_TLS_VERIFY_OUTGOING}
+				tls_min_version = "TLSv1_2"
+			}
+			internal_rpc {
+				verify_server_hostname = true
+			}
+			https {
+				verify_incoming = false
+			}
+		}
+	EOF
+
+	cat > "${CONSUL_SERVER_HCL}" <<- EOF
+		server = true
+		bootstrap_expect = ${bootstrap_expect}
+		client_addr = "127.0.0.1 ${LOCAL_IP}"
+		${retry_join}
+
+		addresses {
+			https = "0.0.0.0"
+		}
+
+		ports {
+			http = -1
+			https = 8501
+		}
+
+		performance {
+			raft_multiplier = 1
+		}
+
+		ui_config {
+			enabled = true
+		}
+	EOF
+
+	chown root:consul "${CONSUL_HCL}" "${CONSUL_SERVER_HCL}"
+	chmod 0640 "${CONSUL_HCL}" "${CONSUL_SERVER_HCL}"
+
+	# Client-agent template and enrollment documentation
+	install -d -m 0755 /usr/share/doc/consul
+
+	cat > "${CONSUL_CLIENT_TEMPLATE}" <<- EOF
+		node_name = "CLIENT_NODE_NAME"
+		datacenter = "${CONSUL_DATACENTER}"
+		domain = "${CONSUL_DOMAIN}"
+		data_dir = "/opt/consul"
+		bind_addr = "CLIENT_LAN_IP"
+		server = false
+		retry_join = ["${LOCAL_IP}"]
+		encrypt = "OPENBAO_KV_${CONSUL_KV_PREFIX}_gossip_key"
+
+		acl {
+			enabled = ${CONSUL_ACL_ENABLED}
+			default_policy = "${CONSUL_ACL_DEFAULT_POLICY}"
+			enable_token_persistence = true
+		}
+
+		tls {
+			defaults {
+				ca_file = "/etc/consul.d/certs/consul-agent-ca.pem"
+				cert_file = "/etc/consul.d/certs/CLIENT_NODE_NAME.pem"
+				key_file = "/etc/consul.d/certs/CLIENT_NODE_NAME-key.pem"
+				verify_incoming = true
+				verify_outgoing = true
+				tls_min_version = "TLSv1_2"
+			}
+			internal_rpc {
+				verify_server_hostname = true
+			}
+		}
+	EOF
+
+	cat > "${CONSUL_ENROLLMENT_DOC}" <<- EOF
+		CSNG Consul Client-Agent Enrollment Guide
+		=========================================
+
+		Datacenter: ${CONSUL_DATACENTER}
+		Consul domain: ${CONSUL_DOMAIN}
+		Consul server IP: ${LOCAL_IP}
+		Consul server TLS name: ${CONSUL_SERVER_NAME}
+		Consul public UI name: ${CONSUL_FQDN}
+		OpenBao PKI mount: ${OPENBAO_PKI_MOUNT}/
+		OpenBao PKI role: ${CONSUL_PKI_ROLE}
+		OpenBao KV prefix: ${CONSUL_KV_MOUNT}/${CONSUL_KV_PREFIX}/
+
+		Steps for each client node:
+		1. Install Consul package and create /opt/consul directory.
+		2. Fetch gossip key from OpenBao KV: ${CONSUL_KV_MOUNT}/${CONSUL_KV_PREFIX}/gossip (key).
+		3. Fetch CA bundle from OpenBao: ${OPENBAO_PKI_MOUNT}/ca/pem.
+		4. Issue a unique agent certificate from role: ${CONSUL_PKI_ROLE}.
+		5. Configure client with client-agent template.
+		6. Generate client node-identity token on server and assign it to the agent.
+		7. Start consul service and verify with 'consul members'.
+	EOF
+
+	chown root:root "${CONSUL_CLIENT_TEMPLATE}" "${CONSUL_ENROLLMENT_DOC}"
+	chmod 0644 "${CONSUL_CLIENT_TEMPLATE}" "${CONSUL_ENROLLMENT_DOC}"
+
+	msg_ok "Consul configuration and client enrollment documentation deployed"
+}
+
+# ------------------------------------------------------------------------------
+# VERIFY AND ACL RECONCILIATION
+# ------------------------------------------------------------------------------
+
+consul_verify() {
+	msg_info "Validating and starting Consul daemon"
+
+	$STD consul validate "${CONSUL_CONFIG}" || {
+		msg_error "Consul configuration validation failed"
+		return 1
+	}
+
+	install -d -m 0755 /etc/systemd/system/consul.service.d
+	cat > /etc/systemd/system/consul.service.d/override.conf <<- 'EOF'
+		[Service]
+		Type=simple
+	EOF
+	chmod 0644 /etc/systemd/system/consul.service.d/override.conf
+
+	systemctl daemon-reload
+	systemctl enable -q consul
+	systemctl restart consul
+
+	systemctl is-active --quiet consul || {
+		msg_error "Consul daemon failed to start"
+		journalctl -u consul -n 50 --no-pager || true
+		return 1
+	}
+
+	cat > /etc/profile.d/consul.sh <<- EOF
+		export CONSUL_HTTP_ADDR="https://${LOCAL_IP}:8501"
+		export CONSUL_TLS_SERVER_NAME="${CONSUL_SERVER_NAME}"
+		export CONSUL_CACERT="${CONSUL_CA}"
+		export CONSUL_CLIENT_CERT="${CONSUL_CERT}"
+		export CONSUL_CLIENT_KEY="${CONSUL_KEY}"
+	EOF
+	chmod 0644 /etc/profile.d/consul.sh
+
+	export CONSUL_HTTP_ADDR="https://${LOCAL_IP}:8501"
+	export CONSUL_TLS_SERVER_NAME="${CONSUL_SERVER_NAME}"
+	export CONSUL_CACERT="${CONSUL_CA}"
+	export CONSUL_CLIENT_CERT="${CONSUL_CERT}"
+	export CONSUL_CLIENT_KEY="${CONSUL_KEY}"
+
+	consul_api_init
+
+	# Wait for Raft leader
+	consul_api_ready 60 || {
+		msg_error "Consul did not elect a Raft leader within 60s"
+		journalctl -u consul -n 50 --no-pager || true
+		return 1
+	}
+
+	if [[ "${CONSUL_ACL_ENABLED}" == "true" ]]; then
+		# Reconcile ACL Management Token (Bootstrap vs Reincarnate recovery)
+		CONSUL_MGMT_TOKEN="$(openbao_kv_read "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/acl-management" token 2> /dev/null || true)"
+
+		if [[ -z "${CONSUL_MGMT_TOKEN}" ]]; then
+			if [[ "${CONSUL_LIFECYCLE}" == "reincarnate" ]]; then
+				msg_error "Reincarnation failed: Consul Raft data exists but management token was not found in OpenBao KV"
+				return 1
+			fi
+
+			local bootstrap_json
+			bootstrap_json="$(consul acl bootstrap -format=json)" || {
+				msg_error "Consul ACL bootstrap failed"
+				return 1
+			}
+
+			CONSUL_MGMT_TOKEN="$(jq -er '.SecretID' <<< "${bootstrap_json}")" || {
+				msg_error "Consul ACL bootstrap did not return SecretID"
+				return 1
+			}
+
+			openbao_kv_write "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/acl-management" token "${CONSUL_MGMT_TOKEN}"
+		fi
+
+		export CONSUL_HTTP_TOKEN="${CONSUL_MGMT_TOKEN}"
+
+		# Reconcile Node-Identity Agent Token
+		CONSUL_AGENT_TOKEN="$(openbao_kv_read "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/acl-agent" token 2> /dev/null || true)"
+
+		if [[ -z "${CONSUL_AGENT_TOKEN}" ]]; then
+			local agent_json
+			agent_json="$(consul acl token create -format=json \
+				-description "${CONSUL_NODE_NAME} server agent token" \
+				-node-identity "${CONSUL_NODE_NAME}:${CONSUL_DATACENTER}")" || {
+				msg_error "Failed to create Consul server node-identity token"
+				return 1
+			}
+
+			CONSUL_AGENT_TOKEN="$(jq -er '.SecretID' <<< "${agent_json}")" || {
+				msg_error "Consul node-identity creation returned no SecretID"
+				return 1
+			}
+
+			openbao_kv_write "${CONSUL_KV_MOUNT}" "${CONSUL_KV_PREFIX}/acl-agent" token "${CONSUL_AGENT_TOKEN}"
+		fi
+
+		$STD consul acl set-agent-token agent "${CONSUL_AGENT_TOKEN}" || {
+			msg_error "Failed to assign Consul agent token"
+			return 1
+		}
+
+		# Final verification with management token
+		CONSUL_HTTP_TOKEN="${CONSUL_MGMT_TOKEN}" consul members > /dev/null || return 1
+		CONSUL_HTTP_TOKEN="${CONSUL_MGMT_TOKEN}" consul operator raft list-peers > /dev/null || return 1
+
+		msg_ok "Consul HTTPS, Raft cluster, gossip encryption, TLS, and ACLs verified"
+	else
+		unset CONSUL_HTTP_TOKEN CONSUL_MGMT_TOKEN CONSUL_AGENT_TOKEN
+
+		consul members > /dev/null || return 1
+		consul operator raft list-peers > /dev/null || return 1
+
+		msg_ok "Consul HTTPS, Raft cluster, gossip encryption, and TLS verified (ACLs disabled)"
+	fi
+}
+
+consul_completion() {
+	msg_custom "🌐" "${YW}" "Consul UI:    https://${CONSUL_FQDN}:8501/ui/"
+	if [[ "${CONSUL_ACL_ENABLED}" == "true" ]]; then
+		msg_custom "🔑" "${YW}" "Consul management token: ${CONSUL_MGMT_TOKEN:-}"
+		msg_custom "🔑" "${YW}" "Consul agent token: ${CONSUL_AGENT_TOKEN:-}\n"
+		msg_custom "📄" "${YW}" "Consul TLS, Gossip, and ACLs backed by OpenBao"
+	else
+		msg_custom "📄" "${YW}" "Consul TLS and Gossip backed by OpenBao (ACLs disabled)"
+	fi
+	msg_custom "🔑" "${YW}" "Client enrollment: ${CONSUL_ENROLLMENT_DOC}\n"
+	unset CONSUL_HTTP_TOKEN CONSUL_MGMT_TOKEN CONSUL_AGENT_TOKEN
+}
+
+# endregion
+# ==============================================================================

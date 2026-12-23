@@ -1,0 +1,19 @@
+[Unit]
+Description=Watch PKCS11 stunnel configuration
+
+[Path]
+PathChanged=/etc/stunnel/pkcs11-proxy.conf
+Unit=stunnel-pkcs11-restart.service
+
+[Install]
+WantedBy=multi-user.target
+
+[Unit]
+Description=Restart PKCS11 stunnel instance
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart stunnel@pkcs11-proxy.service
+
+systemctl daemon-reload
+systemctl enable --now stunnel-pkcs11.path
