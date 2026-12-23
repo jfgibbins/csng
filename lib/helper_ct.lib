@@ -87,7 +87,11 @@ ct_tag() {
 }
 
 ct_app() {
-	export APP_ARGS="${1:-}"
-	export SVC_ARGS="${2:-}"
-	export LIB_ARGS="${3:-}"
+	local -n app_array="$1"
+	local -n svc_array="$2"
+	local -n lib_array="$3"
+
+	APP_ARGS=("${app_array[@]}")
+	SVC_ARGS=("${svc_array[@]}")
+	LIB_ARGS=("${lib_array[@]}")
 }
