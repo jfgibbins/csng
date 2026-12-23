@@ -1,0 +1,70 @@
+# ==============================================================================
+# region SERVICE DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${PKCS11_PROXY_MODULE_NAME:=picohsm-proxy}"
+: "${PKCS11_PROXY_MODULE_FILE:=/etc/pkcs11/modules/${PKCS11_PROXY_MODULE_NAME}.module}"
+
+# ------------------------------------------------------------------------------
+# RUNTIME STATE
+# ------------------------------------------------------------------------------
+
+[[ -n "${_PKCS11_SERVICE_LOADED:-}" ]] && return 0
+_PKCS11_SERVICE_LOADED=1
+
+# ------------------------------------------------------------------------------
+# REFERENCE
+# ------------------------------------------------------------------------------
+
+pkcs11_reference() {
+	pkcs11_install
+	pkcs11_configure
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region FUNCTION DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# INSTALL
+# ------------------------------------------------------------------------------
+
+pkcs11_install() {
+	msg_info "Installing PKCS#11 libraries"
+	pkg_install opensc p11-kit p11-kit-modules libpkcs11-proxy0
+	msg_ok "PKCS#11 libraries installed"
+}
+
+# ------------------------------------------------------------------------------
+# CONFIGURE
+# ------------------------------------------------------------------------------
+
+pkcs11_configure() {
+	local proxy_module
+
+	proxy_module="$(dpkg-query -L libpkcs11-proxy0 | awk '/\/libpkcs11-proxy\.so([.][0-9]+)*$/ && !found {print; found=1}')"
+
+	[[ -n "${proxy_module}" && -s "${proxy_module}" ]] || {
+		msg_error "SUNET PKCS#11 proxy module was not installed"
+		return
+	}
+
+	install -d -m 0755 /etc/pkcs11/modules
+
+	cat > "${PKCS11_PROXY_MODULE_FILE}" << EOF
+module: ${proxy_module}
+EOF
+	chmod 0644 "${PKCS11_PROXY_MODULE_FILE}"
+
+	msg_ok "Configured PKCS#11 proxy module"
+}
+
+# endregion
+# ==============================================================================
