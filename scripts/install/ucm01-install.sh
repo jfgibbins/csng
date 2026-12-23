@@ -5,7 +5,7 @@ STUNNEL_HOST="picohsm.greywolfe.gw"
 
 cs_container_header
 
-stunnel_reference
+pkcs11_proxy_reference
 
 source /root/ucm/ucm-install.sh
 
