@@ -25,7 +25,7 @@ case "${STUNNEL_ROLE}" in
 	client)
 		: "${STUNNEL_HOST:?Client role requires STUNNEL_HOST}"
 		: "${STUNNEL_ACCEPT:=127.0.0.1:2345}"
-		: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:${STUNNEL_PORT}}"
+		: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:2453}"
 		: "${STUNNEL_PSK_IDENTITY:?Client role requires STUNNEL_PSK_IDENTITY}"
 		: "${STUNNEL_PSK_FILE:=/etc/stunnel/${STUNNEL_PSK_IDENTITY}.psk}"
 		;;
