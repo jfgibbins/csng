@@ -10,12 +10,12 @@ BOOTSTRAP_PAYLOAD=""
 
 BOOTSTRAP_PAYLOAD=""
 
-cs_apps() {
+csng_apps() {
 	local -n app_array="$1"
 	local -n svc_array="$2"
 	local -n lib_array="$3"
 
-	_cs_bootstrap() {
+	_csng_bootstrap() {
 		local name file found
 		local -a files=()
 
@@ -43,7 +43,7 @@ cs_apps() {
 		done
 	}
 
-	_cs_stage() {
+	_csng_stage() {
 		local -n apps="$1"
 		local app src rootfs
 

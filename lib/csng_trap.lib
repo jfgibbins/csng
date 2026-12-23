@@ -64,7 +64,7 @@ _csng_debug_trap() {
 
 			start_install_timer)
 				msg_ok "Deploy application files" >&2
-				cs_apps
+				csng_apps
 				;;
 
 			# Message output, logging, and terminal formatting
