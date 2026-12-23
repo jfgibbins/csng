@@ -91,7 +91,7 @@ ct_app() {
 	local -n svc_array="$2"
 	local -n lib_array="$3"
 
-	APP_ARGS=("${app_array[@]}")
-	SVC_ARGS=("${svc_array[@]}")
-	LIB_ARGS=("${lib_array[@]}")
+	declare -g -a APP_ARGS=("${app_array[@]}")
+	declare -g -a SVC_ARGS=("${svc_array[@]}")
+	declare -g -a LIB_ARGS=("${lib_array[@]}")
 }
