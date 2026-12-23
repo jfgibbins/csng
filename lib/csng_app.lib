@@ -21,41 +21,41 @@ csng_apps() {
 					-print0
 			)
 
-			((found)) || {
+			if ((!found)); then
 				msg_error "Bootstrap source file missing: ${name}"
 				return 1
-			}
+			fi
 		done
 
 		for file in "${files[@]}"; do
 			BOOTSTRAP_PAYLOAD+=$'\n'
-			BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
+			BOOTSTRAP_PAYLOAD+="$(cat "$file")"
 		done
 	}
 
 	_csng_stage() {
 		local app src rootfs
 
-		(("${#APP_ARGS[@]}")) || return 0
+		if (("${#APP_ARGS[@]}")); then
+			rootfs="$(pct config "$var_ctid" |
+				sed -n 's/^rootfs: //p')"
+			rootfs="${rootfs%%,*}"
+			rootfs="$(pvesm path "$rootfs")"
 
-		rootfs="$(pct config "$var_ctid" |
-			sed -n 's/^rootfs: //p')" || return 1
-		rootfs="${rootfs%%,*}"
-		rootfs="$(pvesm path "$rootfs")" || return 1
+			for app in "${APP_ARGS[@]}"; do
+				src="${CSNG_APP_DIR}/${app}"
 
-		for app in "${APP_ARGS[@]}"; do
-			src="${CSNG_APP_DIR}/${app}"
+				if [[ ! -d "$src" ]]; then
+					msg_error "Application directory missing: ${src}"
+					return 1
+				fi
 
-			[[ -d "$src" ]] || {
-				msg_error "Application directory missing: ${src}"
-				return 1
-			}
-
-			mkdir -p "${rootfs}/tmp/${app}" || return 1
-			cp -LR "${src}/." "${rootfs}/tmp/${app}/" || return 1
-		done
+				mkdir -p "${rootfs}/tmp/${app}"
+				cp -LR "${src}/." "${rootfs}/tmp/${app}/"
+			done
+		fi
 	}
 
-	_cs_bootstrap "${SVC_ARGS[@]}" "${LIB_ARGS[@]}" || return $?
+	_cs_bootstrap "${SVC_ARGS[@]}" "${LIB_ARGS[@]}"
 	_csng_stage
 }
