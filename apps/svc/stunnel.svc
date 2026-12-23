@@ -78,48 +78,48 @@ stunnel_configure() {
 "
 	fi
 
-	cat > "${STUNNEL_CONFIG}" << EOF
-foreground = yes
-${client_config}
-[pkcs11-proxy]
-accept = ${STUNNEL_ACCEPT}
-connect = ${STUNNEL_CONNECT}
-PSKsecrets = ${STUNNEL_PSK_FILE}
-EOF
+	cat > "${STUNNEL_CONFIG}" <<- EOF
+		foreground = yes
+		${client_config}
+		[pkcs11-proxy]
+		accept = ${STUNNEL_ACCEPT}
+		connect = ${STUNNEL_CONNECT}
+		PSKsecrets = ${STUNNEL_PSK_FILE}
+	EOF
 
 	if [[ "${STUNNEL_ROLE}" == "client" ]]; then
-		cat >> "${STUNNEL_CONFIG}" << EOF
-PSKidentity = ${STUNNEL_PSK_IDENTITY}
-EOF
+		cat >> "${STUNNEL_CONFIG}" <<- EOF
+			PSKidentity = ${STUNNEL_PSK_IDENTITY}
+		EOF
 	fi
 
-	cat >> "${STUNNEL_CONFIG}" << 'EOF'
-sslVersionMin = TLSv1.3
-EOF
+	cat >> "${STUNNEL_CONFIG}" <<- 'EOF'
+		sslVersionMin = TLSv1.3
+	EOF
 	chmod 0644 "${STUNNEL_CONFIG}"
 
 	if [[ "${STUNNEL_WATCH_CONFIG}" == "true" ]]; then
-		cat > "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" << EOF
-[Unit]
-Description=Restart PKCS11 Stunnel instance after configuration changes
+		cat > "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" <<- EOF
+			[Unit]
+			Description=Restart PKCS11 Stunnel instance after configuration changes
 
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/systemctl restart ${STUNNEL_SERVICE}
-EOF
+			[Service]
+			Type=oneshot
+			ExecStart=/usr/bin/systemctl restart ${STUNNEL_SERVICE}
+		EOF
 
-		cat > "/etc/systemd/system/${STUNNEL_PATH_UNIT}" << EOF
-[Unit]
-Description=Watch PKCS11 Stunnel configuration and PSK
+		cat > "/etc/systemd/system/${STUNNEL_PATH_UNIT}" <<- EOF
+			[Unit]
+			Description=Watch PKCS11 Stunnel configuration and PSK
 
-[Path]
-PathChanged=${STUNNEL_CONFIG}
-PathChanged=${STUNNEL_PSK_FILE}
-Unit=${STUNNEL_RESTART_UNIT}
+			[Path]
+			PathChanged=${STUNNEL_CONFIG}
+			PathChanged=${STUNNEL_PSK_FILE}
+			Unit=${STUNNEL_RESTART_UNIT}
 
-[Install]
-WantedBy=multi-user.target
-EOF
+			[Install]
+			WantedBy=multi-user.target
+		EOF
 		chmod 0644 "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" "/etc/systemd/system/${STUNNEL_PATH_UNIT}"
 		systemctl daemon-reload
 		systemctl enable --now "${STUNNEL_PATH_UNIT}"

@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
+STUNNEL_ROLE="client"
+STUNNEL_PSK_IDENTITY="ucm-root"
+
 cs_container_header
+
+stunnel_reference
 
 source /root/ucm/ucm-install.sh
 
