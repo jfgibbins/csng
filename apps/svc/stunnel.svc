@@ -7,7 +7,6 @@
 # ------------------------------------------------------------------------------
 
 : "${STUNNEL_ROLE:?Must be configured as client or server}"
-: "${STUNNEL_PSK_FILE:?Must be configured}"
 
 # ------------------------------------------------------------------------------
 # DEFAULT CONFIGURATION
@@ -26,11 +25,13 @@ case "${STUNNEL_ROLE}" in
 		: "${STUNNEL_ACCEPT:=127.0.0.1:2345}"
 		: "${STUNNEL_CONNECT:=picohsm.greywolfe.gw:2345}"
 		: "${STUNNEL_PSK_IDENTITY:?Client role requires STUNNEL_PSK_IDENTITY}"
+		: "${STUNNEL_PSK_FILE:=/etc/stunnel/${STUNNEL_PSK_IDENTITY}.psk}"
 		;;
 	server)
 		: "${STUNNEL_PACKAGE:=stunnel}"
 		: "${STUNNEL_ACCEPT:=0.0.0.0:2345}"
 		: "${STUNNEL_CONNECT:=127.0.0.1:2346}"
+		: "${STUNNEL_PSK_FILE:=/etc/stunnel/pkcs11-proxy.psk}"
 		;;
 	*)
 		msg_error "Unsupported STUNNEL_ROLE: ${STUNNEL_ROLE}"
