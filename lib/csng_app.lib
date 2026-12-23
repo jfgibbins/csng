@@ -4,7 +4,16 @@
 
 BOOTSTRAP_PAYLOAD=""
 
+# ============================================================================
+# CONTAINER BOOTSTRAP
+# ============================================================================
+
+BOOTSTRAP_PAYLOAD=""
+
 cs_apps() {
+	local -n app_array="$1"
+	local -n svc_array="$2"
+	local -n lib_array="$3"
 
 	_cs_bootstrap() {
 		local name file found
@@ -34,6 +43,30 @@ cs_apps() {
 		done
 	}
 
-	_cs_stage() { :; }
+	_cs_stage() {
+		local -n apps="$1"
+		local app src rootfs
 
+		((${#apps[@]})) || return 0
+
+		rootfs="$(pct config "$var_ctid" |
+			sed -n 's/^rootfs: //p')" || return 1
+		rootfs="${rootfs%%,*}"
+		rootfs="$(pvesm path "$rootfs")" || return 1
+
+		for app in "${apps[@]}"; do
+			src="${CSNG_APP_DIR}/${app}"
+
+			[[ -d "$src" ]] || {
+				msg_error "Application directory missing: ${src}"
+				return 1
+			}
+
+			mkdir -p "${rootfs}/tmp/${app}" || return 1
+			cp -LR "${src}/." "${rootfs}/tmp/${app}/" || return 1
+		done
+	}
+
+	_cs_bootstrap "${svc_array[@]}" "${lib_array[@]}" || return $?
+	_cs_stage "$1"
 }
