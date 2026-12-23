@@ -6,8 +6,6 @@
 # REQUIRED CONFIGURATION
 # ------------------------------------------------------------------------------
 
-: "${STUNNEL_ROLE:?Must be configured as client or server}"
-
 # ------------------------------------------------------------------------------
 # DEFAULT CONFIGURATION
 # ------------------------------------------------------------------------------
@@ -18,10 +16,18 @@
 : "${PKCS11_PROXY_PSK_FILE:=/etc/stunnel/pkcs11-proxy.psk}"
 
 # ------------------------------------------------------------------------------
+# RUNTIME STATE
+# ------------------------------------------------------------------------------
+
+[[ -n "${_PKCS11_PROXY_SERVICE_LOADED:-}" ]] && return 0
+_PKCS11_PROXY_SERVICE_LOADED=1
+
+# ------------------------------------------------------------------------------
 # REFERENCE
 # ------------------------------------------------------------------------------
 
 pkcs11_proxy_reference() {
+	: "${STUNNEL_ROLE:?Must be configured as client or server}"
 	STUNNEL_SECTION="${PKCS11_PROXY_NAME}"
 	STUNNEL_CONFIG="/etc/stunnel/${PKCS11_PROXY_NAME}.conf"
 	STUNNEL_SYSTEMD_SERVICE="stunnel@${PKCS11_PROXY_NAME}.service"
