@@ -26,16 +26,16 @@ cs_script_footer() {
 	fi
 
 	case "${var_method:-normal}" in
-	clone)
-		pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-		pct stop "$var_ctid" || return 1
-		pct template "$var_ctid" || return 1
-		;;
-	template | update)
-		pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
-		tpl_template_export "$var_ctid" "$(tpl_template_name)" || return 1
-		msg_ok "Builder container ${var_ctid} is stopped and available as $(tpl_template_name)."
-		;;
+		clone)
+			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+			pct stop "$var_ctid" || return 1
+			pct template "$var_ctid" || return 1
+			;;
+		template | update)
+			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
+			tpl_template_export "$var_ctid" "$(tpl_template_name)" || return 1
+			msg_ok "Builder container ${var_ctid} is stopped and available as $(tpl_template_name)."
+			;;
 	esac
 	description
 
@@ -48,9 +48,9 @@ cs_script_footer() {
 # ============================================================================
 
 cs_container_header() {
-	source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+	source /dev/stdin <<< "$FUNCTIONS_FILE_PATH"
 	if [[ -n "${BOOTSTRAP_PAYLOAD:-}" ]]; then
-		source /dev/stdin <<<"$BOOTSTRAP_PAYLOAD"
+		source /dev/stdin <<< "$BOOTSTRAP_PAYLOAD"
 	fi
 	color
 	verb_ip6
@@ -66,36 +66,3 @@ cs_container_footer() {
 	cleanup_lxc
 }
 export -f cs_container_header cs_container_footer
-
-# ============================================================================
-# CONTAINER BOOTSTRAP
-# ============================================================================
-
-BOOTSTRAP_PAYLOAD=""
-cs_bootstrap() {
-	local name file found
-	local -a files=()
-
-	for name in "$@"; do
-		found=0
-
-		while IFS= read -r -d '' file; do
-			files+=("$file")
-			found=1
-		done < <(
-			find "${CSNG_APP_SVC_DIR}" "${CSNG_APP_LIB_DIR}" \
-				-type f \( -name "${name}.svc" -o -name "${name}.lib" \) \
-				-print0
-		)
-
-		((found)) || {
-			msg_error "Bootstrap source file missing: ${name}"
-			return 1
-		}
-	done
-
-	for file in "${files[@]}"; do
-		BOOTSTRAP_PAYLOAD+=$'\n'
-		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
-	done
-}

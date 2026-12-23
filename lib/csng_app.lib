@@ -1,0 +1,34 @@
+# ============================================================================
+# CONTAINER BOOTSTRAP
+# ============================================================================
+
+BOOTSTRAP_PAYLOAD=""
+cs_bootstrap() {
+	local name file found
+	local -a files=()
+
+	for name in "$@"; do
+		found=0
+
+		while IFS= read -r -d '' file; do
+			files+=("$file")
+			found=1
+		done < <(
+			find "${CSNG_APP_SVC_DIR}" "${CSNG_APP_LIB_DIR}" \
+				-type f \( -name "${name}.svc" -o -name "${name}.lib" \) \
+				-print0
+		)
+
+		((found)) || {
+			msg_error "Bootstrap source file missing: ${name}"
+			return 1
+		}
+	done
+
+	for file in "${files[@]}"; do
+		BOOTSTRAP_PAYLOAD+=$'\n'
+		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
+	done
+}
+
+cs_stage() { :; }

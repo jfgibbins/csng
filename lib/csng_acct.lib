@@ -170,12 +170,12 @@ add_bind_mount() {
 		}
 
 		case "$mode" in
-		ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1") ;;
-		rw) mounts+=("--mp${index}" "${source},mp=${dest}") ;;
-		*)
-			echo "ERROR: Invalid mount mode: $mode" >&2
-			return 1
-			;;
+			ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1") ;;
+			rw) mounts+=("--mp${index}" "${source},mp=${dest}") ;;
+			*)
+				echo "ERROR: Invalid mount mode: $mode" >&2
+				return 1
+				;;
 		esac
 
 		((index += 1))
@@ -201,12 +201,12 @@ add_file_mount() {
 	}
 
 	case "$mode" in
-	ro) mount_options="bind,idmap=container,create=file,ro" ;;
-	rw) mount_options="bind,idmap=container,create=file" ;;
-	*)
-		echo "ERROR: Invalid file mount mode: $mode" >&2
-		return 1
-		;;
+		ro) mount_options="bind,idmap=container,create=file,ro" ;;
+		rw) mount_options="bind,idmap=container,create=file" ;;
+		*)
+			echo "ERROR: Invalid file mount mode: $mode" >&2
+			return 1
+			;;
 	esac
 
 	[[ "$source" != *$'\n'* && "$dest" != *$'\n'* ]] || {
@@ -215,36 +215,6 @@ add_file_mount() {
 	}
 
 	FILE_MOUNTS_ARGS+=("$source" "$dest" "$mount_options")
-}
-
-add_file() {
-	local source="$1"
-	local dest="$2"
-	local mode="${3:-0644}"
-	local uid="${4:-0}"
-	local gid="${5:-0}"
-
-	[[ -f "$source" ]] || {
-		echo "ERROR: Source file does not exist: $source" >&2
-		return 1
-	}
-
-	[[ "$dest" == /* ]] || {
-		echo "ERROR: Destination must be an absolute path: $dest" >&2
-		return 1
-	}
-
-	[[ "$mode" =~ ^0?[0-7]{3,4}$ ]] || {
-		echo "ERROR: Invalid file permissions: $mode" >&2
-		return 1
-	}
-
-	[[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ ]] || {
-		echo "ERROR: File owner and group must be numeric IDs" >&2
-		return 1
-	}
-
-	FILES_ARGS+=("$source" "$dest" "$mode" "$uid" "$gid")
 }
 
 csng_configure_bind_mounts() {
@@ -270,7 +240,7 @@ csng_configure_file_mounts() {
 	}
 
 	if output="$(pct mount "$CTID")"; then
-		rootfs="$(sed -n "s/.* in '\\(.*\\)'$/\\1/p" <<<"$output")"
+		rootfs="$(sed -n "s/.* in '\\(.*\\)'$/\\1/p" <<< "$output")"
 
 		if [[ -n "$rootfs" && -d "$rootfs" ]]; then
 			if grep -q '^unprivileged: 1$' "$config"; then
@@ -294,7 +264,7 @@ csng_configure_file_mounts() {
 
 				dest_parent="$(dirname "${dest#/}")"
 				current="$rootfs"
-				IFS=/ read -r -a path_parts <<<"$dest_parent"
+				IFS=/ read -r -a path_parts <<< "$dest_parent"
 
 				for component in "${path_parts[@]}"; do
 					[[ -n "$component" ]] || continue
@@ -317,7 +287,7 @@ csng_configure_file_mounts() {
 				entry="lxc.mount.entry: ${source} ${dest} none ${options} 0 0"
 
 				if ! grep -Fqx -- "$entry" "$config"; then
-					if ! printf '%s\n' "$entry" >>"$config"; then
+					if ! printf '%s\n' "$entry" >> "$config"; then
 						echo "ERROR: Failed to add file mount entry: $dest" >&2
 						break
 					fi
@@ -335,68 +305,6 @@ csng_configure_file_mounts() {
 	fi
 }
 
-csng_configure_files() {
-	local source dest mode uid gid output rootfs dest_parent offset current component
-	local index=0
-	local -a path_parts=()
-
-	(("${#FILES_ARGS[@]}")) || return 0
-
-	if output="$(pct mount "$CTID")"; then
-		rootfs="$(sed -n "s/.* in '\\(.*\\)'$/\\1/p" <<<"$output")"
-
-		if [[ -n "$rootfs" && -d "$rootfs" ]]; then
-			offset=0
-			if grep -q '^unprivileged: 1$' "/etc/pve/lxc/${CTID}.conf"; then
-				offset=100000
-			fi
-
-			while ((index < ${#FILES_ARGS[@]})); do
-				source="${FILES_ARGS[index]}"
-				dest="${FILES_ARGS[index + 1]}"
-				mode="${FILES_ARGS[index + 2]}"
-				uid="${FILES_ARGS[index + 3]}"
-				gid="${FILES_ARGS[index + 4]}"
-				index=$((index + 5))
-
-				if [[ ! -f "$source" || "$dest" != /* ]]; then
-					echo "ERROR: Invalid file copy: $source -> $dest" >&2
-					break
-				fi
-
-				dest_parent="$(dirname "${dest#/}")"
-				current="$rootfs"
-				IFS=/ read -r -a path_parts <<<"$dest_parent"
-
-				for component in "${path_parts[@]}"; do
-					[[ -n "$component" ]] || continue
-					current="${current%/}/${component}"
-
-					if [[ ! -d "$current" ]]; then
-						if ! mkdir "$current" || ! chown "$((offset)):$((offset))" "$current"; then
-							echo "ERROR: Failed to create file destination directory: $current" >&2
-							break 2
-						fi
-					fi
-				done
-
-				if ! install -o "$((uid + offset))" -g "$((gid + offset))" \
-					-m "$mode" "$source" "${rootfs%/}${dest}"; then
-					echo "ERROR: Failed to install file: $dest" >&2
-					break
-				fi
-			done
-		else
-			echo "ERROR: Unable to determine mounted rootfs for CT ${CTID}" >&2
-		fi
-
-		if ! pct unmount "$CTID"; then
-			echo "ERROR: Failed to unmount rootfs for CT ${CTID}" >&2
-		fi
-	else
-		echo "ERROR: Failed to mount rootfs for CT ${CTID}" >&2
-	fi
-}
 # root:x:0:0:root:/root:/bin/bash
 # daemon:x:1:1:daemon:/usr/sbin/nologin
 # bin:x:2:2:bin:/usr/sbin/nologin
