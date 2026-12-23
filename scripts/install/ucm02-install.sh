@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 cs_container_header
+usermod --home /opt/ucm ucm
+
+INITIAL_ADMIN_PASSWORD="${CSNG_ADMIN_LONG_PASSWORD}"
 
 msg_info "Installing UCM with PicoHSM SUNET PKCS#11 proxy access"
 usermod --home /opt/ucm ucm
@@ -28,7 +31,7 @@ install -d -m 0755 /etc/stunnel /etc/pkcs11/modules
 
 # The stack provisions the existing bootstrap PSK after both CTs are built.
 # Never generate, replace, or rewrite this identity key.
-cat >/etc/stunnel/pkcs11-proxy.conf <<EOF
+cat > /etc/stunnel/pkcs11-proxy.conf << EOF
 foreground = yes
 client = yes
 
@@ -41,7 +44,7 @@ sslVersionMin = TLSv1.3
 EOF
 chmod 0644 /etc/stunnel/pkcs11-proxy.conf
 
-cat >/etc/pkcs11/modules/picohsm-proxy.module <<EOF
+cat > /etc/pkcs11/modules/picohsm-proxy.module << EOF
 module: ${PROXY_MODULE}
 EOF
 chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
@@ -66,14 +69,14 @@ if ! grep -q '^UCM_DB_ENCRYPTION_KEY=.' /etc/ucm/ucm.env; then
 	if grep -q '^UCM_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
 		sed -i "s|^UCM_DB_ENCRYPTION_KEY=.*$|UCM_DB_ENCRYPTION_KEY=$DB_ENCRYPTION_KEY|" /etc/ucm/ucm.env
 	else
-		printf 'UCM_DB_ENCRYPTION_KEY=%s\n' "$DB_ENCRYPTION_KEY" >>/etc/ucm/ucm.env
+		printf 'UCM_DB_ENCRYPTION_KEY=%s\n' "$DB_ENCRYPTION_KEY" >> /etc/ucm/ucm.env
 	fi
 fi
 
 if grep -q '^UCM_REQUIRE_DB_ENCRYPTION_KEY=' /etc/ucm/ucm.env; then
 	sed -i 's|^UCM_REQUIRE_DB_ENCRYPTION_KEY=.*$|UCM_REQUIRE_DB_ENCRYPTION_KEY=true|' /etc/ucm/ucm.env
 else
-	printf '%s\n' 'UCM_REQUIRE_DB_ENCRYPTION_KEY=true' >>/etc/ucm/ucm.env
+	printf '%s\n' 'UCM_REQUIRE_DB_ENCRYPTION_KEY=true' >> /etc/ucm/ucm.env
 fi
 
 # Set only the proxy socket consumed by the current SUNET PKCS#11 client.
@@ -81,7 +84,7 @@ fi
 if grep -q '^PKCS11_PROXY_SOCKET=' /etc/ucm/ucm.env; then
 	sed -i 's|^PKCS11_PROXY_SOCKET=.*$|PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345|' /etc/ucm/ucm.env
 else
-	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >>/etc/ucm/ucm.env
+	printf '%s\n' 'PKCS11_PROXY_SOCKET=tcp://127.0.0.1:2345' >> /etc/ucm/ucm.env
 fi
 
 # The host-side CT script provisions the existing PSK after container
@@ -104,7 +107,7 @@ for ((i = 0; i < 10; i++)); do
 done
 
 if [[ -s "$UCM_PASSWORD_FILE" ]]; then
-	UCM_PASSWORD="$(<"$UCM_PASSWORD_FILE")"
+	UCM_PASSWORD="$(< "$UCM_PASSWORD_FILE")"
 	msg_custom "🔑" "${BL}" "Initial administrator password"
 	msg_custom "📋" "${GN}" "$UCM_PASSWORD"
 else

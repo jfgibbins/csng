@@ -29,15 +29,15 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SECRETS_DIR="$SCRIPT_DIR/../../secret/picohsm"
 
 TEMP_DIR=$(mktemp -d)
-pushd "$TEMP_DIR" >/dev/null
+pushd "$TEMP_DIR" > /dev/null
 
 # Build stunnel's PSK secrets file with all client identities.
 PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
-: >"$PICO_PSK_FILE"
+: > "$PICO_PSK_FILE"
 for identity in ucm-root openbao ucm-intermediate; do
 	key_file="$SECRETS_DIR/${identity}.psk"
-	tr -d '\r\n' <"$key_file" >>"$PICO_PSK_FILE"
-	printf '\n' >>"$PICO_PSK_FILE"
+	tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
+	printf '\n' >> "$PICO_PSK_FILE"
 done
 chmod 600 "$PICO_PSK_FILE"
 
@@ -80,7 +80,7 @@ default_settings
 
 # Select the first active image-capable storage when none is specified.
 if [[ -z "${STORAGE:-}" ]]; then
-	STORAGE="$(pvesm status -content images 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
+	STORAGE="$(pvesm status -content images 2> /dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
 fi
 [[ -n "$STORAGE" ]] || {
 	msg_error "No active image-capable storage pool is available."
@@ -89,7 +89,7 @@ fi
 
 # Static Cloud-Init networking requires storage supporting snippets.
 if [[ -z "${CLOUDINIT_SNIPPET_STORAGE:-}" ]]; then
-	CLOUDINIT_SNIPPET_STORAGE="$(pvesm status -content snippets 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
+	CLOUDINIT_SNIPPET_STORAGE="$(pvesm status -content snippets 2> /dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')"
 fi
 [[ -n "$CLOUDINIT_SNIPPET_STORAGE" ]] || {
 	msg_error "Static Cloud-Init networking requires active storage with Snippets content."
@@ -158,7 +158,7 @@ qm set "$VMID" \
 	-scsi0 "${VM_IMPORTED_DISK},${DISK_CACHE}${THIN}size=${DISK_SIZE}" \
 	-boot order=scsi0 \
 	-serial0 socket \
-	-usb0 host=2e8a:10fd >/dev/null
+	-usb0 host=2e8a:10fd > /dev/null
 
 set_description
 vm_resize_disk
@@ -166,8 +166,8 @@ vm_resize_disk
 # Core reads CLOUDINIT_* variables, not the old CI_* names.
 vm_provision "$VMID"
 # Do not let Proxmox Cloud-Init run a full apt dist-upgrade on first boot.
-qm set "$VMID" --ciupgrade 0 >/dev/null
-qm set "$VMID" --delete cipassword >/dev/null
+qm set "$VMID" --ciupgrade 0 > /dev/null
+qm set "$VMID" --delete cipassword > /dev/null
 
 # Match the guest interface by MAC to avoid interface-renaming problems.
 setup_cloud_init_network_no_rename \
@@ -178,9 +178,12 @@ setup_cloud_init_network_no_rename \
 	"$CLOUDINIT_DNS" \
 	"$CLOUDINIT_SEARCH_DOMAIN"
 
-if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info >/dev/null 2>&1; then
+if [ "$USE_CLOUD_INIT" = "yes" ] && declare -f display_cloud_init_info > /dev/null 2>&1; then
 	display_cloud_init_info "$VMID" "$HN"
 fi
+
+vm_start_vm
+vm_wait_for_ip
 
 [[ -n "${HSM_USER_PIN:-}" ]] || {
 	msg_error "HSM_USER_PIN is not set."
@@ -202,7 +205,7 @@ PICO_VENDOR_FILE="$TEMP_DIR/picohsm-vendor.yaml"
 {
 	printf '#!/usr/bin/env bash\nset -euo pipefail\n'
 	printf 'HSM_USER_PIN=%q\n' "$HSM_USER_PIN"
-	cat <<'PICO_GUEST_INIT'
+	cat << 'PICO_GUEST_INIT'
 set -euo pipefail
 
 pin="$HSM_USER_PIN"
@@ -316,11 +319,11 @@ IFS='|' read -r type size purpose label <<< "$definition"
 generate_key "$type" "$size" "$purpose" "$label"
 done
 PICO_GUEST_INIT
-} >"$PICO_INIT_SCRIPT"
+} > "$PICO_INIT_SCRIPT"
 chmod 0700 "$PICO_INIT_SCRIPT"
 
 PICO_INIT_B64="$(base64 -w0 "$PICO_INIT_SCRIPT")"
-cat >"$PICO_VENDOR_FILE" <<EOF
+cat > "$PICO_VENDOR_FILE" << EOF
 #cloud-config
 write_files:
   - path: /usr/local/sbin/picohsm-init
@@ -350,10 +353,9 @@ if [[ -n "$existing_cicustom" ]]; then
 else
 	new_cicustom="vendor=$PICO_VENDOR_VOLID"
 fi
-qm set "$VMID" --cicustom "$new_cicustom" >/dev/null
+qm set "$VMID" --cicustom "$new_cicustom" > /dev/null
 qm cloudinit update "$VMID"
 
-# Attach all Cloud-Init configuration before the first boot.
 vm_start_vm
 vm_wait_for_ip
 
@@ -361,21 +363,21 @@ vm_wait_for_ip
 cloud_init_result=""
 cloud_init_done=0
 for attempt in {1..120}; do
-	if cloud_init_result="$(qm guest exec "$VMID" --timeout 30 -- /bin/bash -c 'cloud-init status --long' 2>/dev/null)" &&
-		jq -e '."out-data" | test("status: done") and test("errors: \\[\\]")' >/dev/null <<<"$cloud_init_result"; then
+	if cloud_init_result="$(qm guest exec "$VMID" --timeout 30 -- /bin/bash -c 'cloud-init status --long' 2> /dev/null)" &&
+		jq -e '."out-data" | test("status: done") and test("errors: \\[\\]")' > /dev/null <<< "$cloud_init_result"; then
 		cloud_init_done=1
 		break
 	fi
-	if (( attempt < 120 )); then sleep 5; fi
+	if ((attempt < 120)); then sleep 5; fi
 done
-if (( ! cloud_init_done )); then
+if ((!cloud_init_done)); then
 	msg_error "Cloud-Init HSM initialization/key generation did not complete within 10 minutes in VM $VMID."
-	jq -r '."err-data" // ."out-data" // empty' <<<"$cloud_init_result" >&2
+	jq -r '."err-data" // ."out-data" // empty' <<< "$cloud_init_result" >&2
 	exit 1
 fi
 
 # Remove the one-time vendor-data configuration after successful initialization.
-qm set "$VMID" --delete cicustom >/dev/null
+qm set "$VMID" --delete cicustom > /dev/null
 qm cloudinit update "$VMID"
 rm -f "$PICO_VENDOR_PATH"
 
