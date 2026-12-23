@@ -3,47 +3,54 @@
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# REQUIRED CONFIGURATION
-# ------------------------------------------------------------------------------
-
-: "${STUNNEL_ROLE:?Must be configured as client or server}"
-
-# ------------------------------------------------------------------------------
 # DEFAULT CONFIGURATION
 # ------------------------------------------------------------------------------
 
-: "${STUNNEL_CONFIG:=/etc/stunnel/pkcs11-proxy.conf}"
-: "${STUNNEL_INSTANCE:=pkcs11-proxy}"
-: "${STUNNEL_SERVICE:=stunnel@${STUNNEL_INSTANCE}.service}"
-: "${STUNNEL_PATH_UNIT:=stunnel-pkcs11.path}"
-: "${STUNNEL_RESTART_UNIT:=stunnel-pkcs11-restart.service}"
-: "${STUNNEL_WATCH_CONFIG:=true}"
 : "${STUNNEL_PACKAGE:=stunnel4}"
-: "${STUNNEL_PORT:=2345}"
+: "${STUNNEL_TLS_MIN_VERSION:=TLSv1.3}"
+: "${STUNNEL_WATCH_CONFIG:=true}"
 
-case "${STUNNEL_ROLE}" in
-	client)
-		: "${STUNNEL_HOST:?Client role requires STUNNEL_HOST}"
-		: "${STUNNEL_ACCEPT:=127.0.0.1:2345}"
-		: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:2453}"
-		: "${STUNNEL_PSK_IDENTITY:?Client role requires STUNNEL_PSK_IDENTITY}"
-		: "${STUNNEL_PSK_FILE:=/etc/stunnel/${STUNNEL_PSK_IDENTITY}.psk}"
-		;;
-	server)
-		: "${STUNNEL_ACCEPT:=0.0.0.0:2345}"
-		: "${STUNNEL_CONNECT:=127.0.0.1:2346}"
-		: "${STUNNEL_PSK_FILE:=/etc/stunnel/pkcs11-proxy.psk}"
-		;;
-	*)
-		msg_error "Unsupported STUNNEL_ROLE: ${STUNNEL_ROLE}"
-		;;
-esac
+# ------------------------------------------------------------------------------
+# RUNTIME STATE
+# ------------------------------------------------------------------------------
+
+[[ -n "${_STUNNEL_SERVICE_LOADED:-}" ]] && return 0
+_STUNNEL_SERVICE_LOADED=1
 
 # ------------------------------------------------------------------------------
 # REFERENCE
 # ------------------------------------------------------------------------------
 
 stunnel_reference() {
+	local service="${1:?A service name is required}"
+
+	: "${STUNNEL_ROLE:?Must be configured as client or server}"
+	: "${STUNNEL_CONFIG:=/etc/stunnel/${service}.conf}"
+	: "${STUNNEL_SYSTEMD_SERVICE:=stunnel@${service}.service}"
+	: "${STUNNEL_PATH_UNIT:=stunnel-${service}.path}"
+	: "${STUNNEL_RESTART_UNIT:=stunnel-${service}-restart.service}"
+	: "${STUNNEL_SECTION:=${service}}"
+	: "${STUNNEL_PORT:=2345}"
+	: "${STUNNEL_ACCEPT:=127.0.0.1:${STUNNEL_PORT}}"
+	: "${STUNNEL_TLS_MIN_VERSION:=TLSv1.3}"
+
+	case "${STUNNEL_ROLE}" in
+		client)
+			: "${STUNNEL_HOST:?Client role requires STUNNEL_HOST}"
+			: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:${STUNNEL_PORT}}"
+			: "${STUNNEL_PSK_IDENTITY:?Client role requires STUNNEL_PSK_IDENTITY}"
+			: "${STUNNEL_PSK_FILE:=/etc/stunnel/${STUNNEL_PSK_IDENTITY}.psk}"
+			;;
+		server)
+			: "${STUNNEL_ACCEPT:=0.0.0.0:${STUNNEL_PORT}}"
+			: "${STUNNEL_CONNECT:?Server role requires STUNNEL_CONNECT}"
+			: "${STUNNEL_PSK_FILE:?Server role requires STUNNEL_PSK_FILE}"
+			;;
+		*)
+			msg_error "Unsupported STUNNEL_ROLE: ${STUNNEL_ROLE}"
+			;;
+	esac
+
 	stunnel_install
 	stunnel_configure
 }
@@ -75,63 +82,63 @@ stunnel_configure() {
 	install -d -m 0755 /etc/stunnel
 
 	if [[ "${STUNNEL_ROLE}" == "client" ]]; then
-		client_config="client = yes
-"
+		client_config="client = yes"
 	fi
 
-	cat > "${STUNNEL_CONFIG}" <<- EOF
-		foreground = yes
-		${client_config}
-		[pkcs11-proxy]
-		accept = ${STUNNEL_ACCEPT}
-		connect = ${STUNNEL_CONNECT}
-		PSKsecrets = ${STUNNEL_PSK_FILE}
-	EOF
+	cat > "${STUNNEL_CONFIG}" << EOF
+foreground = yes
+${client_config}
+
+[${STUNNEL_SECTION}]
+accept = ${STUNNEL_ACCEPT}
+connect = ${STUNNEL_CONNECT}
+PSKsecrets = ${STUNNEL_PSK_FILE}
+EOF
 
 	if [[ "${STUNNEL_ROLE}" == "client" ]]; then
-		cat >> "${STUNNEL_CONFIG}" <<- EOF
-			PSKidentity = ${STUNNEL_PSK_IDENTITY}
-		EOF
+		cat >> "${STUNNEL_CONFIG}" << EOF
+PSKidentity = ${STUNNEL_PSK_IDENTITY}
+EOF
 	fi
 
-	cat >> "${STUNNEL_CONFIG}" <<- 'EOF'
-		sslVersionMin = TLSv1.3
-	EOF
+	cat >> "${STUNNEL_CONFIG}" << EOF
+sslVersionMin = ${STUNNEL_TLS_MIN_VERSION}
+EOF
 	chmod 0644 "${STUNNEL_CONFIG}"
 
 	if [[ "${STUNNEL_WATCH_CONFIG}" == "true" ]]; then
-		cat > "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" <<- EOF
-			[Unit]
-			Description=Restart PKCS11 Stunnel instance after configuration changes
+		cat > "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" << EOF
+[Unit]
+Description=Restart ${STUNNEL_SECTION} Stunnel instance after configuration changes
 
-			[Service]
-			Type=oneshot
-			ExecStart=/usr/bin/systemctl restart ${STUNNEL_SERVICE}
-		EOF
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart ${STUNNEL_SYSTEMD_SERVICE}
+EOF
 
-		cat > "/etc/systemd/system/${STUNNEL_PATH_UNIT}" <<- EOF
-			[Unit]
-			Description=Watch PKCS11 Stunnel configuration and PSK
+		cat > "/etc/systemd/system/${STUNNEL_PATH_UNIT}" << EOF
+[Unit]
+Description=Watch ${STUNNEL_SECTION} Stunnel configuration and PSK
 
-			[Path]
-			PathChanged=${STUNNEL_CONFIG}
-			PathChanged=${STUNNEL_PSK_FILE}
-			Unit=${STUNNEL_RESTART_UNIT}
+[Path]
+PathChanged=${STUNNEL_CONFIG}
+PathChanged=${STUNNEL_PSK_FILE}
+Unit=${STUNNEL_RESTART_UNIT}
 
-			[Install]
-			WantedBy=multi-user.target
-		EOF
+[Install]
+WantedBy=multi-user.target
+EOF
 		chmod 0644 "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" "/etc/systemd/system/${STUNNEL_PATH_UNIT}"
 		systemctl daemon-reload
 		systemctl enable --now "${STUNNEL_PATH_UNIT}"
 	fi
 
-	systemctl enable "${STUNNEL_SERVICE}"
+	systemctl enable "${STUNNEL_SYSTEMD_SERVICE}"
 	if [[ -s "${STUNNEL_PSK_FILE}" ]]; then
-		systemctl restart "${STUNNEL_SERVICE}"
+		systemctl restart "${STUNNEL_SYSTEMD_SERVICE}"
 	fi
 
-	msg_ok "Stunnel configured as ${STUNNEL_ROLE}"
+	msg_ok "Stunnel configured for ${STUNNEL_SECTION} (${STUNNEL_ROLE})"
 }
 
 # endregion
