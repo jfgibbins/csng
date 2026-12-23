@@ -4,7 +4,7 @@ INITIAL_ADMIN_PASSWORD="${CSNG_ADMIN_LONG_PASSWORD}"
 # HTTPS_PORT="443"
 
 msg_info "Installing UCM with PicoHSM SUNET PKCS#11 proxy access"
-pkg_install curl ca-certificates
+# pkg_install curl ca-certificates
 
 fetch_and_deploy_gh_release \
 	"ucm" \

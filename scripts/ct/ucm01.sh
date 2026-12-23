@@ -8,7 +8,9 @@ ct_resources 1 2
 ct_storage secure-lxc
 ct_tag infra ca
 
+var_install="ucm-install"
 APP_ARGS=(ucm)
+SVC_ARGS=(stunnel pkcs11)
 
 # Service accounts
 create_service_account ucm 1600 "ucm daemon"
@@ -20,13 +22,7 @@ create_bind_mount ucm \
 	secure logs /var/log/ucm
 
 # Install the existing host bootstrap PSK before the UCM installer runs.
-PSK_SOURCE="${CSNG_ROOT}/secret/picohsm/ucm-root.psk"
-PSK_TARGET="/etc/stunnel/ucm-root.psk"
-[[ -s "$PSK_SOURCE" ]] || {
-	msg_error "Required bootstrap PSK is missing: $PSK_SOURCE"
-	exit 1
-}
-add_file_mount "$PSK_SOURCE" "$PSK_TARGET" ro
+add_file_mount "${CSNG_ROOT}/secret/picohsm/${NSAPP}.psk" "/etc/stunnel/${NSAPP}.psk" ro
 
 cs_script_footer
 

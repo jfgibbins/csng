@@ -32,9 +32,9 @@ TEMP_DIR=$(mktemp -d)
 pushd "$TEMP_DIR" > /dev/null
 
 # Build stunnel's PSK secrets file with all client identities.
-PICO_PSK_FILE="$TEMP_DIR/pico-hsm.psk"
+PICO_PSK_FILE="$TEMP_DIR/picohsm.psk"
 : > "$PICO_PSK_FILE"
-for identity in ucm-root openbao ucm-intermediate; do
+for identity in ucm01 ucm02 openbao; do
 	key_file="$SECRETS_DIR/${identity}.psk"
 	tr -d '\r\n' < "$key_file" >> "$PICO_PSK_FILE"
 	printf '\n' >> "$PICO_PSK_FILE"

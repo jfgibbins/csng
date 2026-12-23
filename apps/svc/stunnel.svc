@@ -85,58 +85,55 @@ stunnel_configure() {
 		client_config="client = yes"
 	fi
 
-	cat > "${STUNNEL_CONFIG}" << EOF
-foreground = yes
-${client_config}
+	cat > "${STUNNEL_CONFIG}" <<- EOF
+		foreground = yes
+		${client_config}
 
-[${STUNNEL_SECTION}]
-accept = ${STUNNEL_ACCEPT}
-connect = ${STUNNEL_CONNECT}
-PSKsecrets = ${STUNNEL_PSK_FILE}
-EOF
+		[${STUNNEL_SECTION}]
+		accept = ${STUNNEL_ACCEPT}
+		connect = ${STUNNEL_CONNECT}
+		PSKsecrets = ${STUNNEL_PSK_FILE}
+	EOF
 
 	if [[ "${STUNNEL_ROLE}" == "client" ]]; then
-		cat >> "${STUNNEL_CONFIG}" << EOF
-PSKidentity = ${STUNNEL_PSK_IDENTITY}
-EOF
+		cat >> "${STUNNEL_CONFIG}" <<- EOF
+			PSKidentity = ${STUNNEL_PSK_IDENTITY}
+		EOF
 	fi
 
-	cat >> "${STUNNEL_CONFIG}" << EOF
-sslVersionMin = ${STUNNEL_TLS_MIN_VERSION}
-EOF
+	cat >> "${STUNNEL_CONFIG}" <<- EOF
+		sslVersionMin = ${STUNNEL_TLS_MIN_VERSION}
+	EOF
 	chmod 0644 "${STUNNEL_CONFIG}"
 
 	if [[ "${STUNNEL_WATCH_CONFIG}" == "true" ]]; then
-		cat > "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" << EOF
-[Unit]
-Description=Restart ${STUNNEL_SECTION} Stunnel instance after configuration changes
+		cat > "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" <<- EOF
+			[Unit]
+			Description=Restart ${STUNNEL_SECTION} Stunnel instance after configuration changes
 
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/systemctl restart ${STUNNEL_SYSTEMD_SERVICE}
-EOF
+			[Service]
+			Type=oneshot
+			ExecStart=/usr/bin/systemctl restart ${STUNNEL_SYSTEMD_SERVICE}
+		EOF
 
-		cat > "/etc/systemd/system/${STUNNEL_PATH_UNIT}" << EOF
-[Unit]
-Description=Watch ${STUNNEL_SECTION} Stunnel configuration and PSK
+		cat > "/etc/systemd/system/${STUNNEL_PATH_UNIT}" <<- EOF
+			[Unit]
+			Description=Watch ${STUNNEL_SECTION} Stunnel configuration and PSK
 
-[Path]
-PathChanged=${STUNNEL_CONFIG}
-PathChanged=${STUNNEL_PSK_FILE}
-Unit=${STUNNEL_RESTART_UNIT}
+			[Path]
+			PathChanged=${STUNNEL_CONFIG}
+			PathChanged=${STUNNEL_PSK_FILE}
+			Unit=${STUNNEL_RESTART_UNIT}
 
-[Install]
-WantedBy=multi-user.target
-EOF
+			[Install]
+			WantedBy=multi-user.target
+		EOF
 		chmod 0644 "/etc/systemd/system/${STUNNEL_RESTART_UNIT}" "/etc/systemd/system/${STUNNEL_PATH_UNIT}"
 		systemctl daemon-reload
-		systemctl enable --now "${STUNNEL_PATH_UNIT}"
+		systemctl enable --now -q "${STUNNEL_PATH_UNIT}"
 	fi
 
-	systemctl enable "${STUNNEL_SYSTEMD_SERVICE}"
-	if [[ -s "${STUNNEL_PSK_FILE}" ]]; then
-		systemctl restart "${STUNNEL_SYSTEMD_SERVICE}"
-	fi
+	systemctl enable --now -q "${STUNNEL_SYSTEMD_SERVICE}"
 
 	msg_ok "Stunnel configured for ${STUNNEL_SECTION} (${STUNNEL_ROLE})"
 }

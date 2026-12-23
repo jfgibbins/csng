@@ -109,8 +109,8 @@ pkcs11_configure() {
 
 	install -d -m 0755 /etc/pkcs11/modules
 
-	cat > "${PKCS11_PROXY_MODULE_FILE}" <<-EOF
-	module: ${proxy_module}
+	cat > "${PKCS11_PROXY_MODULE_FILE}" <<- EOF
+		module: ${proxy_module}
 	EOF
 	chmod 0644 "${PKCS11_PROXY_MODULE_FILE}"
 
@@ -118,24 +118,24 @@ pkcs11_configure() {
 }
 
 pkcs11_daemon_configure() {
-	cat > "${PKCS11_DAEMON_SERVICE_FILE}" <<-EOF
-	[Unit]
-	Description=PKCS#11 daemon
-	After=network-online.target pcscd.socket
-	Wants=network-online.target
+	cat > "${PKCS11_DAEMON_SERVICE_FILE}" <<- EOF
+		[Unit]
+		Description=PKCS#11 daemon
+		After=network-online.target pcscd.socket
+		Wants=network-online.target
 
-	[Service]
-	Type=simple
-	Environment=PKCS11_DAEMON_SOCKET=${PKCS11_DAEMON_SOCKET}
-	ExecStart=/usr/bin/pkcs11-daemon ${PKCS11_DAEMON_MODULE}
-	Restart=on-failure
+		[Service]
+		Type=simple
+		Environment=PKCS11_DAEMON_SOCKET=${PKCS11_DAEMON_SOCKET}
+		ExecStart=/usr/bin/pkcs11-daemon ${PKCS11_DAEMON_MODULE}
+		Restart=on-failure
 
-	[Install]
-	WantedBy=multi-user.target
+		[Install]
+		WantedBy=multi-user.target
 	EOF
 
 	systemctl daemon-reload
-	systemctl enable --now "${PKCS11_DAEMON_NAME}.service"
+	systemctl enable --now -q "${PKCS11_DAEMON_NAME}.service"
 	msg_ok "Configured PKCS#11 daemon"
 }
 
