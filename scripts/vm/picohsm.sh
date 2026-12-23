@@ -287,7 +287,7 @@ esac
 if pkcs11-tool --module "$module" \
 	--login --pin "$pin" \
 	--list-objects --type privkey 2>/dev/null |
-	grep -F "label: $label" > /dev/null; then
+	sed -n 's/^  label:[[:space:]]*//p' | grep -Fx "$label" > /dev/null; then
 	echo "Already exists: $label"
 	return 0
 fi
@@ -296,7 +296,7 @@ if [[ "$type" == AES ]] &&
 	pkcs11-tool --module "$module" \
 		--login --pin "$pin" \
 		--list-objects --type secrkey 2>/dev/null |
-		grep -F "label: $label" > /dev/null; then
+		sed -n 's/^  label:[[:space:]]*//p' | grep -Fx "$label" > /dev/null; then
 	echo "Already exists: $label"
 	return 0
 fi
