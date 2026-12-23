@@ -56,11 +56,7 @@ csng_apps() {
 	done
 
 	for file in "${files[@]}"; do
-		BOOTSTRAP_PAYLOAD+=
-		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
-	done
-}
-\n'
+		BOOTSTRAP_PAYLOAD+=$'\n'
 		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
 	done
 }
