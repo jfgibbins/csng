@@ -19,12 +19,13 @@
 : "${STUNNEL_RESTART_UNIT:=stunnel-pkcs11-restart.service}"
 : "${STUNNEL_WATCH_CONFIG:=true}"
 : "${STUNNEL_PACKAGE:=stunnel4}"
+: "${STUNNEL_PORT:=2345}"
 
 case "${STUNNEL_ROLE}" in
 	client)
-		: "${STUNNEL_HOST:=picohsm.greywolfe.gw}"
+		: "${STUNNEL_HOST:?Client role requires STUNNEL_HOST}"
 		: "${STUNNEL_ACCEPT:=127.0.0.1:2345}"
-		: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:2345}"
+		: "${STUNNEL_CONNECT:=${STUNNEL_HOST}:${STUNNEL_PORT}}"
 		: "${STUNNEL_PSK_IDENTITY:?Client role requires STUNNEL_PSK_IDENTITY}"
 		: "${STUNNEL_PSK_FILE:=/etc/stunnel/${STUNNEL_PSK_IDENTITY}.psk}"
 		;;
