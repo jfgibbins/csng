@@ -86,4 +86,8 @@ ct_tag() {
 	printf '\033[1;36m  Tags:\033[0m      %s\n' "${var_tags:-}"
 }
 
-ct_app() { :; }
+ct_app() {
+	export APP_ARGS="${1:-}"
+	export SVC_ARGS="${2:-}"
+	export LIB_ARGS="${3:-}"
+}
