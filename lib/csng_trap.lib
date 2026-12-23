@@ -26,89 +26,93 @@ _csng_debug_trap() {
 
 	if [[ "${FUNCNAME[1]:-}" == "$command_name" ]]; then
 		case "$command_name" in
-		_pct_create)
-			msg_ok "Reached function: $BASH_COMMAND" >&2
-			if [[ "${DEBUG_PCT:-0}" == "1" ]]; then
-				csng_debug_pct_args
-			fi
-			;;
+			_pct_create)
+				msg_ok "Reached function: $BASH_COMMAND" >&2
+				if [[ "${DEBUG_PCT:-0}" == "1" ]]; then
+					csng_debug_pct_args
+				fi
+				;;
 		esac
 		return 0
 	fi
 
 	# Function dispatcher
 	case "$command_name" in
-	[a-zA-Z_]*)
-		case "$command_name" in
-		*[!a-zA-Z0-9_]*)
+		[a-zA-Z_]*)
+			case "$command_name" in
+				*[!a-zA-Z0-9_]*)
+					return 0
+					;;
+			esac
+			;;
+		*)
 			return 0
 			;;
-		esac
-		;;
-	*)
-		return 0
-		;;
 	esac
 
 	if [[ "$(type -t "$command_name")" == "function" ]]; then
 		case "$command_name" in
-		reserve_ctid | build_container | install_ssh_keys_into_ct | _apply_http_proxy_in_container | start)
-			msg_ok "Reached function: $command_name" >&2
-			;;
+			reserve_ctid | build_container | install_ssh_keys_into_ct | _apply_http_proxy_in_container | start)
+				msg_ok "Reached function: $command_name" >&2
+				;;
 
-		configure_additional_devices)
-			msg_ok "Configuring additional devices, bind mounts, and files" >&2
-			csng_configure_bind_mounts
-			csng_configure_file_mounts
-			csng_configure_files
-			;;
+			configure_additional_devices)
+				msg_ok "Configuring additional devices, bind mounts, and files" >&2
+				csng_configure_bind_mounts
+				csng_configure_file_mounts
+				;;
 
-		# Message output, logging, and terminal formatting
-		msg_* | log_msg | get_active_logfile | strip_ansi | _msg_* | \
-			spinner | stop_spinner | color_spinner | clear_line | is_verbose_mode | \
-			_cs_reattach_output | _cs_drop_silent_record | _msg_block_resume | _cs_shield_hangup | \
-			_tm_quiet | _tm_enabled | _cs_clear | clear | color) return 0 ;;
+			start_install_timer)
+				msg_ok "Deploy application files" >&2
+				cs_apps
+				;;
 
-		# Development-mode progress helpers
-		_dev_step_start | _dev_step_end | parse_dev_mode | devscripts_telemetry) return 0 ;;
+			# Message output, logging, and terminal formatting
+			msg_* | log_msg | get_active_logfile | strip_ansi | _msg_* | \
+				spinner | stop_spinner | color_spinner | clear_line | is_verbose_mode | \
+				_cs_reattach_output | _cs_drop_silent_record | _msg_block_resume | _cs_shield_hangup | \
+				_tm_quiet | _tm_enabled | _cs_clear | clear | color) return 0 ;;
 
-		# Default variable loading, lookup, and settings
-		_ensure_default_vars | _find_default_vars | \
-			load_vars_file | community_scripts_dir | echo_default | \
-			_vars_file_value) return 0 ;;
+			# Development-mode progress helpers
+			_dev_step_start | _dev_step_end | parse_dev_mode | devscripts_telemetry) return 0 ;;
 
-		# Variable protection and validation
-		_is_reserved_var_key | _is_whitelisted_key | _is_protected) return 0 ;;
+			# Default variable loading, lookup, and settings
+			_ensure_default_vars | _find_default_vars | \
+				load_vars_file | community_scripts_dir | echo_default | \
+				_vars_file_value) return 0 ;;
 
-		# Probe infrastructure
-		_cs_probe | _cs_probe_run | _cs_probe_read | _cs_probe_rc) return 0 ;;
+			# Variable protection and validation
+			_is_reserved_var_key | _is_whitelisted_key | _is_protected) return 0 ;;
 
-		# Script loading internals
-		_cs_source_func | _cs_local_path | _cs_is_engine_path | _tools_source_part | \
-			_github_token_from_vars | _cs_fetch_text | _pve_fetch_install_script) return 0 ;;
+			# Probe infrastructure
+			_cs_probe | _cs_probe_run | _cs_probe_read | _cs_probe_rc) return 0 ;;
 
-		# Headers and script presentation
-		# cs_script_header | header_info | get_header | log_section | cs_script_footer) return 0 ;;
+			# Script loading internals
+			_cs_source_func | _cs_local_path | _cs_is_engine_path | _tools_source_part | \
+				_github_token_from_vars | _cs_fetch_text | _pve_fetch_install_script) return 0 ;;
 
-		# Platform, host, and environment detection
-		detect_lxc_platform | is_alpine | _cs_host_arch | arm64_notice | _pve_version | \
-			_cs_pveversion_out | shell_check | root_check | pve_check | on_pve_host | \
-			pmxcfs_check | arch_check | ensure_whiptail) return 0 ;;
+			# Headers and script presentation
+			# cs_script_header | header_info | get_header | log_section | cs_script_footer) return 0 ;;
 
-		# Preflight and runtime checks
-		run_preflight | diagnostics_check | \
-			runtime_script_status_guard | storage_content_check | check_storage_support | \
-			check_storage_health | cs_testing_state) return 0 ;;
+			# Platform, host, and environment detection
+			detect_lxc_platform | is_alpine | _cs_host_arch | arm64_notice | _pve_version | \
+				_cs_pveversion_out | shell_check | root_check | pve_check | on_pve_host | \
+				pmxcfs_check | arch_check | ensure_whiptail) return 0 ;;
 
-		# Storage, template, and container-ID lookups
-		_pvesm_status | _vmid_config_exists | _pveam_available | _pveam_offers_template | \
-			_template_broken | resolve_storage_preselect | ensure_storage_selection_for_vars_file | \
-			_cs_pct_list | _cs_bounded | resolve_os_version | _list_os_versions) return 0 ;;
+			# Preflight and runtime checks
+			run_preflight | diagnostics_check | \
+				runtime_script_status_guard | storage_content_check | check_storage_support | \
+				check_storage_health | cs_testing_state) return 0 ;;
 
-		# Runtime metadata and progress reporting
-		_cs_runtime_cache_dir | _cs_host_version_line | _cs_engine_ref_line | \
-			_cs_scripts_ref_line | _cs_ref_line | post_to_api | post_update_to_api | post_progress_to_api) return 0 ;;
-		*) [[ "${DEBUG_ALL:-0}" == "1" ]] && msg_ok "Reached function: $command_name" >&2 ;;
+			# Storage, template, and container-ID lookups
+			_pvesm_status | _vmid_config_exists | _pveam_available | _pveam_offers_template | \
+				_template_broken | resolve_storage_preselect | ensure_storage_selection_for_vars_file | \
+				_cs_pct_list | _cs_bounded | resolve_os_version | _list_os_versions) return 0 ;;
+
+			# Runtime metadata and progress reporting
+			_cs_runtime_cache_dir | _cs_host_version_line | _cs_engine_ref_line | \
+				_cs_scripts_ref_line | _cs_ref_line | post_to_api | post_update_to_api | post_progress_to_api) return 0 ;;
+			*) [[ "${DEBUG_ALL:-0}" == "1" ]] && msg_ok "Reached function: $command_name" >&2 ;;
 		esac
 		return 0
 	fi

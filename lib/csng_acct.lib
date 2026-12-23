@@ -97,8 +97,8 @@ export -f create_admin_account create_group create_service_account create_user_a
 # ============================================================================
 # STORAGE AND BIND MOUNTS
 # ============================================================================
-declare -ga MOUNTS_ARGS=()
-declare -ga FILE_MOUNTS_ARGS=()
+declare -ga BIND_MOUNT_ARGS=()
+declare -ga FILE_MOUNT_ARGS=()
 declare -ga FILES_ARGS=()
 
 create_bind_mount() {
@@ -122,7 +122,7 @@ create_bind_mount() {
 	ct_name="${ct_name,,}"
 	ct_name="${ct_name// /}"
 
-	index=$((${#MOUNTS_ARGS[@]} / 2))
+	index=$((${#BIND_MOUNT_ARGS[@]} / 2))
 
 	while (($#)); do
 		pool="$1"
@@ -144,7 +144,7 @@ create_bind_mount() {
 		((index += 1))
 	done
 
-	MOUNTS_ARGS+=("${mounts[@]}")
+	BIND_MOUNT_ARGS+=("${mounts[@]}")
 }
 
 add_bind_mount() {
@@ -156,7 +156,7 @@ add_bind_mount() {
 		return 1
 	}
 
-	index=$((${#MOUNTS_ARGS[@]} / 2))
+	index=$((${#BIND_MOUNT_ARGS[@]} / 2))
 
 	while (($#)); do
 		source="$1"
@@ -181,7 +181,7 @@ add_bind_mount() {
 		((index += 1))
 	done
 
-	MOUNTS_ARGS+=("${mounts[@]}")
+	BIND_MOUNT_ARGS+=("${mounts[@]}")
 }
 
 add_file_mount() {
@@ -214,13 +214,13 @@ add_file_mount() {
 		return 1
 	}
 
-	FILE_MOUNTS_ARGS+=("$source" "$dest" "$mount_options")
+	FILE_MOUNT_ARGS+=("$source" "$dest" "$mount_options")
 }
 
 csng_configure_bind_mounts() {
-	[[ ${#MOUNTS_ARGS[@]} -gt 0 ]] || return 0
+	[[ ${#BIND_MOUNT_ARGS[@]} -gt 0 ]] || return 0
 
-	pct set "$CTID" "${MOUNTS_ARGS[@]}" || {
+	pct set "$CTID" "${BIND_MOUNT_ARGS[@]}" || {
 		echo "ERROR: Failed to configure bind mounts for CT ${CTID}" >&2
 		return 1
 	}
@@ -232,7 +232,7 @@ csng_configure_file_mounts() {
 	local config="/etc/pve/lxc/${CTID}.conf"
 	local -a path_parts=()
 
-	(("${#FILE_MOUNTS_ARGS[@]}")) || return 0
+	(("${#FILE_MOUNT_ARGS[@]}")) || return 0
 
 	[[ -f "$config" ]] || {
 		echo "ERROR: Container configuration not found: $config" >&2
@@ -251,10 +251,10 @@ csng_configure_file_mounts() {
 				gid=0
 			fi
 
-			while ((index < ${#FILE_MOUNTS_ARGS[@]})); do
-				source="${FILE_MOUNTS_ARGS[index]}"
-				dest="${FILE_MOUNTS_ARGS[index + 1]}"
-				options="${FILE_MOUNTS_ARGS[index + 2]}"
+			while ((index < ${#FILE_MOUNT_ARGS[@]})); do
+				source="${FILE_MOUNT_ARGS[index]}"
+				dest="${FILE_MOUNT_ARGS[index + 1]}"
+				options="${FILE_MOUNT_ARGS[index + 2]}"
 				index=$((index + 3))
 
 				if [[ ! -f "$source" || "$dest" != /* ]]; then
