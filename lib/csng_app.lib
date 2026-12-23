@@ -4,20 +4,37 @@
 
 BOOTSTRAP_PAYLOAD=""
 
-# ============================================================================
-# CONTAINER BOOTSTRAP
-# ============================================================================
-
-BOOTSTRAP_PAYLOAD=""
-
 csng_apps() {
 	local name file found
-	local -a svc_array=() lib_array=()
+	local -a svc_array=() lib_array=() files=()
 
 	read -r -a svc_array <<< "${SVC_ARGS:-}"
 	read -r -a lib_array <<< "${LIB_ARGS:-}"
 
-	local -a files=()
+	_csng_stage() {
+		local app src rootfs
+		local -a apps=()
+
+		read -r -a apps <<< "${APP_ARGS:-}"
+		(("${#apps[@]}")) || return 0
+
+		rootfs="$(pct config "$var_ctid" |
+			sed -n 's/^rootfs: //p')" || return 1
+		rootfs="${rootfs%%,*}"
+		rootfs="$(pvesm path "$rootfs")" || return 1
+
+		for app in "${apps[@]}"; do
+			src="${CSNG_APP_DIR}/${app}"
+
+			[[ -d "$src" ]] || {
+				msg_error "Application directory missing: ${src}"
+				return 1
+			}
+
+			mkdir -p "${rootfs}/tmp/${app}" || return 1
+			cp -LR "${src}/." "${rootfs}/tmp/${app}/" || return 1
+		done
+	}
 
 	for name in "${svc_array[@]}" "${lib_array[@]}"; do
 		[[ -n "$name" ]] || continue
@@ -39,61 +56,7 @@ csng_apps() {
 	done
 
 	for file in "${files[@]}"; do
-		BOOTSTRAP_PAYLOAD+=
+		BOOTSTRAP_PAYLOAD+=$'\\n'
 		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
-	done
-}
-
-_csng_stage() {
-	local app src rootfs
-	local -a apps=()
-
-	read -r -a apps <<< "${APP_ARGS:-}"
-	(("${#apps[@]}")) || return 0
-
-	rootfs="$(pct config "$var_ctid" |
-		sed -n 's/^rootfs: //p')" || return 1
-	rootfs="${rootfs%%,*}"
-	rootfs="$(pvesm path "$rootfs")" || return 1
-
-	for app in "${apps[@]}"; do
-		src="${CSNG_APP_DIR}/${app}"
-
-		[[ -d "$src" ]] || {
-			msg_error "Application directory missing: ${src}"
-			return 1
-		}
-
-		mkdir -p "${rootfs}/tmp/${app}" || return 1
-		cp -LR "${src}/." "${rootfs}/tmp/${app}/" || return 1
-	done
-}
-\n'
-		BOOTSTRAP_PAYLOAD+="$(cat "$file")" || return 1
-	done
-}
-
-_csng_stage() {
-	local app src rootfs
-	local -a apps=()
-
-	read -r -a apps <<< "${APP_ARGS:-}"
-	(("${#apps[@]}")) || return 0
-
-	rootfs="$(pct config "$var_ctid" |
-		sed -n 's/^rootfs: //p')" || return 1
-	rootfs="${rootfs%%,*}"
-	rootfs="$(pvesm path "$rootfs")" || return 1
-
-	for app in "${apps[@]}"; do
-		src="${CSNG_APP_DIR}/${app}"
-
-		[[ -d "$src" ]] || {
-			msg_error "Application directory missing: ${src}"
-			return 1
-		}
-
-		mkdir -p "${rootfs}/tmp/${app}" || return 1
-		cp -LR "${src}/." "${rootfs}/tmp/${app}/" || return 1
 	done
 }
