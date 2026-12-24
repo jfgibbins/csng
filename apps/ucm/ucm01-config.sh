@@ -34,6 +34,6 @@ for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 7)); do
 	ucm_ca_ocsp_configure "$UCM_URL" "$ca_id" "$ocsp_urls_json"
 	ucm_ca_aia_configure "$UCM_URL" "$ca_id" "$aia_urls_json"
 	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" \
-		"${UCM_ROOT_CA_ARGS[i + 6]}" "$UCM_OCSP_RESPONDER_KEY_TYPE" \
-		"$UCM_OCSP_RESPONDER_VALIDITY_DAYS"
+		"${UCM_ROOT_CA_ARGS[i + 6]}" "${UCM_OCSP_ARGS[1]}" \
+		"${UCM_OCSP_ARGS[2]}"
 done
