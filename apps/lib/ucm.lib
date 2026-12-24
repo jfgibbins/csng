@@ -24,7 +24,7 @@ ucm_api_login() {
 		return 1
 	}
 
-	UCM_CSRF_TOKEN="$(jq -r '.csrf_token // .data.csrf_token // .data.csrfToken // empty' "$response_file")"
+	UCM_CSRF_TOKEN="$(jq -r '.data.csrf_token // .csrf_token // .data.csrfToken // empty' "$response_file")"
 	if [[ -z "$UCM_CSRF_TOKEN" ]]; then
 		UCM_CSRF_TOKEN="$(awk 'BEGIN{FS="\t"} $6=="csrf_token" {v=$7} END{print v}' "$cookie_jar")"
 	fi
@@ -54,6 +54,11 @@ ucm_picohsm_provider_init() {
 	providers="$(ucm_api_get "$base_url" "/hsm/providers" "$cookie_jar")" || return 1
 	provider_id="$(jq -r --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
 		'.data[]? | select(.name == $name and .type == "pkcs11") | .id' <<< "$providers" | head -n1)"
+	if jq -e --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
+		'.data[]? | select(.name == $name and .type != "pkcs11")' <<< "$providers" >/dev/null; then
+		msg_error "An HSM provider named $UCM_PICOHSM_PROVIDER_NAME already exists with a non-PKCS#11 type"
+		return 1
+	fi
 
 	if [[ -z "$provider_id" ]]; then
 		payload="$(jq -cn --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
