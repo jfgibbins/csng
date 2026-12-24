@@ -14,9 +14,10 @@ UCM_SUBJECT_ARGS=("" "GW" "" "")
 # HSM key algorithm, validity years, named URLs, delegated responder name.
 UCM_CA_ARGS=("" false "" "" 0 false "")
 
-# External CA signing fields, in order: primary issuer CA common name,
-# issued certificate validity days, CSR file.
-UCM_CA_SIGNING_ARGS=("" 3650 "")
+# Parent CA common names for externally signed intermediate CSRs.
+UCM_CA_SIGNING_ARGS=("")
+# Standard location for generated intermediate CA CSRs.
+UCM_CSR_DIR="${UCM_CSR_DIR:-/root/ucm/requests}"
 
 # CA CRL fields, in order: validity days, publish interval hours, digest,
 # delta CRL enabled, delta CRL regeneration interval.
@@ -469,15 +470,22 @@ ucm_ca_get_csr() {
 	ucm_api_get "$base_url" "/cas/$ca_id/csr"
 }
 
+# Derive a stable PEM request filename from the CA common name.
+ucm_ca_csr_path() {
+	local common_name="$1" filename
+	filename="$(printf '%s' "$common_name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g')"
+	printf '%s/%s.csr.pem\n' "${UCM_CSR_DIR%/}" "$filename"
+}
+
 # Export the pending parent-signed CA request, or report that its certificate is installed.
-# Arguments: instance URL, CA ID, CA array name, signing array name, CA record offset.
+# Arguments: instance URL, CA ID, CA array name, CA record offset.
 ucm_ca_csr_prepare() {
-	local base_url="$1" ca_id="$2" ca_name="$3" signing_name="$4" i="${5:-0}"
-	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 3))"
-	local csr_file="${signing_args[signing_index + 2]}"
+	local base_url="$1" ca_id="$2" ca_name="$3" i="${4:-0}"
+	local -n ca_args="$ca_name"
+	local common_name="${ca_args[i]}" csr_file
 	local detail csr
 
+	csr_file="$(ucm_ca_csr_path "$common_name")"
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
 		return
 	fi
@@ -492,8 +500,8 @@ ucm_ca_csr_prepare() {
 		msg_error "UCM did not return a PEM CSR for $common_name"
 		return
 	}
-	if ! install -d -m 0700 "$(dirname "$csr_file")"; then
-		msg_error "Could not create CSR directory: $(dirname "$csr_file")"
+	if ! install -d -m 0700 "$UCM_CSR_DIR"; then
+		msg_error "Could not create CSR directory: $UCM_CSR_DIR"
 		return
 	fi
 	(umask 077; printf '%s\n' "$csr" > "$csr_file")
@@ -638,7 +646,7 @@ ucm_ca_ensure() {
 		key_reference="$key_algorithm"
 	fi
 
-	if ! ucm_ca_find "$base_url" "$common_name" external; then
+	if ! ucm_ca_find "$base_url" "$common_name" intermediate; then
 		return
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
@@ -646,9 +654,9 @@ ucm_ca_ensure() {
 			return
 		fi
 	else
-		msg_info "Found existing external CA request: $common_name (ID $UCM_CA_ID)"
+		msg_info "Found existing pending intermediate CA: $common_name (ID $UCM_CA_ID)"
 	fi
-	ucm_ca_verify "$base_url" "$UCM_CA_ID" "$common_name" external "$hsm_backed" "$key_reference"
+	ucm_ca_verify "$base_url" "$UCM_CA_ID" "$common_name" intermediate "$hsm_backed" "$key_reference"
 }
 
 ucm_root_ca_ensure() {
@@ -759,18 +767,25 @@ ucm_ca_install_certificate() {
 	ucm_api_post "$base_url" "/cas/$ca_id/certificate" "$payload"
 }
 
-# Sign a pending external-CA CSR on its parent UCM instance, then install the
-# resulting intermediate certificate back on the instance holding its key.
+# Sign a pending intermediate CSR on its parent UCM instance, then install the
+# resulting certificate back on the instance holding the intermediate's key.
+# Validity is owned by the CA definition and converted from years to days here.
 # Arguments: subject URL, subject CA ID, CA array name, signing array name,
 # CA record offset, issuer URL.
 ucm_ca_external_issue() {
 	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
 	local i="${5:-0}" issuer_url="$6"
 	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 3))"
-	local issuer_name="${signing_args[signing_index]}" validity_days="${signing_args[signing_index + 1]}"
-	local csr_file="${signing_args[signing_index + 2]}"
+	local common_name="${ca_args[i]}" signing_index="$((i / 7))"
+	local issuer_name="${signing_args[signing_index]}" validity_years="${ca_args[i + 4]}"
+	local validity_days csr_file
 	local subject_detail csr upload csr_id issuer_id signed signed_ca_id signed_detail certificate detail
+	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
+		msg_error "Invalid validity years for intermediate CA $common_name: $validity_years"
+		return
+	fi
+	validity_days="$((validity_years * 365))"
+	csr_file="$(ucm_ca_csr_path "$common_name")"
 
 	if ! ucm_instance_prepare "$subject_url"; then
 		return
@@ -844,12 +859,21 @@ ucm_ca_external_issue() {
 }
 
 # Cross-sign an intermediate held on one UCM instance with a root held on another.
-# The intermediate certificate is imported keyless on the issuer instance; only
-# the root private key is used there. The resulting cross-certificate is attached
-# to the original intermediate on the subject instance.
+# The intermediate CA definition supplies validity; the cross-certificate is
+# attached to the original intermediate on the subject instance.
+# Arguments: subject URL, subject CA ID, CA array name, CA record offset,
+# issuer URL, issuer root common name.
 ucm_ca_cross_sign() {
-	local subject_url="$1" subject_id="$2" issuer_url="$3" issuer_name="$4"
-	local validity_days="${5:-1825}" path_length="${6:-}" subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_id cross_certificate
+	local subject_url="$1" subject_id="$2" ca_name="$3" i="$4"
+	local issuer_url="$5" issuer_name="$6"
+	local -n ca_args="$ca_name"
+	local common_name="${ca_args[i]}" validity_years="${ca_args[i + 4]}"
+	local validity_days subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_id cross_certificate
+	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
+		msg_error "Invalid validity years for intermediate CA $common_name: $validity_years"
+		return
+	fi
+	validity_days="$((validity_years * 365))"
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
 	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then return; fi
 	certificate="$(jq -r '.data.pem // empty' <<< "$subject_detail")"
@@ -871,7 +895,9 @@ ucm_ca_cross_sign() {
 	if ! cross_certificate="$(ucm_ca_cross_certificate_export "$issuer_url" "$issuer_subject_id" "$cross_id" pem)"; then return; fi
 	if [[ "$cross_certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then msg_error "UCM did not return the exported cross-certificate for $issuer_name"; return; fi
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
-	ucm_ca_attach_cross_certificate "$subject_url" "$subject_id" "$cross_certificate" false
+	if ! ucm_ca_attach_cross_certificate "$subject_url" "$subject_id" "$cross_certificate" false; then
+		return
+	fi
 	msg_ok "Attached cross-certificate for CA ID $subject_id, signed by $issuer_name"
 }
 
@@ -949,7 +975,7 @@ ucm_ca_import_from_instance() {
 # Optional arguments: validity days, path length, served (true/false).
 ucm_ca_cross_sign_ensure() {
 	local base_url="$1" issuer_name="$2" subject_name="$3"
-	local validity_days="${4:-1825}" path_length="${5:-}" served="${6:-}"
+	local validity_days="$4" path_length="${5:-}" served="${6:-}"
 	local issuer_id subject_id issuer_detail subject_detail issuer_refid cross_certs cross_id response payload
 	if ! ucm_instance_prepare "$base_url"; then
 		return
@@ -970,7 +996,7 @@ ucm_ca_cross_sign_ensure() {
 		msg_error "UCM did not return the issuer reference for $issuer_name"
 		return
 	fi
-	if ! ucm_ca_find "$base_url" "$subject_name" external; then
+	if ! ucm_ca_find "$base_url" "$subject_name" intermediate; then
 		return
 	fi
 	subject_id="$UCM_CA_ID"
