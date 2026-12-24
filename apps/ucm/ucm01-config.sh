@@ -19,5 +19,5 @@ for ((i = 0; i < ${#UCM_ROOT_CA[@]}; i += 7)); do
 	ucm_ca_crl_publish "$UCM_URL" "$ca_id"
 	ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
 	ucm_ca_aia_configure "$UCM_URL" "$ca_id"
-	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" "${UCM_ROOT_CA[i + 6]}"
+	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_ROOT_CA "$i"
 done
