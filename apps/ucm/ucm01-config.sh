@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
 # ucm01 root CA publication and revocation configuration.
 
-# Required root CA definitions, in order: common name, HSM key label,
-# create key, key algorithm, validity years, named URLs, responder name.
-: "${UCM_ROOT_CA_R1_NAME:?Root CA R1 name is required}"
-: "${UCM_ROOT_CA_R1_KEY_LABEL:?Root CA R1 HSM key label is required}"
-: "${UCM_ROOT_CA_R2_NAME:?Root CA R2 name is required}"
-: "${UCM_ROOT_CA_R2_KEY_LABEL:?Root CA R2 HSM key label is required}"
-
-UCM_ROOT_CA_R1_NAME="Greywolfe Root CA R1"
-UCM_ROOT_CA_R1_KEY_LABEL="Greywolfe Root CA R1"
-UCM_ROOT_CA_R2_NAME="Greywolfe Root CA R2"
-UCM_ROOT_CA_R2_KEY_LABEL="Greywolfe Root CA R2"
+# Root CA definitions. Override these values before this configuration is loaded.
+: "${UCM_ROOT_CA_R1_NAME:=Greywolfe Root CA R1}"
+: "${UCM_ROOT_CA_R1_KEY_LABEL:=Greywolfe Root CA R1}"
+: "${UCM_ROOT_CA_R2_NAME:=Greywolfe Root CA R2}"
+: "${UCM_ROOT_CA_R2_KEY_LABEL:=Greywolfe Root CA R2}"
 
 UCM_ROOT_CA_ARGS=(
 	"${UCM_ROOT_CA_R1_NAME}" "${UCM_ROOT_CA_R1_KEY_LABEL}" false "EC-P521" 30 true "ocsp-r1.greywolfe.gw"
