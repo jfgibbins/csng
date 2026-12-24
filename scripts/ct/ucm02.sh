@@ -11,7 +11,7 @@ ct_tag infra ca
 var_install="ucm-install"
 APP_ARGS=(ucm)
 SVC_ARGS=(stunnel pkcs11)
-LIB_ARGS=(http ucm)
+LIB_ARGS=(http ucm ucm-acme)
 
 # Service accounts
 create_service_account ucm 1600 "ucm daemon"
