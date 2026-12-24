@@ -1,0 +1,113 @@
+# HTTP API:
+#   http_get URL [CURL_ARGS...]
+#   http_post URL [CURL_ARGS...]
+#   http_put URL [CURL_ARGS...]
+#   http_wait URL [--timeout SECONDS] [--interval SECONDS] [CURL_ARGS...]
+# Requests pass additional curl options through and report HTTP failures.
+http_get() {
+    local url="$1"
+    shift
+    _http_request GET "$url" "$@"
+}
+export -f http_get
+
+http_post() {
+    local url="$1"
+    shift
+    _http_request POST "$url" "$@"
+}
+export -f http_post
+
+http_put() {
+    local url="$1"
+    shift
+    _http_request PUT "$url" "$@"
+}
+export -f http_put
+
+_http_request() {
+    local method="$1" url="$2"
+    shift 2
+
+    local -a args=(
+        --silent
+        --show-error
+        --fail-with-body
+        --request "$method"
+    )
+    args+=("$@")
+
+    curl "${args[@]}" "$url"
+}
+export -f _http_request
+
+# Wait for an HTTP endpoint to return an expected status code.
+# Usage: http_wait URL [--timeout SECONDS] [--interval SECONDS]
+#        [--max-time SECONDS] [--expect "CODE ..."] [CURL_ARGS ...]
+http_wait() {
+    local url="$1"
+    shift
+
+    local timeout=60
+    local interval=2
+    local max_time=5
+    local expected_codes="200 201 202 204"
+    local elapsed=0
+    local curl_status
+
+    local -a curl_args=()
+
+    while (($#)); do
+        case "$1" in
+            --timeout)
+                timeout="$2"
+                shift 2
+                ;;
+            --interval)
+                interval="$2"
+                shift 2
+                ;;
+            --max-time)
+                max_time="$2"
+                shift 2
+                ;;
+            --expect)
+                expected_codes="$2"
+                shift 2
+                ;;
+            *)
+                curl_args+=("$1")
+                shift
+                ;;
+        esac
+    done
+
+    while ((elapsed < timeout)); do
+        HTTP_CODE=""
+        curl_status=0
+
+        HTTP_CODE="$(curl \
+            --silent \
+            --show-error \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            --max-time "${max_time}" \
+            "${curl_args[@]}" \
+            "${url}" 2>/dev/null)" || curl_status=$?
+
+        if ((curl_status == 0)); then
+            case " ${expected_codes} " in
+                *" ${HTTP_CODE} "*)
+                    return 0
+                    ;;
+            esac
+        fi
+
+        sleep "${interval}"
+        ((elapsed += interval))
+    done
+
+    msg_error "HTTP endpoint did not return an expected status: ${url} (HTTP ${HTTP_CODE:-no response})"
+    return 1
+}
+export -f http_wait
