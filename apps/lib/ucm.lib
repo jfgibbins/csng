@@ -1,7 +1,6 @@
 # UCM API helpers. Requires apps/lib/http.lib, curl and jq.
 
 : "${UCM_API_PREFIX:=/api/v2}"
-: "${UCM_PICOHSM_PROVIDER_NAME:=PicoHSM mTLS Proxy}"
 
 ucm_api_login() {
 	local base_url="$1" username="$2" password="$3" cookie_jar="$4" response_file="$5"
@@ -162,6 +161,26 @@ ucm_ca_export() {
 ucm_ca_export_options() {
 	ucm_api_post "$1" "/cas/$3/export" "$2" "$4"
 }
+
+# Additional CA management and cross-certificate API operations
+ucm_ca_cabf_preflight()              { ucm_api_get "$1" "/cas/$3/cabf-preflight" "$2"; }
+ucm_ca_parent_confirmation_set()     { ucm_api_post "$1" "/cas/$3/parent-confirmation" "$2" "$4"; }
+ucm_ca_parent_confirmation_delete()  { ucm_api_delete "$1" "/cas/$3/parent-confirmation" "$2"; }
+ucm_ca_export_all()                  { ucm_api_get "$1" "/cas/export$2" "$3"; }
+ucm_ca_export_all_options()          { ucm_api_post "$1" "/cas/export" "$2" "$3"; }
+ucm_ca_bulk_delete()                 { ucm_api_post "$1" "/cas/bulk/delete" "$2" "$3"; }
+ucm_ca_bulk_export()                 { ucm_api_post "$1" "/cas/bulk/export" "$2" "$3"; }
+ucm_ca_cross_findings()              { ucm_api_get "$1" "/cas/cross-findings" "$2"; }
+ucm_ca_convert_to_cross()            { ucm_api_post "$1" "/cas/$3/convert-to-cross" "$2" "$4"; }
+ucm_ca_restore_primary()             { ucm_api_post "$1" "/cas/$3/restore-primary" "$2" "$4"; }
+ucm_ca_reissue_same_key()            { ucm_api_post "$1" "/cas/$3/reissue-same-key" "$2" "$4"; }
+ucm_ca_offline()                     { ucm_api_post "$1" "/cas/$3/offline" "$2" "$4"; }
+ucm_ca_restore()                     { ucm_api_post "$1" "/cas/$3/restore" "$2" "$4"; }
+
+# Additional CSR API operations
+ucm_csr_export()                     { ucm_api_get "$1" "/csrs/$3/export" "$2"; }
+ucm_csr_export_options()             { ucm_api_post "$1" "/csrs/$3/export" "$2" "$4"; }
+ucm_csr_resubmit_api()               { ucm_api_post "$1" "/csrs/$3/resubmit" "$2" "$4"; }
 
 ucm_hsm_provider_ensure() {
 	local base_url="$1" cookie_jar="$2" name="$3" type="$4" config="$5"
