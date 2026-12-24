@@ -32,21 +32,21 @@ UCM_ROOT_CA_R2=(
 # Greywolfe Root CA R1.
 ucm_root_ca_ensure UCM_ROOT_CA_R1
 ca_id="$UCM_CA_ID"
-ucm_ca_cdp_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_publish "$UCM_URL" "$ca_id"
-ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
-ucm_ca_aia_configure "$UCM_URL" "$ca_id"
+ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_ROOT_CA_R1
 
 # Greywolfe Root CA R2.
 ucm_root_ca_ensure UCM_ROOT_CA_R2
 ca_id="$UCM_CA_ID"
-ucm_ca_cdp_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_publish "$UCM_URL" "$ca_id"
-ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
-ucm_ca_aia_configure "$UCM_URL" "$ca_id"
+ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_ROOT_CA_R2
 
 # Enroll and bind UCM01's HTTPS certificate through UCM02's ACME server.
