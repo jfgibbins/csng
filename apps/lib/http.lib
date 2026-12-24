@@ -71,6 +71,12 @@ export -f http_session_cookie_jar
 http_session_request() {
     local method="$1" url="$2" session_key="$3" cookie_jar
     shift 3
+    # Initialize in the caller shell before command substitution; otherwise
+    # HTTP_SESSION_DIR would be set only in the subshell and each request
+    # would get a different cookie jar.
+    if ! http_session_init; then
+        return 1
+    fi
     if ! cookie_jar="$(http_session_cookie_jar "$session_key")"; then
         return 1
     fi
