@@ -50,7 +50,7 @@ systemctl daemon-reload
 msg_info "Installing UCM with PicoHSM SUNET PKCS#11 proxy access"
 # pkg_install curl ca-certificates
 
-fetch_and_deploy_gh_release \
+$STD fetch_and_deploy_gh_release \
 	"ucm" \
 	"NeySlim/ultimate-ca-manager" \
 	"binary"
