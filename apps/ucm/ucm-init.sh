@@ -2,6 +2,19 @@
 # Initialize the PicoHSM provider and synchronize its keys into UCM instances.
 set -euo pipefail
 
+# ==============================================================================
+# region DEFAULT CONFIGURATION
+# ==============================================================================
+
+: "${UCM_URL:=}"
+: "${CSNG_ADMIN_USERNAME:=admin}"
+: "${CSNG_ADMIN_LONG_PASSWORD:=}"
+: "${HSM_USER_PIN:=}"
+: "${PKCS11_PROXY_SOCKET:=tcp://127.0.0.1:2345}"
+
+# endregion
+# ==============================================================================
+
 if [[ -f /etc/ucm/ucm.env ]]; then
 	set -a
 	source /etc/ucm/ucm.env
@@ -12,7 +25,6 @@ UCM_URLS=("$@")
 if (("${#UCM_URLS[@]}" == 0)) && [[ -n "${UCM_URL:-}" ]]; then
 	UCM_URLS=("$UCM_URL")
 fi
-: "${CSNG_ADMIN_USERNAME:=admin}"
 
 ((${#UCM_URLS[@]} > 0)) || {
 	msg_error "Usage: $0 https://ucm-instance [https://another-ucm-instance ...]"
