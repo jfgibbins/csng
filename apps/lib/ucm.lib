@@ -129,6 +129,21 @@ ucm_ca_cross_sign_api()              { ucm_api_post "$1" "/cas/$3/cross-sign" "$
 ucm_ca_ocsp_responder_get()          { ucm_api_get "$1" "/cas/$3/ocsp-responder" "$2"; }
 ucm_ca_ocsp_responder_set()          { ucm_api_post "$1" "/cas/$3/ocsp-responder" "$2" "$4"; }
 ucm_ca_ocsp_responder_delete()       { ucm_api_delete "$1" "/cas/$3/ocsp-responder" "$2"; }
+ucm_ca_ocsp_responders_eligible()    { ucm_api_get "$1" "/cas/$3/eligible-ocsp-responders" "$2"; }
+
+# CRL API operations
+ucm_crls_list()                     { ucm_api_get "$1" "/crl" "$2"; }
+ucm_crl_get()                       { ucm_api_get "$1" "/crl/$3" "$2"; }
+ucm_crl_regenerate()                { ucm_api_post "$1" "/crl/$3/regenerate" "$2" '{}'; }
+ucm_crl_auto_regen_set()             { ucm_api_post "$1" "/crl/$3/auto-regen" "$2" "$4"; }
+ucm_crl_config_get()                 { ucm_api_get "$1" "/crl/$3/config" "$2"; }
+ucm_crl_config_set()                 { ucm_api_post "$1" "/crl/$3/config" "$2" "$4"; }
+ucm_crl_delta_config_set()           { ucm_api_post "$1" "/crl/$3/delta-config" "$2" "$4"; }
+ucm_crl_delta_regenerate()           { ucm_api_post "$1" "/crl/$3/delta/regenerate" "$2" '{}'; }
+
+# Instance-wide OCSP response settings
+ucm_ocsp_settings_get()              { ucm_api_get "$1" "/settings/general" "$2"; }
+ucm_ocsp_settings_set()              { ucm_api_patch "$1" "/settings/general" "$2" "$3"; }
 ucm_ca_templates_list()              { ucm_api_get "$1" "/cas/$3/templates" "$2"; }
 ucm_ca_template_pin()                { ucm_api_post "$1" "/cas/$3/templates/$4/pin" "$2" "$5"; }
 ucm_ca_template_unpin()              { ucm_api_delete "$1" "/cas/$3/templates/$4/pin" "$2"; }
@@ -351,6 +366,80 @@ ucm_ca_verify_root() {
 		return 1
 	}
 	msg_ok "Verified HSM-backed root CA: $common_name (ID $ca_id)"
+}
+
+# ------------------------------------------------------------------------------
+# CA publication and revocation configuration
+# ------------------------------------------------------------------------------
+
+ucm_ca_cdp_configure() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" urls_json="${4:-[]}"
+	local payload
+
+	if [[ "$urls_json" != '[]' ]]; then
+		payload="$(jq -cn --argjson urls "$urls_json" '{cdp_urls:$urls}')"
+		ucm_ca_update_api "$base_url" "$cookie_jar" "$ca_id" "$payload" || return 1
+	fi
+}
+
+ucm_ca_crl_configure() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3"
+	local validity_days="$4" publish_interval_hours="$5" digest="$6"
+	local delta_enabled="$7" delta_interval="$8" payload
+
+	payload="$(jq -cn --argjson validity "$validity_days" \
+		--argjson interval "$publish_interval_hours" --arg digest "$digest" \
+		'{validity_days:$validity,publish_interval_hours:$interval} +
+		 (if $digest == "" then {} else {digest:$digest} end)')"
+	ucm_crl_config_set "$base_url" "$cookie_jar" "$ca_id" "$payload" || return 1
+	ucm_crl_auto_regen_set "$base_url" "$cookie_jar" "$ca_id" '{"enabled":true}' || return 1
+	payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
+		'{enabled:$enabled,interval:$interval}')"
+	ucm_crl_delta_config_set "$base_url" "$cookie_jar" "$ca_id" "$payload"
+}
+
+ucm_ca_crl_publish() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3"
+	ucm_crl_regenerate "$base_url" "$cookie_jar" "$ca_id"
+}
+
+ucm_ca_ocsp_configure() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" urls_json="${4:-[]}"
+	local payload
+
+	payload="$(jq -cn --argjson urls "$urls_json" \
+		'{ocsp_enabled:true} + (if ($urls|length) == 0 then {} else {ocsp_urls:$urls} end)')"
+	ucm_ca_update_api "$base_url" "$cookie_jar" "$ca_id" "$payload"
+}
+
+ucm_ca_ocsp_delegator_assign() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" certificate_id="$4" payload
+
+	payload="$(jq -cn --argjson certificate_id "$certificate_id" '{certificate_id:$certificate_id}')"
+	ucm_ca_ocsp_responder_set "$base_url" "$cookie_jar" "$ca_id" "$payload"
+}
+
+ucm_ca_ocsp_delegator_clear() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3"
+	ucm_ca_ocsp_responder_delete "$base_url" "$cookie_jar" "$ca_id"
+}
+
+ucm_ca_aia_configure() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" urls_json="${4:-[]}"
+	local payload
+
+	payload="$(jq -cn --argjson urls "$urls_json" \
+		'{aia_ca_issuers_enabled:true} + (if ($urls|length) == 0 then {} else {aia_ca_issuers_urls:$urls} end)')"
+	ucm_ca_update_api "$base_url" "$cookie_jar" "$ca_id" "$payload"
+}
+
+ucm_ocsp_configure() {
+	local base_url="$1" cookie_jar="$2" validity_hours="$3"
+	local payload
+
+	payload="$(jq -cn --argjson validity "$validity_hours" \
+		'{ocsp_response_validity_hours:$validity,ocsp_responder_auto_renew:true,ocsp_responder_renew_days:30}')"
+	ucm_ocsp_settings_set "$base_url" "$cookie_jar" "$payload"
 }
 
 ucm_root_ca_ensure() {
