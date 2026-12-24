@@ -2,8 +2,8 @@
 # ucm01 root CA publication and revocation configuration.
 
 UCM_ROOT_CA_ARGS=(
-	"Greywolfe Root CA R1" "Greywolfe Root CA R1" false "EC-P521" 30
-	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30
+	"Greywolfe Root CA R1" "Greywolfe Root CA R1" false "EC-P521" 30 true
+	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30 true
 )
 
 UCM_CA_ORGANIZATION="${UCM_CA_ORGANIZATION:-}"
@@ -28,12 +28,13 @@ if ! ucm_ocsp_configure "$UCM_URL" "$UCM_OCSP_RESPONSE_VALIDITY_HOURS"; then
 	return 1
 fi
 
-for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 5)); do
+for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 6)); do
 	if ! ucm_root_ca_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" \
 		"${UCM_ROOT_CA_ARGS[i]}" "${UCM_ROOT_CA_ARGS[i + 1]}" \
 		"${UCM_ROOT_CA_ARGS[i + 2]}" "${UCM_ROOT_CA_ARGS[i + 3]}" \
 		"${UCM_ROOT_CA_ARGS[i + 4]}" "$UCM_CA_ORGANIZATION" \
-		"$UCM_CA_COUNTRY" "$UCM_CA_STATE" "$UCM_CA_LOCALITY"; then
+		"$UCM_CA_COUNTRY" "$UCM_CA_STATE" "$UCM_CA_LOCALITY" \
+		"${UCM_ROOT_CA_ARGS[i + 5]}"; then
 		return 1
 	fi
 	ca_id="$UCM_CA_ID"
