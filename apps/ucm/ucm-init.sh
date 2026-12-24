@@ -21,7 +21,7 @@ HTTP_TLS_MODE=insecure
 # ==============================================================================
 
 UCM_URLS=("$@")
-if (("${#UCM_URLS[@]}" == 0)) && [[ -n "${UCM_URL:-}" ]]; then
+if ((${#UCM_URLS[@]} == 0)) && [[ -n "${UCM_URL:-}" ]]; then
 	UCM_URLS=("$UCM_URL")
 fi
 
