@@ -78,7 +78,7 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 
 	if [[ "${app:-}" == "ucm01" ]]; then
 		source /root/ucm/ucm01-config.sh
-		ucm01_root_ca_init "$UCM_URL" "$COOKIE_JAR"
+		ucm01_config "$UCM_URL" "$COOKIE_JAR"
 	fi
 
 	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
