@@ -166,13 +166,14 @@ ucm_auto_renewal_update()                { ucm_api_patch "$1" "/settings/auto-re
 
 # Issue and bind a locally managed HTTPS certificate.
 # Config fields: domain, issuing_ca, optional issuing_ca_type, key_type,
-# validity_days and description. UCM generates and retains the private key.
+# key_size and validity_days. UCM generates and retains the private key.
 ucm_https_certificate_ensure() {
 	local base_url="$1" config_name="$2"
 	local -n config="$config_name"
 	local domain="${config[domain]}" ca_name="${config[issuing_ca]}"
 	local ca_type="${config[issuing_ca_type]:-intermediate}"
-	local key_type="${config[key_type]:-EC-P256}"
+	local key_type="${config[key_type]:-EC}"
+	local key_size="${config[key_size]:-521}"
 	local validity_days="${config[validity_days]:-365}"
 	local ca_id certificates certificate_id response detail cert_refid https_info bound_refid payload request_status
 
@@ -236,10 +237,10 @@ ucm_https_certificate_ensure() {
 	' <<< "$certificates")"
 
 	if [[ -z "$certificate_id" ]]; then
-		payload="$(jq -cn --arg domain "$domain" --arg key_type "$key_type" \
+		payload="$(jq -cn --arg domain "$domain" --arg key_type "$key_type" --arg key_size "$key_size" \
 			--argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
 			'{ca_id:$ca_id,cert_type:"server",cn:$domain,san_dns:[$domain],
-			  key_type:$key_type,validity_days:$validity_days}')"
+			  key_type:$key_type,key_size:$key_size,validity_days:$validity_days}')"
 		if response="$(ucm_certificate_issue_api "$base_url" "$payload")"; then
 			certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
 		else
