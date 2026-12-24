@@ -1076,4 +1076,4 @@ ucm_ca_attach_cross_certificate() {
 }
 
 # ACME protocol subsystem.
-source "${BASH_SOURCE[0]%/*}/ucm-acme.lib"
+source "$(dirname -- "${BASH_SOURCE[0]}")/ucm-acme.lib"
