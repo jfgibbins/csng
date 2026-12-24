@@ -59,7 +59,11 @@ ucm_acme_domain_get()                   { ucm_api_get "$1" "/acme/domains/$2"; }
 ucm_acme_domain_create()                { ucm_api_post "$1" "/acme/domains" "$2"; }
 ucm_acme_domain_update()                { ucm_api_put "$1" "/acme/domains/$2" "$3"; }
 ucm_acme_domain_delete()                { ucm_api_delete "$1" "/acme/domains/$2"; }
-ucm_acme_domain_resolve()               { ucm_api_get "$1" "/acme/domains/resolve?domain=$2"; }
+ucm_acme_domain_resolve() {
+	local encoded
+	encoded="$(jq -rn --arg domain "$2" '$domain|@uri')"
+	ucm_api_get "$1" "/acme/domains/resolve?domain=$encoded"
+}
 ucm_acme_domain_test()                  { ucm_api_post "$1" "/acme/domains/test" "$2"; }
 
 # ---------------------------------------------------------------------------
@@ -328,6 +332,145 @@ ucm_acme_server_policy_ensure() {
 		return
 	fi
 	msg_ok "Reconciled ACME server issuance policy"
+}
+
+# Reconcile a DNS provider by its stable display name.
+# Provider config fields: name, provider_type, credentials_json, enabled,
+# is_default, update_credentials, test.
+ucm_acme_dns_provider_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local name="${config[name]}" provider_type="${config[provider_type]}"
+	local providers provider_id existing_type existing_enabled existing_default
+	local credentials_json payload current patch update_credentials test_provider
+	if [[ -z "$name" || -z "$provider_type" ]]; then
+		msg_error "ACME DNS provider configuration requires name and provider_type"
+		return
+	fi
+	credentials_json="${config[credentials_json]:-{}}"
+	if ! jq -e 'type == "object"' <<< "$credentials_json" >/dev/null; then
+		msg_error "DNS provider credentials_json must be a JSON object"
+		return
+	fi
+	if ! ucm_instance_prepare "$base_url"; then return; fi
+	if ! providers="$(ucm_acme_dns_providers_list "$base_url")"; then return; fi
+	provider_id="$(jq -r --arg name "$name" \
+		'first(.data[]? | select(.name == $name) | .id) // empty' <<< "$providers")"
+	if [[ -z "$provider_id" ]]; then
+		payload="$(jq -cn --arg name "$name" --arg type "$provider_type" \
+			--argjson credentials "$credentials_json" \
+			--arg enabled "${config[enabled]:-true}" --arg is_default "${config[is_default]:-false}" \
+			'{name:$name,provider_type:$type,credentials:$credentials,
+			  enabled:($enabled == "true"),is_default:($is_default == "true")}')"
+		if ! current="$(ucm_acme_dns_provider_create "$base_url" "$payload")"; then
+			msg_error "Could not create ACME DNS provider: $name"
+			return
+		fi
+		provider_id="$(jq -r '.data.id // empty' <<< "$current")"
+		[[ -n "$provider_id" ]] || {
+			msg_error "UCM did not return the new DNS provider ID for $name"
+			return
+		}
+		msg_ok "Created ACME DNS provider: $name"
+	else
+		if ! current="$(ucm_acme_dns_provider_get "$base_url" "$provider_id")"; then return; fi
+		existing_type="$(jq -r '.data.provider_type // empty' <<< "$current")"
+		if [[ "$existing_type" != "$provider_type" ]]; then
+			msg_error "DNS provider '$name' already exists with type $existing_type, not $provider_type"
+			return
+		fi
+		existing_enabled="$(jq -r '.data.enabled // true' <<< "$current")"
+		existing_default="$(jq -r '.data.is_default // false' <<< "$current")"
+		update_credentials="${config[update_credentials]:-false}"
+		payload="$(jq -cn --arg enabled "${config[enabled]:-}" \
+			--arg is_default "${config[is_default]:-}" \
+			--argjson credentials "$credentials_json" --arg update_credentials "$update_credentials" \
+			--arg current_enabled "$existing_enabled" --arg current_default "$existing_default" \
+			'{} +
+			 (if $enabled == "" or ($enabled == $current_enabled) then {} else {enabled:($enabled == "true")} end) +
+			 (if $is_default == "" or ($is_default == $current_default) then {} else {is_default:($is_default == "true")} end) +
+			 (if $update_credentials == "true" then {credentials:$credentials} else {} end)')"
+		if [[ "$payload" != '{}' ]]; then
+			if ! ucm_acme_dns_provider_update "$base_url" "$provider_id" "$payload" >/dev/null; then
+				msg_error "Could not update ACME DNS provider: $name"
+				return
+			fi
+			msg_ok "Updated ACME DNS provider: $name"
+		fi
+	fi
+	test_provider="${config[test]:-false}"
+	if [[ "$test_provider" == true ]]; then
+		if ! ucm_acme_dns_provider_test "$base_url" "$provider_id" '{}' >/dev/null; then
+			msg_error "ACME DNS provider test failed: $name"
+			return
+		fi
+	fi
+	UCM_ACME_DNS_PROVIDER_ID="$provider_id"
+}
+
+# Reconcile a DNS-backed ACME domain mapping.
+# Domain config fields: domain, dns_provider (provider name), optional
+# issuing_ca and issuing_ca_type, is_wildcard_allowed, auto_approve.
+ucm_acme_domain_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local domain="${config[domain]}" provider_name="${config[dns_provider]}"
+	local ca_name="${config[issuing_ca]:-}" ca_type="${config[issuing_ca_type]:-intermediate}"
+	local wildcard="${config[is_wildcard_allowed]:-true}" auto_approve="${config[auto_approve]:-false}"
+	local providers provider_id ca_id domains domain_id existing payload
+
+	if [[ -z "$domain" || -z "$provider_name" ]]; then
+		msg_error "ACME DNS domain configuration requires domain and dns_provider"
+		return
+	fi
+	if ! ucm_instance_prepare "$base_url"; then return; fi
+	if ! providers="$(ucm_acme_dns_providers_list "$base_url")"; then return; fi
+	provider_id="$(jq -r --arg name "$provider_name" \
+		'first(.data[]? | select(.name == $name) | .id) // empty' <<< "$providers")"
+	if [[ -z "$provider_id" ]]; then
+		msg_error "ACME DNS provider was not found: $provider_name"
+		return
+	fi
+	ca_id=""
+	if [[ -n "$ca_name" ]]; then
+		if ! ucm_ca_find "$base_url" "$ca_name" "$ca_type"; then return; fi
+		ca_id="$UCM_CA_ID"
+		[[ -n "$ca_id" ]] || {
+			msg_error "ACME domain issuing CA was not found: $ca_name"
+			return
+		}
+	fi
+	if ! domains="$(ucm_acme_domains_list "$base_url")"; then return; fi
+	domain_id="$(jq -r --arg domain "$domain" \
+		'first(.data[]? | select(.domain == $domain) | .id) // empty' <<< "$domains")"
+	if [[ -z "$domain_id" ]]; then
+		payload="$(jq -cn --arg domain "$domain" --argjson provider_id "$provider_id" \
+			--arg ca_id "$ca_id" --argjson wildcard "$wildcard" --argjson auto_approve "$auto_approve" \
+			'{domain:$domain,dns_provider_id:$provider_id,is_wildcard_allowed:$wildcard,
+			  auto_approve:$auto_approve} +
+			 (if $ca_id == "" then {} else {issuing_ca_id:($ca_id|tonumber)} end)')"
+		if ! ucm_acme_domain_create "$base_url" "$payload" >/dev/null; then
+			msg_error "Could not register ACME DNS domain: $domain"
+			return
+		fi
+		msg_ok "Registered ACME DNS domain: $domain"
+		return 0
+	fi
+	existing="$(jq -c --argjson id "$domain_id" 'first(.data[]? | select(.id == $id))' <<< "$domains")"
+	payload="$(jq -cn --argjson provider_id "$provider_id" --arg ca_id "$ca_id" \
+		--argjson wildcard "$wildcard" --argjson auto_approve "$auto_approve" \
+		'{dns_provider_id:$provider_id,is_wildcard_allowed:$wildcard,auto_approve:$auto_approve} +
+		 (if $ca_id == "" then {} else {issuing_ca_id:($ca_id|tonumber)} end)')"
+	patch="$(jq -cn --argjson current "$existing" --argjson desired "$payload" \
+		'$desired | with_entries(select($current[.key] != .value))')"
+	if [[ "$patch" != '{}' ]]; then
+		if ! ucm_acme_domain_update "$base_url" "$domain_id" "$patch" >/dev/null; then
+			msg_error "Could not update ACME DNS domain: $domain"
+			return
+		fi
+		msg_ok "Updated ACME DNS domain: $domain"
+	fi
+	UCM_ACME_DOMAIN_ID="$domain_id"
 }
 
 # ---------------------------------------------------------------------------
