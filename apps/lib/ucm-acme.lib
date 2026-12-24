@@ -1,0 +1,390 @@
+# UCM ACME protocol operations and declarative reconciliation.
+# Requires apps/lib/ucm.lib to be loaded first.
+
+# ---------------------------------------------------------------------------
+# ACME server API
+# ---------------------------------------------------------------------------
+
+ucm_acme_server_settings_get()          { ucm_api_get "$1" "/acme/settings"; }
+ucm_acme_server_settings_update()       { ucm_api_patch "$1" "/acme/settings" "$2"; }
+ucm_acme_local_domains_list()          { ucm_api_get "$1" "/acme/local-domains"; }
+ucm_acme_local_domain_get()            { ucm_api_get "$1" "/acme/local-domains/$2"; }
+ucm_acme_local_domain_create()         { ucm_api_post "$1" "/acme/local-domains" "$2"; }
+ucm_acme_local_domain_update()         { ucm_api_put "$1" "/acme/local-domains/$2" "$3"; }
+ucm_acme_local_domain_delete()         { ucm_api_delete "$1" "/acme/local-domains/$2"; }
+ucm_acme_server_accounts_list()        { ucm_api_get "$1" "/acme/accounts${2:-}"; }
+ucm_acme_server_account_get()          { ucm_api_get "$1" "/acme/accounts/$2"; }
+ucm_acme_server_account_deactivate()   { ucm_api_post "$1" "/acme/accounts/$2/deactivate" '{}'; }
+ucm_acme_server_orders_list()          { ucm_api_get "$1" "/acme/orders${2:-}"; }
+ucm_acme_server_order_get()            { ucm_api_get "$1" "/acme/orders/$2"; }
+ucm_acme_server_order_delete()         { ucm_api_delete "$1" "/acme/orders/$2"; }
+ucm_acme_server_orders_purge()         { ucm_api_post "$1" "/acme/orders/purge" '{}'; }
+ucm_acme_eab_required_get()            { ucm_api_get "$1" "/acme/eab-required"; }
+ucm_acme_eab_required_set()            { ucm_api_put "$1" "/acme/eab-required" "$2"; }
+ucm_acme_eab_credentials_list()        { ucm_api_get "$1" "/acme/eab-credentials${2:-}"; }
+ucm_acme_eab_credential_get()          { ucm_api_get "$1" "/acme/eab-credentials/$2"; }
+ucm_acme_eab_credential_create()       { ucm_api_post "$1" "/acme/eab-credentials" "$2"; }
+ucm_acme_eab_credential_update()       { ucm_api_patch "$1" "/acme/eab-credentials/$2" "$3"; }
+ucm_acme_eab_credential_revoke()       { ucm_api_delete "$1" "/acme/eab-credentials/$2"; }
+
+# ---------------------------------------------------------------------------
+# ACME client API
+# ---------------------------------------------------------------------------
+
+ucm_acme_client_settings_get()         { ucm_api_get "$1" "/acme/client/settings"; }
+ucm_acme_client_settings_update()      { ucm_api_patch "$1" "/acme/client/settings" "$2"; }
+ucm_acme_client_accounts_list()        { ucm_api_get "$1" "/acme/client/accounts${2:-}"; }
+ucm_acme_client_account_get()          { ucm_api_get "$1" "/acme/client/accounts/$2"; }
+ucm_acme_client_account_create()       { ucm_api_post "$1" "/acme/client/accounts" "$2"; }
+ucm_acme_client_account_update()       { ucm_api_patch "$1" "/acme/client/accounts/$2" "$3"; }
+ucm_acme_client_account_delete()       { ucm_api_delete "$1" "/acme/client/accounts/$2"; }
+ucm_acme_client_account_deactivate()   { ucm_api_post "$1" "/acme/client/accounts/$2/deactivate" '{}'; }
+ucm_acme_client_account_default()      { ucm_api_post "$1" "/acme/client/accounts/$2/default" '{}'; }
+ucm_acme_client_account_register()     { ucm_api_post "$1" "/acme/client/accounts/$2/register" "$3"; }
+ucm_acme_client_orders_list()          { ucm_api_get "$1" "/acme/client/orders${2:-}"; }
+ucm_acme_client_order_get()            { ucm_api_get "$1" "/acme/client/orders/$2"; }
+ucm_acme_client_order_request()        { ucm_api_post "$1" "/acme/client/request" "$2"; }
+ucm_acme_client_order_preflight()      { ucm_api_post "$1" "/acme/client/preflight" "$2"; }
+ucm_acme_client_order_update()         { ucm_api_patch "$1" "/acme/client/orders/$2" "$3"; }
+ucm_acme_client_order_verify()         { ucm_api_post "$1" "/acme/client/orders/$2/verify" "${3:-{}}"; }
+ucm_acme_client_order_status()         { ucm_api_get "$1" "/acme/client/orders/$2/status"; }
+ucm_acme_client_order_finalize()       { ucm_api_post "$1" "/acme/client/orders/$2/finalize" '{}'; }
+ucm_acme_client_order_delete()         { ucm_api_delete "$1" "/acme/client/orders/$2"; }
+ucm_acme_client_order_renew()          { ucm_api_post "$1" "/acme/client/orders/$2/renew" '{}'; }
+
+# HTTPS binding is deliberately a separate operation from ACME enrollment.
+ucm_https_cert_info()                  { ucm_api_get "$1" "/system/https/cert-info"; }
+ucm_https_cert_name_check()            { ucm_api_get "$1" "/system/https/name-check?cert_id=$2"; }
+ucm_https_cert_apply()                 { ucm_api_post "$1" "/system/https/apply" "$2"; }
+ucm_https_cert_unbind()                { ucm_api_post "$1" "/system/https/unbind" '{}'; }
+
+# ---------------------------------------------------------------------------
+# ACME server reconciliation
+# ---------------------------------------------------------------------------
+
+# Server config fields: issuing_ca (intermediate CA common name), enabled,
+# require_eab. CA lookup and all API field handling stay inside the library.
+ucm_acme_server_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local ca_name="${config[issuing_ca]}" enabled="${config[enabled]:-true}"
+	local require_eab="${config[require_eab]:-true}"
+	local ca_id current payload eab_current eab_payload
+
+	if [[ -z "$ca_name" ]]; then
+		msg_error "ACME server configuration requires an issuing_ca"
+		return
+	fi
+	if ! ucm_instance_prepare "$base_url"; then return; fi
+	if ! ucm_ca_find "$base_url" "$ca_name" intermediate; then return; fi
+	ca_id="$UCM_CA_ID"
+	if [[ -z "$ca_id" ]]; then
+		msg_error "ACME issuing intermediate CA was not found: $ca_name"
+		return
+	fi
+	if ! current="$(ucm_acme_server_settings_get "$base_url")"; then return; fi
+	if ! jq -e --arg enabled "$enabled" --arg ca_id "$ca_id" '
+		(.data.enabled == ($enabled == "true")) and
+		((.data.issuing_ca_id | tostring) == $ca_id)
+	' <<< "$current" >/dev/null; then
+		payload="$(jq -cn --argjson enabled "$enabled" --argjson ca_id "$ca_id" 			'{enabled:$enabled,issuing_ca_id:$ca_id}')"
+		if ! ucm_acme_server_settings_update "$base_url" "$payload" >/dev/null; then
+			msg_error "Could not reconcile the local ACME server settings"
+			return
+		fi
+	fi
+
+	if ! eab_current="$(ucm_acme_eab_required_get "$base_url")"; then return; fi
+	if ! jq -e --arg required "$require_eab" 		'.data.eab_required == ($required == "true")' <<< "$eab_current" >/dev/null; then
+		eab_payload="$(jq -cn --argjson required "$require_eab" '{eab_required:$required}')"
+		if ! ucm_acme_eab_required_set "$base_url" "$eab_payload" >/dev/null; then
+			msg_error "Could not reconcile the local ACME EAB requirement"
+			return
+		fi
+	fi
+	msg_ok "ACME server configured: issuing CA $ca_name"
+}
+
+# Domain config fields: domain, issuing_ca, auto_approve.
+# Each domain is reconciled independently, so different domains can use
+# different issuing CAs without a global/default-CA assumption in callers.
+ucm_acme_local_domain_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local domain="${config[domain]}" ca_name="${config[issuing_ca]}"
+	local auto_approve="${config[auto_approve]:-false}"
+	local ca_id domains domain_id existing payload
+
+	if [[ -z "$domain" || -z "$ca_name" ]]; then
+		msg_error "ACME local-domain configuration requires domain and issuing_ca"
+		return
+	fi
+	if ! ucm_instance_prepare "$base_url"; then return; fi
+	if ! ucm_ca_find "$base_url" "$ca_name" intermediate; then return; fi
+	ca_id="$UCM_CA_ID"
+	if [[ -z "$ca_id" ]]; then
+		msg_error "ACME local-domain issuing CA was not found: $ca_name"
+		return
+	fi
+	if ! domains="$(ucm_acme_local_domains_list "$base_url")"; then return; fi
+	domain_id="$(jq -r --arg domain "$domain" 		'first(.data[]? | select(.domain == $domain) | .id) // empty' <<< "$domains")"
+	if [[ -z "$domain_id" ]]; then
+		payload="$(jq -cn --arg domain "$domain" --argjson ca_id "$ca_id" 			--argjson auto_approve "$auto_approve" 			'{domain:$domain,issuing_ca_id:$ca_id,auto_approve:$auto_approve}')"
+		if ! ucm_acme_local_domain_create "$base_url" "$payload" >/dev/null; then
+			msg_error "Could not register ACME local domain: $domain"
+			return
+		fi
+		msg_ok "Registered ACME local domain: $domain -> $ca_name"
+		return 0
+	fi
+	existing="$(jq -c --argjson id "$domain_id" 		'first(.data[]? | select(.id == $id))' <<< "$domains")"
+	if jq -e --argjson ca_id "$ca_id" --argjson auto_approve "$auto_approve" 		'(.issuing_ca_id == $ca_id) and (.auto_approve == $auto_approve)' 		<<< "$existing" >/dev/null; then
+		msg_info "ACME local domain already matches configuration: $domain"
+		return 0
+	fi
+	payload="$(jq -cn --argjson ca_id "$ca_id" --argjson auto_approve "$auto_approve" 		'{issuing_ca_id:$ca_id,auto_approve:$auto_approve}')"
+	if ! ucm_acme_local_domain_update "$base_url" "$domain_id" "$payload" >/dev/null; then
+		msg_error "Could not update ACME local domain: $domain"
+		return
+	fi
+	msg_ok "Updated ACME local domain: $domain -> $ca_name"
+}
+
+# ---------------------------------------------------------------------------
+# ACME client account reconciliation
+# ---------------------------------------------------------------------------
+
+# Client account config fields: label, issuer_url or directory_url, email,
+# account_key_algorithm, default. The domain config supplies the EAB domain.
+# EAB is generated on the issuer and passed directly to the client account;
+# UCM stores it encrypted with the account. The secret is not written to disk.
+ucm_acme_client_account_ensure() {
+	local client_url="$1" config_name="$2" domain_config_name="$3"
+	local -n config="$config_name" domain_config="$domain_config_name"
+	local label="${config[label]}" issuer_url="${config[issuer_url]:-$client_url}"
+	local directory_url="${config[directory_url]:-}"
+	local email="${config[email]}" account_algorithm="${config[account_key_algorithm]:-ES256}"
+	local default_account="${config[default]:-false}" domain="${domain_config[domain]}"
+	local accounts account_id account_detail account_url server_accounts server_account_id
+	local eab_payload eab_response eab_id eab_kid eab_hmac payload response register_needed=true
+	local directory_status
+
+	[[ -n "$directory_url" ]] || directory_url="${issuer_url%/}/acme/directory"
+	if [[ -z "$label" || -z "$email" || -z "$domain" ]]; then
+		msg_error "ACME client account requires label, email, and a domain configuration"
+		return
+	fi
+	if ! http_wait "$directory_url" --timeout "${UCM_ACME_WAIT_TIMEOUT:-120}" 		--interval "${UCM_ACME_WAIT_INTERVAL:-2}" --max-time 5 --expect "200"; then
+		msg_error "ACME directory did not become available: $directory_url"
+		return
+	fi
+	if ! ucm_instance_prepare "$client_url"; then return; fi
+	if ! ucm_acme_client_accounts_list "$client_url" > /dev/null; then return; fi
+	accounts="$(ucm_acme_client_accounts_list "$client_url")" || return
+	account_id="$(jq -r --arg label "$label" 		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$accounts")"
+
+	if [[ -n "$account_id" ]]; then
+		if ! account_detail="$(ucm_acme_client_account_get "$client_url" "$account_id")"; then return; fi
+		if [[ "$(jq -r '.data.directory_url // empty' <<< "$account_detail")" != "$directory_url" ]]; then
+			msg_error "ACME account '$label' already exists with a different directory URL"
+			return
+		fi
+		account_url="$(jq -r '.data.account_url // empty' <<< "$account_detail")"
+		if [[ -n "$account_url" ]]; then
+			server_account_id="${account_url##*/}"
+			if ! ucm_instance_prepare "$issuer_url"; then return; fi
+			if ! server_accounts="$(ucm_acme_server_accounts_list "$issuer_url" "?page=1&per_page=100")"; then return; fi
+			if jq -e --arg id "$server_account_id" 				'.data[]? | select(.account_id == $id)' <<< "$server_accounts" >/dev/null; then
+				register_needed=false
+			fi
+		fi
+	else
+		register_needed=true
+	fi
+
+	if [[ "$register_needed" == true ]]; then
+		# EAB credentials are single-use. Create one only when the issuer does
+		# not already know this client's account key.
+		if ! ucm_instance_prepare "$issuer_url"; then return; fi
+		eab_payload="$(jq -cn --arg label "$label" --arg domain "$domain" 			'{label:$label,allowed_domains:[$domain]}')"
+		if ! eab_response="$(ucm_acme_eab_credential_create "$issuer_url" "$eab_payload")"; then
+			msg_error "Could not create the EAB credential for ACME account '$label'"
+			return
+		fi
+		eab_id="$(jq -r '.data.id // empty' <<< "$eab_response")"
+		eab_kid="$(jq -r '.data.kid // empty' <<< "$eab_response")"
+		eab_hmac="$(jq -r '.data.hmac_key // empty' <<< "$eab_response")"
+		if [[ -z "$eab_id" || -z "$eab_kid" || -z "$eab_hmac" ]]; then
+			msg_error "Issuer did not return the one-time EAB credential for '$label'"
+			return
+		fi
+
+		if [[ -z "$account_id" ]]; then
+			payload="$(jq -cn --arg directory_url "$directory_url" --arg label "$label" 				--arg email "$email" --arg algorithm "$account_algorithm" 				--arg kid "$eab_kid" --arg hmac "$eab_hmac" 				'{directory_url:$directory_url,label:$label,email:$email,
+				  account_key_algorithm:$algorithm,eab_kid:$kid,eab_hmac_key:$hmac}')"
+			if ! response="$(ucm_acme_client_account_create "$client_url" "$payload")"; then
+				msg_error "Could not create ACME client account: $label"
+				return
+			fi
+			account_id="$(jq -r '.data.id // empty' <<< "$response")"
+		else
+			payload="$(jq -cn --arg email "$email" --arg kid "$eab_kid" --arg hmac "$eab_hmac" 				'{email:$email,eab_kid:$kid,eab_hmac_key:$hmac}')"
+			if ! ucm_acme_client_account_update "$client_url" "$account_id" "$payload" >/dev/null; then
+				msg_error "Could not refresh EAB credentials for ACME client account: $label"
+				return
+			fi
+		fi
+		[[ -n "$account_id" ]] || {
+			msg_error "UCM did not return the ACME client account ID for $label"
+			return
+		}
+		payload="$(jq -cn --arg email "$email" '{email:$email}')"
+		if ! ucm_acme_client_account_register "$client_url" "$account_id" "$payload" >/dev/null; then
+			msg_error "Could not register ACME client account: $label"
+			return
+		fi
+		msg_ok "Registered ACME client account: $label"
+	fi
+
+	if [[ "$default_account" == true ]]; then
+		if ! ucm_acme_client_account_default "$client_url" "$account_id" >/dev/null; then
+			msg_error "Could not set default ACME client account: $label"
+			return
+		fi
+	fi
+	UCM_ACME_CLIENT_ACCOUNT_ID="$account_id"
+	UCM_ACME_DIRECTORY_URL="$directory_url"
+}
+
+# ---------------------------------------------------------------------------
+# ACME client certificate and HTTPS reconciliation
+# ---------------------------------------------------------------------------
+
+# Certificate config fields: domain, email, key_type, challenge_type,
+# renewal_enabled, description. The ACME client key is generated and held by
+# UCM; HTTPS binding follows renewals through UCM's native event subscriber.
+ucm_acme_https_certificate_ensure() {
+	local base_url="$1" account_config_name="$2" domain_config_name="$3"
+	local -n account_config="$account_config_name" domain_config="$domain_config_name"
+	local domain="${domain_config[domain]}" email="${account_config[email]}"
+	local key_type="${account_config[key_type]:-EC-P256}"
+	local challenge_type="${account_config[challenge_type]:-http-01}"
+	local renewal_enabled="${account_config[renewal_enabled]:-true}"
+	local renewal_days="${account_config[renewal_days]:-30}"
+	local issuer_url="${account_config[issuer_url]:-$base_url}"
+	local directory_url="${account_config[directory_url]:-${issuer_url%/}/acme/directory}"
+	local account_id orders page total found order_id order_status cert_id
+	local domains_json settings_payload request_payload response status_response status_attempt
+	local order_json cert_detail cert_refid https_info bound_refid update_payload
+
+	if [[ -z "$domain" || -z "$email" ]]; then
+		msg_error "ACME HTTPS certificate configuration requires domain and email"
+		return
+	fi
+	if ! ucm_instance_prepare "$base_url"; then return; fi
+
+	# The UCM ACME client owns renewal; no external client or cron job is used.
+	settings_payload="$(jq -cn --arg email "$email" --argjson enabled "$renewal_enabled" 		--argjson days "$renewal_days" 		'{email:$email,renewal_enabled:$enabled,renewal_days:$days}')"
+	if ! ucm_acme_client_settings_update "$base_url" "$settings_payload" >/dev/null; then
+		msg_error "Could not enable UCM ACME client renewal settings"
+		return
+	fi
+
+	if ! ucm_acme_client_account_ensure "$base_url" "$account_config_name" "$domain_config_name"; then
+		return
+	fi
+	account_id="$UCM_ACME_CLIENT_ACCOUNT_ID"
+	domains_json="$(jq -cn --arg domain "$domain" '[$domain]')"
+
+	# Reuse the existing issued order for this exact SAN set and issuer account.
+	page=1
+	total=1
+	found=""
+	while (( (page - 1) * 100 < total )); do
+		if ! orders="$(ucm_acme_client_orders_list "$base_url" "?page=$page&per_page=100")"; then return; fi
+		found="$(jq -c --argjson domains "$domains_json" --argjson account_id "$account_id" '
+			[.data[]? |
+			 select(.acme_client_account_id == $account_id and
+			        ((.domains | sort) == ($domains | sort)))] |
+			sort_by(.id) | last // empty
+		' <<< "$orders")"
+		[[ -n "$found" ]] && break
+		total="$(jq -r '.meta.total // 0' <<< "$orders")"
+		((page += 1))
+	done
+
+	if [[ -n "$found" ]]; then
+		order_id="$(jq -r '.id' <<< "$found")"
+		order_status="$(jq -r '.status // empty' <<< "$found")"
+		cert_id="$(jq -r '.certificate_id // empty' <<< "$found")"
+	else
+		request_payload="$(jq -cn --argjson domains "$domains_json" --arg email "$email" 			--arg challenge "$challenge_type" --argjson account_id "$account_id" 			--arg key_type "$key_type" 			'{domains:$domains,email:$email,challenge_type:$challenge,
+			  acme_account_id:$account_id,key_type:$key_type,key_source:"generate"}')"
+		if ! response="$(ucm_acme_client_order_request "$base_url" "$request_payload")"; then
+			msg_error "Could not request ACME certificate for $domain"
+			return
+		fi
+		order_id="$(jq -r '.data.order.id // empty' <<< "$response")"
+		[[ -n "$order_id" ]] || {
+			msg_error "UCM did not return the new ACME order ID for $domain"
+			return
+		}
+		order_status="$(jq -r '.data.order.status // empty' <<< "$response")"
+		cert_id=""
+	fi
+
+	# Auto-approved local domains become ready without challenge records. Poll
+	# the order through UCM, then finalize it through the same native client.
+	if [[ -z "$cert_id" || "$order_status" != issued ]]; then
+		for status_attempt in 1 2 3 4 5; do
+			if ! status_response="$(ucm_acme_client_order_status "$base_url" "$order_id")"; then return; fi
+			order_status="$(jq -r '.data.status // .data.order.status // empty' <<< "$status_response")"
+			cert_id="$(jq -r '.data.order.certificate_id // empty' <<< "$status_response")"
+			[[ "$order_status" == ready || "$order_status" == valid || "$order_status" == issued ]] && break
+			[[ "$order_status" == invalid || "$order_status" == expired ]] && break
+			sleep 2
+		done
+		if [[ -z "$cert_id" && ( "$order_status" == ready || "$order_status" == valid ) ]]; then
+			if ! response="$(ucm_acme_client_order_finalize "$base_url" "$order_id")"; then
+				msg_error "ACME order $order_id could not be finalized (status $order_status)"
+				return
+			fi
+			cert_id="$(jq -r '.data.certificate_id // empty' <<< "$response")"
+			order_status="$(jq -r '.data.order.status // empty' <<< "$response")"
+		fi
+	fi
+
+	if [[ -z "$cert_id" ]]; then
+		msg_error "ACME order $order_id for $domain did not issue a certificate (status: $order_status)"
+		return
+	fi
+
+	update_payload="$(jq -cn --argjson enabled "$renewal_enabled" '{renewal_enabled:$enabled}')"
+	if ! ucm_acme_client_order_update "$base_url" "$order_id" "$update_payload" >/dev/null; then
+		msg_error "Could not enable automatic renewal for ACME order $order_id"
+		return
+	fi
+
+	if ! cert_detail="$(ucm_api_get "$base_url" "/certificates/$cert_id")"; then return; fi
+	cert_refid="$(jq -r '.data.refid // empty' <<< "$cert_detail")"
+	if [[ -z "$cert_refid" ]]; then
+		msg_error "UCM did not return the certificate reference for ACME certificate ID $cert_id"
+		return
+	fi
+	if ! https_info="$(ucm_https_cert_info "$base_url")"; then return; fi
+	bound_refid="$(jq -r '.data.bound_certificate.refid // empty' <<< "$https_info")"
+	if [[ "$bound_refid" != "$cert_refid" ]]; then
+		payload="$(jq -cn --argjson cert_id "$cert_id" '{cert_id:$cert_id}')"
+		if ! ucm_https_cert_apply "$base_url" "$payload" >/dev/null; then
+			msg_error "Could not bind ACME certificate $cert_id to HTTPS"
+			return
+		fi
+		msg_ok "Applied ACME certificate to HTTPS: $domain"
+	else
+		msg_info "ACME certificate is already bound to HTTPS: $domain"
+	fi
+
+	UCM_ACME_ORDER_ID="$order_id"
+	UCM_ACME_CERTIFICATE_ID="$cert_id"
+	msg_ok "ACME HTTPS certificate is current: $domain (certificate ID $cert_id)"
+}
