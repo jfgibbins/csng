@@ -83,88 +83,88 @@ ucm_api_patch()  { ucm_api_request PATCH  "$@"; }
 ucm_api_delete() { ucm_api_request DELETE "$@"; }
 
 # HSM provider API operations
-ucm_hsm_providers_list()       { ucm_api_get "$1" "/hsm/providers$2"; }
-ucm_hsm_provider_get()         { ucm_api_get "$1" "/hsm/providers/$2" "$1"; }
-ucm_hsm_provider_create()      { ucm_api_post "$1" "/hsm/providers" "$1"; }
-ucm_hsm_provider_update()      { ucm_api_put "$1" "/hsm/providers/$2" "$1" "$3"; }
-ucm_hsm_provider_delete()      { ucm_api_delete "$1" "/hsm/providers/$2" "$1"; }
-ucm_hsm_provider_test()        { ucm_api_post "$1" "/hsm/providers/$2/test" "$1" "$3"; }
-ucm_hsm_provider_sync()        { ucm_api_post "$1" "/hsm/providers/$2/sync" "$1" "$3"; }
-ucm_hsm_provider_types()       { ucm_api_get "$1" "/hsm/provider-types" "$1"; }
-ucm_hsm_dependencies_get()     { ucm_api_get "$1" "/hsm/dependencies" "$1"; }
-ucm_hsm_dependencies_install() { ucm_api_post "$1" "/hsm/dependencies/install" "$1"; }
+ucm_hsm_providers_list()       { ucm_api_get "$1" "/hsm/providers${2:-}"; }
+ucm_hsm_provider_get()         { ucm_api_get "$1" "/hsm/providers/$2"; }
+ucm_hsm_provider_create()      { ucm_api_post "$1" "/hsm/providers" "$2"; }
+ucm_hsm_provider_update()      { ucm_api_put "$1" "/hsm/providers/$2" "$3"; }
+ucm_hsm_provider_delete()      { ucm_api_delete "$1" "/hsm/providers/$2"; }
+ucm_hsm_provider_test()        { ucm_api_post "$1" "/hsm/providers/$2/test" "$3"; }
+ucm_hsm_provider_sync()        { ucm_api_post "$1" "/hsm/providers/$2/sync" "$3"; }
+ucm_hsm_provider_types()       { ucm_api_get "$1" "/hsm/provider-types"; }
+ucm_hsm_dependencies_get()     { ucm_api_get "$1" "/hsm/dependencies"; }
+ucm_hsm_dependencies_install() { ucm_api_post "$1" "/hsm/dependencies/install" "$2"; }
 
 # HSM key API operations
-ucm_hsm_keys_list()       { ucm_api_get "$1" "/hsm/keys$2"; }
-ucm_hsm_key_get()         { ucm_api_get "$1" "/hsm/keys/$2" "$1"; }
-ucm_hsm_key_create_api()  { ucm_api_post "$1" "/hsm/providers/$2/keys" "$1" "$3"; }
-ucm_hsm_key_delete_api()  { ucm_api_delete "$1" "/hsm/keys/$2" "$1"; }
-ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$2/public" "$1"; }
-ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$2/sign" "$1" "$3"; }
+ucm_hsm_keys_list()       { ucm_api_get "$1" "/hsm/keys${2:-}"; }
+ucm_hsm_key_get()         { ucm_api_get "$1" "/hsm/keys/$2"; }
+ucm_hsm_key_create_api()  { ucm_api_post "$1" "/hsm/providers/$2/keys" "$3"; }
+ucm_hsm_key_delete_api()  { ucm_api_delete "$1" "/hsm/keys/$2"; }
+ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$2/public"; }
+ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$2/sign" "$3"; }
 
 # Certificate Authority API operations
-ucm_cas_list()                       { ucm_api_get "$1" "/cas$2"; }
-ucm_ca_create_api()                  { ucm_api_post "$1" "/cas" "$1"; }
-ucm_ca_get_api()                     { ucm_api_get "$1" "/cas/$2" "$1"; }
-ucm_ca_prefill()                     { ucm_api_post "$1" "/cas/prefill" "$1"; }
-ucm_ca_update_api()                  { ucm_api_patch "$1" "/cas/$2" "$1" "$3"; }
-ucm_ca_delete_api()                  { ucm_api_delete "$1" "/cas/$2" "$1"; }
-ucm_ca_delete_tree_preview()         { ucm_api_get "$1" "/cas/$2/delete-tree" "$1"; }
-ucm_ca_delete_tree()                 { ucm_api_post "$1" "/cas/$2/delete-tree" "$1" "$3"; }
-ucm_ca_certificates_list()           { ucm_api_get "$1" "/cas/$2/certificates$3" "$1"; }
-ucm_ca_csr_get()                     { ucm_api_get "$1" "/cas/$2/csr" "$1"; }
-ucm_ca_certificate_install()          { ucm_api_post "$1" "/cas/$2/certificate" "$1" "$3"; }
-ucm_ca_key_attach()                  { ucm_api_post "$1" "/cas/$2/key" "$1" "$3"; }
-ucm_ca_hsm_keys_list()               { ucm_api_get "$1" "/cas/$2/hsm-keys?provider_id=$3" "$1"; }
-ucm_ca_hsm_key_attach()              { ucm_api_post "$1" "/cas/$2/hsm-key" "$1" "$3"; }
-ucm_ca_crl_install()                 { ucm_api_post "$1" "/cas/$2/crl" "$1" "$3"; }
-ucm_ca_renew_csr()                   { ucm_api_post "$1" "/cas/$2/renew-csr" "$1" "$3"; }
-ucm_ca_revoke()                      { ucm_api_post "$1" "/cas/$2/revoke" "$1" "$3"; }
-ucm_ca_cross_certificates_list()     { ucm_api_get "$1" "/cas/$2/cross-certificates" "$1"; }
-ucm_ca_cross_certificate_get()      { ucm_api_get "$1" "/cas/$2/cross-certificates/$3" "$1"; }
-ucm_ca_cross_certificate_attach()   { ucm_api_post "$1" "/cas/$2/cross-certificates" "$1" "$3"; }
-ucm_ca_cross_certificate_update()   { ucm_api_patch "$1" "/cas/$2/cross-certificates/$3" "$1" "$4"; }
-ucm_ca_cross_certificate_delete()   { ucm_api_delete "$1" "/cas/$2/cross-certificates/$3" "$1"; }
-ucm_ca_cross_certificate_revoke()   { ucm_api_post "$1" "/cas/$2/cross-certificates/$3/revoke" "$1" "$4"; }
-ucm_ca_cross_certificate_export()   { ucm_api_get "$1" "/cas/$2/cross-certificates/$3/export?format=$4" "$1"; }
-ucm_ca_chain_variants()              { ucm_api_get "$1" "/cas/$2/chain-variants" "$1"; }
-ucm_ca_chain_usage()                 { ucm_api_get "$1" "/cas/$2/chain-usage" "$1"; }
-ucm_ca_cross_sign_api()              { ucm_api_post "$1" "/cas/$2/cross-sign" "$1" "$3"; }
-ucm_ca_ocsp_responder_get()          { ucm_api_get "$1" "/cas/$2/ocsp-responder" "$1"; }
-ucm_ca_ocsp_responder_set()          { ucm_api_post "$1" "/cas/$2/ocsp-responder" "$1" "$3"; }
-ucm_ca_ocsp_responder_delete()       { ucm_api_delete "$1" "/cas/$2/ocsp-responder" "$1"; }
-ucm_ca_ocsp_responders_eligible()    { ucm_api_get "$1" "/cas/$2/eligible-ocsp-responders" "$1"; }
+ucm_cas_list()                       { ucm_api_get "$1" "/cas${2:-}"; }
+ucm_ca_create_api()                  { ucm_api_post "$1" "/cas" "$2"; }
+ucm_ca_get_api()                     { ucm_api_get "$1" "/cas/$2"; }
+ucm_ca_prefill()                     { ucm_api_post "$1" "/cas/prefill" "$2"; }
+ucm_ca_update_api()                  { ucm_api_patch "$1" "/cas/$2" "$3"; }
+ucm_ca_delete_api()                  { ucm_api_delete "$1" "/cas/$2"; }
+ucm_ca_delete_tree_preview()         { ucm_api_get "$1" "/cas/$2/delete-tree"; }
+ucm_ca_delete_tree()                 { ucm_api_post "$1" "/cas/$2/delete-tree" "$3"; }
+ucm_ca_certificates_list()           { ucm_api_get "$1" "/cas/$2/certificates${3:-}"; }
+ucm_ca_csr_get()                     { ucm_api_get "$1" "/cas/$2/csr"; }
+ucm_ca_certificate_install()         { ucm_api_post "$1" "/cas/$2/certificate" "$3"; }
+ucm_ca_key_attach()                  { ucm_api_post "$1" "/cas/$2/key" "$3"; }
+ucm_ca_hsm_keys_list()               { ucm_api_get "$1" "/cas/$2/hsm-keys?provider_id=$3"; }
+ucm_ca_hsm_key_attach()              { ucm_api_post "$1" "/cas/$2/hsm-key" "$3"; }
+ucm_ca_crl_install()                 { ucm_api_post "$1" "/cas/$2/crl" "$3"; }
+ucm_ca_renew_csr()                   { ucm_api_post "$1" "/cas/$2/renew-csr" "$3"; }
+ucm_ca_revoke()                      { ucm_api_post "$1" "/cas/$2/revoke" "$3"; }
+ucm_ca_cross_certificates_list()     { ucm_api_get "$1" "/cas/$2/cross-certificates"; }
+ucm_ca_cross_certificate_get()       { ucm_api_get "$1" "/cas/$2/cross-certificates/$3"; }
+ucm_ca_cross_certificate_attach()    { ucm_api_post "$1" "/cas/$2/cross-certificates" "$3"; }
+ucm_ca_cross_certificate_update()    { ucm_api_patch "$1" "/cas/$2/cross-certificates/$3" "$4"; }
+ucm_ca_cross_certificate_delete()    { ucm_api_delete "$1" "/cas/$2/cross-certificates/$3"; }
+ucm_ca_cross_certificate_revoke()    { ucm_api_post "$1" "/cas/$2/cross-certificates/$3/revoke" "$4"; }
+ucm_ca_cross_certificate_export()    { ucm_api_get "$1" "/cas/$2/cross-certificates/$3/export?format=$4"; }
+ucm_ca_chain_variants()              { ucm_api_get "$1" "/cas/$2/chain-variants"; }
+ucm_ca_chain_usage()                 { ucm_api_get "$1" "/cas/$2/chain-usage"; }
+ucm_ca_cross_sign_api()              { ucm_api_post "$1" "/cas/$2/cross-sign" "$3"; }
+ucm_ca_ocsp_responder_get()          { ucm_api_get "$1" "/cas/$2/ocsp-responder"; }
+ucm_ca_ocsp_responder_set()          { ucm_api_post "$1" "/cas/$2/ocsp-responder" "$3"; }
+ucm_ca_ocsp_responder_delete()       { ucm_api_delete "$1" "/cas/$2/ocsp-responder"; }
+ucm_ca_ocsp_responders_eligible()    { ucm_api_get "$1" "/cas/$2/eligible-ocsp-responders"; }
 
 # CRL API operations
-ucm_crls_list()                     { ucm_api_get "$1" "/crl" "$1"; }
-ucm_crl_get()                       { ucm_api_get "$1" "/crl/$2" "$1"; }
-ucm_crl_regenerate()                { ucm_api_post "$1" "/crl/$2/regenerate" "$1" '{}'; }
-ucm_crl_auto_regen_set()             { ucm_api_post "$1" "/crl/$2/auto-regen" "$1" "$3"; }
-ucm_crl_config_get()                 { ucm_api_get "$1" "/crl/$2/config" "$1"; }
-ucm_crl_config_set()                 { ucm_api_post "$1" "/crl/$2/config" "$1" "$3"; }
-ucm_crl_delta_config_set()           { ucm_api_post "$1" "/crl/$2/delta-config" "$1" "$3"; }
-ucm_crl_delta_regenerate()           { ucm_api_post "$1" "/crl/$2/delta/regenerate" "$1" '{}'; }
+ucm_crls_list()                     { ucm_api_get "$1" "/crl"; }
+ucm_crl_get()                       { ucm_api_get "$1" "/crl/$2"; }
+ucm_crl_regenerate()                { ucm_api_post "$1" "/crl/$2/regenerate" '{}'; }
+ucm_crl_auto_regen_set()             { ucm_api_post "$1" "/crl/$2/auto-regen" "$3"; }
+ucm_crl_config_get()                 { ucm_api_get "$1" "/crl/$2/config"; }
+ucm_crl_config_set()                 { ucm_api_post "$1" "/crl/$2/config" "$3"; }
+ucm_crl_delta_config_set()           { ucm_api_post "$1" "/crl/$2/delta-config" "$3"; }
+ucm_crl_delta_regenerate()           { ucm_api_post "$1" "/crl/$2/delta/regenerate" '{}'; }
 
 # Instance-wide OCSP response settings
-ucm_ocsp_settings_get()              { ucm_api_get "$1" "/settings/general" "$1"; }
-ucm_ocsp_settings_set()              { ucm_api_patch "$1" "/settings/general" "$1"; }
-ucm_ca_templates_list()              { ucm_api_get "$1" "/cas/$2/templates" "$1"; }
-ucm_ca_template_pin()                { ucm_api_post "$1" "/cas/$2/templates/$3/pin" "$1" "$4"; }
-ucm_ca_template_unpin()              { ucm_api_delete "$1" "/cas/$2/templates/$3/pin" "$1"; }
+ucm_ocsp_settings_get()              { ucm_api_get "$1" "/settings/general"; }
+ucm_ocsp_settings_set()              { ucm_api_patch "$1" "/settings/general" "$2"; }
+ucm_ca_templates_list()              { ucm_api_get "$1" "/cas/$2/templates"; }
+ucm_ca_template_pin()                { ucm_api_post "$1" "/cas/$2/templates/$3/pin" "$4"; }
+ucm_ca_template_unpin()              { ucm_api_delete "$1" "/cas/$2/templates/$3/pin"; }
 
 # CSR API operations
-ucm_csrs_list()          { ucm_api_get "$1" "/csrs$2"; }
-ucm_csr_create_api()     { ucm_api_post "$1" "/csrs" "$1"; }
-ucm_csr_get_api()        { ucm_api_get "$1" "/csrs/$2" "$1"; }
-ucm_csr_sign_api()       { ucm_api_post "$1" "/csrs/$2/sign" "$1" "$3"; }
-ucm_csr_delete_api()     { ucm_api_delete "$1" "/csrs/$2" "$1"; }
-ucm_csr_upload_api()     { ucm_api_post "$1" "/csrs/upload" "$1"; }
-ucm_csr_history()        { ucm_api_get "$1" "/csrs/history$2"; }
-ucm_csr_key_attach()     { ucm_api_post "$1" "/csrs/$2/key" "$1" "$3"; }
-ucm_csr_preview_sans()   { ucm_api_post "$1" "/csrs/preview-sans" "$1"; }
-ucm_csr_bulk_sign()      { ucm_api_post "$1" "/csrs/bulk/sign" "$1"; }
-ucm_csr_bulk_delete()    { ucm_api_post "$1" "/csrs/bulk/delete" "$1"; }
-ucm_csr_resubmit()       { ucm_api_post "$1" "/csrs/$2/resubmit" "$1" "$3"; }
+ucm_csrs_list()          { ucm_api_get "$1" "/csrs${2:-}"; }
+ucm_csr_create_api()     { ucm_api_post "$1" "/csrs" "$2"; }
+ucm_csr_get_api()        { ucm_api_get "$1" "/csrs/$2"; }
+ucm_csr_sign_api()       { ucm_api_post "$1" "/csrs/$2/sign" "$3"; }
+ucm_csr_delete_api()     { ucm_api_delete "$1" "/csrs/$2"; }
+ucm_csr_upload_api()     { ucm_api_post "$1" "/csrs/upload" "$2"; }
+ucm_csr_history()        { ucm_api_get "$1" "/csrs/history${2:-}"; }
+ucm_csr_key_attach()     { ucm_api_post "$1" "/csrs/$2/key" "$3"; }
+ucm_csr_preview_sans()   { ucm_api_post "$1" "/csrs/preview-sans" "$2"; }
+ucm_csr_bulk_sign()      { ucm_api_post "$1" "/csrs/bulk/sign" "$2"; }
+ucm_csr_bulk_delete()    { ucm_api_post "$1" "/csrs/bulk/delete" "$2"; }
+ucm_csr_resubmit()       { ucm_api_post "$1" "/csrs/$2/resubmit" "$3"; }
 
 ucm_csr_import_file() {
 	local base_url="$1" file="$2" name="$3"
@@ -182,23 +182,22 @@ ucm_ca_export_options() {
 }
 
 # Additional CA management and cross-certificate API operations
-ucm_ca_cabf_preflight()              { ucm_api_get "$1" "/cas/$3/cabf-preflight" "$2"; }
-ucm_ca_parent_confirmation_set()     { ucm_api_post "$1" "/cas/$3/parent-confirmation" "$2" "$4"; }
-ucm_ca_parent_confirmation_delete()  { ucm_api_delete "$1" "/cas/$3/parent-confirmation" "$2"; }
-ucm_ca_export_all()                  { ucm_api_get "$1" "/cas/export$2"; }
-ucm_ca_export_all_options()          { ucm_api_post "$1" "/cas/export" "$2" "$3"; }
-ucm_ca_bulk_delete()                 { ucm_api_post "$1" "/cas/bulk/delete" "$2" "$3"; }
-ucm_ca_bulk_export()                 { ucm_api_post "$1" "/cas/bulk/export" "$2" "$3"; }
-ucm_ca_cross_findings()              { ucm_api_get "$1" "/cas/cross-findings" "$2"; }
-ucm_ca_convert_to_cross()            { ucm_api_post "$1" "/cas/$3/convert-to-cross" "$2" "$4"; }
-ucm_ca_restore_primary()             { ucm_api_post "$1" "/cas/$3/restore-primary" "$2" "$4"; }
-ucm_ca_reissue_same_key()            { ucm_api_post "$1" "/cas/$3/reissue-same-key" "$2" "$4"; }
-ucm_ca_offline()                     { ucm_api_post "$1" "/cas/$3/offline" "$2" "$4"; }
-ucm_ca_restore()                     { ucm_api_post "$1" "/cas/$3/restore" "$2" "$4"; }
-
-# Additional CSR API operations
-ucm_csr_export()                     { ucm_api_get "$1" "/csrs/$3/export" "$2"; }
-ucm_csr_export_options()             { ucm_api_post "$1" "/csrs/$3/export" "$2" "$4"; }
+ucm_ca_export_options()              { ucm_api_post "$1" "/cas/$2/export" "$3"; }
+ucm_ca_cabf_preflight()              { ucm_api_get "$1" "/cas/$2/cabf-preflight"; }
+ucm_ca_parent_confirmation_set()     { ucm_api_post "$1" "/cas/$2/parent-confirmation" "$3"; }
+ucm_ca_parent_confirmation_delete()  { ucm_api_delete "$1" "/cas/$2/parent-confirmation"; }
+ucm_ca_export_all()                  { ucm_api_get "$1" "/cas/export${2:-}"; }
+ucm_ca_export_all_options()          { ucm_api_post "$1" "/cas/export" "$2"; }
+ucm_ca_bulk_delete()                 { ucm_api_post "$1" "/cas/bulk/delete" "$2"; }
+ucm_ca_bulk_export()                 { ucm_api_post "$1" "/cas/bulk/export" "$2"; }
+ucm_ca_cross_findings()              { ucm_api_get "$1" "/cas/cross-findings"; }
+ucm_ca_convert_to_cross()            { ucm_api_post "$1" "/cas/$2/convert-to-cross" "$3"; }
+ucm_ca_restore_primary()             { ucm_api_post "$1" "/cas/$2/restore-primary" "$3"; }
+ucm_ca_reissue_same_key()            { ucm_api_post "$1" "/cas/$2/reissue-same-key" "$3"; }
+ucm_ca_offline()                     { ucm_api_post "$1" "/cas/$2/offline" "$3"; }
+ucm_ca_restore()                     { ucm_api_post "$1" "/cas/$2/restore" "$3"; }
+ucm_csr_export()                     { ucm_api_get "$1" "/csrs/$2/export"; }
+ucm_csr_export_options()             { ucm_api_post "$1" "/csrs/$2/export" "$3"; }
 
 ucm_hsm_provider_ensure() {
 	local base_url="$1" name="$2" type="$3" config="$4"
