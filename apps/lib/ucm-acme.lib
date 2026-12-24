@@ -3,8 +3,8 @@
 
 # Shared ACME issuer and readiness defaults. Instance configs may override these.
 : "${UCM_ACME_ISSUER_URL:=https://ucm02.greywolfe.org}"
-: "${UCM_ACME_WAIT_TIMEOUT:=600}"
-: "${UCM_ACME_WAIT_INTERVAL:=5}"
+: "${UCM_ACME_WAIT_TIMEOUT:=300}"
+: "${UCM_ACME_WAIT_INTERVAL:=15}"
 : "${UCM_ACME_EMAIL:=${CSNG_ADMIN_EMAIL:-}}"
 
 # ---------------------------------------------------------------------------
