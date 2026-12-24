@@ -53,7 +53,7 @@ ucm_picohsm_provider_init() {
 
 	providers="$(ucm_api_get "$base_url" "/hsm/providers" "$cookie_jar")" || return 1
 	provider_id="$(jq -r --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
-		'.data[]? | select(.name == $name and .type == "pkcs11") | .id' <<< "$providers" | head -n1)"
+		'first(.data[]? | select(.name == $name and .type == "pkcs11") | .id) // empty' <<< "$providers")"
 	if jq -e --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
 		'.data[]? | select(.name == $name and .type != "pkcs11")' <<< "$providers" >/dev/null; then
 		msg_error "An HSM provider named $UCM_PICOHSM_PROVIDER_NAME already exists with a non-PKCS#11 type"
