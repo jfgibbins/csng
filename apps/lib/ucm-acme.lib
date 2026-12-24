@@ -110,8 +110,8 @@ ucm_https_cert_unbind()                { ucm_api_post "$1" "/system/https/unbind
 ucm_acme_server_ensure() {
 	local base_url="$1" config_name="$2"
 	local -n config="$config_name"
-	local ca_name="${config[issuing_ca]}" enabled="${config[enabled]:-true}"
-	local require_eab="${config[require_eab]:-true}"
+	local ca_name="${config[issuing_ca]}" ca_type="${config[issuing_ca_type]:-intermediate}"
+	local enabled="${config[enabled]:-true}" require_eab="${config[require_eab]:-true}"
 	local ca_id current payload eab_current eab_payload
 
 	if [[ -z "$ca_name" ]]; then
@@ -119,7 +119,7 @@ ucm_acme_server_ensure() {
 		return
 	fi
 	if ! ucm_instance_prepare "$base_url"; then return; fi
-	if ! ucm_ca_find "$base_url" "$ca_name" intermediate; then return; fi
+	if ! ucm_ca_find "$base_url" "$ca_name" "$ca_type"; then return; fi
 	ca_id="$UCM_CA_ID"
 	if [[ -z "$ca_id" ]]; then
 		msg_error "ACME issuing intermediate CA was not found: $ca_name"
@@ -156,6 +156,7 @@ ucm_acme_local_domain_ensure() {
 	local -n config="$config_name"
 	local domain="${config[domain]}" ca_name="${config[issuing_ca]}"
 	local auto_approve="${config[auto_approve]:-false}"
+	local ca_type="${config[issuing_ca_type]:-intermediate}"
 	local ca_id domains domain_id existing payload response
 
 	if [[ -z "$domain" || -z "$ca_name" ]]; then
@@ -163,7 +164,7 @@ ucm_acme_local_domain_ensure() {
 		return
 	fi
 	if ! ucm_instance_prepare "$base_url"; then return; fi
-	if ! ucm_ca_find "$base_url" "$ca_name" intermediate; then return; fi
+	if ! ucm_ca_find "$base_url" "$ca_name" "$ca_type"; then return; fi
 	ca_id="$UCM_CA_ID"
 	if [[ -z "$ca_id" ]]; then
 		msg_error "ACME local-domain issuing CA was not found: $ca_name"
@@ -181,6 +182,7 @@ ucm_acme_local_domain_ensure() {
 		msg_ok "Registered ACME local domain: $domain -> $ca_name"
 		return 0
 	fi
+	UCM_ACME_LOCAL_DOMAIN_ID="$domain_id"
 	existing="$(jq -c --argjson id "$domain_id" 		'first(.data[]? | select(.id == $id))' <<< "$domains")"
 	if jq -e --argjson ca_id "$ca_id" --argjson auto_approve "$auto_approve" 		'(.issuing_ca_id == $ca_id) and (.auto_approve == $auto_approve)' 		<<< "$existing" >/dev/null; then
 		msg_info "ACME local domain already matches configuration: $domain"
