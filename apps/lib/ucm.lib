@@ -447,17 +447,21 @@ ucm_ca_find() {
 }
 
 ucm_ca_create() {
-	local base_url="$1" payload="$2" response
+	local base_url="$1" payload="$2" response request_status
 
-	response="$(ucm_api_post "$base_url" "/cas" "$payload")" || {
-		msg_error "UCM CA creation request failed"
-		return
-	}
+	UCM_CA_ID=""
+	if response="$(ucm_api_post "$base_url" "/cas" "$payload")"; then
+		:
+	else
+		request_status=$?
+		msg_error "UCM CA creation request failed: $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+		error_handler "$request_status" "UCM CA creation request failed"
+	fi
 	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
-	[[ -n "$UCM_CA_ID" ]] || {
+	if [[ -z "$UCM_CA_ID" ]]; then
 		msg_error "UCM did not return the new CA ID"
-		return
-	}
+		error_handler 1 "UCM did not return the new CA ID"
+	fi
 }
 
 ucm_ca_get() {
