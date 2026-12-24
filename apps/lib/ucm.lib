@@ -7,26 +7,37 @@
 # Optional settings and their defaults are declared below. Application-specific
 # values, including CA definitions, belong in the application's config file.
 
-# Default CA subject, CRL, and OCSP configuration.
-: "${UCM_CA_ORGANIZATION:=}"
-: "${UCM_CA_COUNTRY:=GW}"
-: "${UCM_CA_STATE:=}"
-: "${UCM_CA_LOCALITY:=}"
+# Default certificate and CA configuration arrays.
+# Subject fields, in order: organization, country, state, locality.
+UCM_SUBJECT_ARGS=(
+	""
+	"GW"
+	""
+	""
+)
 
-: "${UCM_ROOT_CA_CRL_VALIDITY_DAYS:=7}"
-: "${UCM_ROOT_CA_CRL_PUBLISH_INTERVAL_HOURS:=24}"
-: "${UCM_ROOT_CA_CRL_DIGEST:=}"
-: "${UCM_ROOT_CA_DELTA_CRL_ENABLED:=true}"
-: "${UCM_ROOT_CA_DELTA_CRL_INTERVAL:=4}"
+# CA CRL fields, in order: validity days, publish interval hours, digest,
+# delta CRL enabled, delta CRL regeneration interval.
+UCM_CA_CRL_ARGS=(
+	"7"
+	"24"
+	""
+	"true"
+	"4"
+)
 
-: "${UCM_OCSP_RESPONSE_VALIDITY_HOURS:=24}"
-: "${UCM_OCSP_RESPONDER_KEY_TYPE:=EC-P521}"
-: "${UCM_OCSP_RESPONDER_VALIDITY_DAYS:=365}"
+# OCSP fields, in order: response validity hours, responder key type,
+# delegated responder certificate validity days.
+UCM_OCSP_ARGS=(
+	"24"
+	"EC-P521"
+	"365"
+)
 
-# Optional additional publication URLs.
-declare -ag UCM_ROOT_CA_CDP_URLS
-declare -ag UCM_ROOT_CA_OCSP_URLS
-declare -ag UCM_ROOT_CA_AIA_URLS
+# Optional additional publication URL arrays; empty uses UCM's configured base URL.
+declare -ag UCM_CA_CDP_URLS
+declare -ag UCM_CA_OCSP_URLS
+declare -ag UCM_CA_AIA_URLS
 
 ucm_config_requirements() {
 	: "${UCM_URL:?UCM_URL is required}"
