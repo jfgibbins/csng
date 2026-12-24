@@ -550,7 +550,7 @@ ucm_ca_aia_configure() {
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
-# Ensure a parent-signed CA request and its non-extractable HSM key.
+# Ensure a parent-signed CA and its signing key.
 # CA fields, in order: common name, HSM key label, create key, key algorithm.
 # Subject fields default to UCM_SUBJECT_ARGS: organization, country, state, locality.
 ucm_ca_ensure() {
