@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Initialize the PicoHSM provider and synchronize its keys into one UCM instance.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$(cd -- "$SCRIPT_DIR/../lib" && pwd)"
+
+# shellcheck source=../lib/http.lib
+source "$LIB_DIR/http.lib"
+# shellcheck source=../lib/ucm.lib
+source "$LIB_DIR/ucm.lib"
+
+UCM_URL="${1:-${UCM_URL:-}}"
+: "${CSNG_ADMIN_USERNAME:=admin}"
+
+[[ -n "$UCM_URL" ]] || {
+	msg_error "Usage: $0 https://ucm-instance [UCM_URL=...]"
+	exit 2
+}
+[[ -n "${CSNG_ADMIN_LONG_PASSWORD:-}" ]] || {
+	msg_error "CSNG_ADMIN_LONG_PASSWORD is not set"
+	exit 1
+}
+[[ -n "${HSM_USER_PIN:-}" ]] || {
+	msg_error "HSM_USER_PIN is not set"
+	exit 1
+}
+
+command -v jq >/dev/null 2>&1 || {
+	msg_error "jq is required for UCM API initialization"
+	exit 1
+}
+command -v pkcs11-tool >/dev/null 2>&1 || {
+	msg_error "pkcs11-tool is required to identify the PicoHSM token"
+	exit 1
+}
+
+PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | awk '/\/libpkcs11-proxy\.so([.][0-9]+)*$/ && !found {print; found=1}')"
+[[ -n "$PROXY_MODULE" && -s "$PROXY_MODULE" ]] || {
+	msg_error "SUNET PKCS#11 proxy module was not found"
+	exit 1
+}
+
+TOKEN_INFO="$(pkcs11-tool --module "$PROXY_MODULE" --list-token-slots 2>/dev/null)"
+TOKEN_LABEL="$(sed -n 's/^[[:space:]]*token label[[:space:]]*:[[:space:]]*//Ip' <<< "$TOKEN_INFO" | head -n1)"
+[[ -n "$TOKEN_LABEL" ]] || {
+	msg_error "Could not read the PicoHSM token label through the PKCS#11 proxy"
+	exit 1
+}
+
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+COOKIE_JAR="$WORK_DIR/cookies"
+LOGIN_RESPONSE="$WORK_DIR/login.json"
+: > "$COOKIE_JAR"
+chmod 0600 "$COOKIE_JAR"
+
+msg_info "Authenticating to UCM at $UCM_URL"
+ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" "$COOKIE_JAR" "$LOGIN_RESPONSE"
+
+msg_info "Configuring PicoHSM provider and synchronizing token keys"
+ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
+
+msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
