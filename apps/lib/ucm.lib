@@ -313,7 +313,7 @@ ucm_ca_create_root() {
 		'{commonName:$cn,country:$country,hsm_key_id:$key_id,validityYears:$years,type:"root"} +
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
-		 (if $locality == "" then {} else {locality:$locality} end)')
+		 (if $locality == "" then {} else {locality:$locality} end)')"
 	ucm_ca_create "$base_url" "$cookie_jar" "$payload" || return 1
 	msg_ok "Created root CA: $common_name (ID $UCM_CA_ID)"
 }
