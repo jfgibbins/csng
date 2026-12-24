@@ -1,22 +1,14 @@
 #!/usr/bin/env bash
 # ucm01 root CA publication and revocation configuration.
 
-# Root CA definitions. Override these values before this configuration is loaded.
-: "${UCM_ROOT_CA_R1_NAME:=Greywolfe Root CA R1}"
-: "${UCM_ROOT_CA_R1_KEY_LABEL:=Greywolfe Root CA R1}"
-: "${UCM_ROOT_CA_R2_NAME:=Greywolfe Root CA R2}"
-: "${UCM_ROOT_CA_R2_KEY_LABEL:=Greywolfe Root CA R2}"
-
+# Root CA fields, in order: common name, HSM key label, create key,
+# key algorithm, validity years, named URLs, delegated responder name.
 UCM_ROOT_CA_ARGS=(
-	"${UCM_ROOT_CA_R1_NAME}" "${UCM_ROOT_CA_R1_KEY_LABEL}" false "EC-P521" 30 true "ocsp-r1.greywolfe.gw"
-	"${UCM_ROOT_CA_R2_NAME}" "${UCM_ROOT_CA_R2_KEY_LABEL}" false "EC-P521" 30 true "ocsp-r2.greywolfe.gw"
+	"Greywolfe Root CA R1" "Greywolfe Root CA R1" false "EC-P521" 30 true "ocsp-r1.greywolfe.gw"
+	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30 true "ocsp-r2.greywolfe.gw"
 )
 
-# Optional additional protocol URLs. Empty arrays use UCM's configured
-# Protocol Base URL to generate each primary URL.
-UCM_ROOT_CA_CDP_URLS=()
-UCM_ROOT_CA_OCSP_URLS=()
-UCM_ROOT_CA_AIA_URLS=()
+ucm_config_requirements
 
 ucm_ocsp_configure "$UCM_URL" "$UCM_OCSP_RESPONSE_VALIDITY_HOURS"
 
