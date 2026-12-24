@@ -163,51 +163,47 @@ ucm_ca_export_options() {
 	ucm_api_post "$1" "/cas/$3/export" "$2" "$4"
 }
 
-ucm_picohsm_provider_init() {
-	local base_url="$1" cookie_jar="$2" module_path="$3" token_label="$4" user_pin="$5"
-	local providers provider_id payload
+ucm_hsm_provider_ensure() {
+	local base_url="$1" cookie_jar="$2" name="$3" type="$4" config="$5"
+	local providers provider_id payload response
 
 	providers="$(ucm_api_get "$base_url" "/hsm/providers" "$cookie_jar")" || return 1
-	provider_id="$(jq -r --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
-		'first(.data[]? | select(.name == $name and .type == "pkcs11") | .id) // empty' <<< "$providers")"
-	if jq -e --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
-		'.data[]? | select(.name == $name and .type != "pkcs11")' <<< "$providers" >/dev/null; then
-		msg_error "An HSM provider named $UCM_PICOHSM_PROVIDER_NAME already exists with a non-PKCS#11 type"
+	provider_id="$(jq -r --arg name "$name" --arg type "$type" \
+		'first(.data[]? | select(.name == $name and .type == $type) | .id) // empty' <<< "$providers")"
+	if jq -e --arg name "$name" --arg type "$type" \
+		'.data[]? | select(.name == $name and .type != $type)' <<< "$providers" >/dev/null; then
+		msg_error "An HSM provider named $name already exists with a different type"
 		return 1
 	fi
 
 	if [[ -z "$provider_id" ]]; then
-		payload="$(jq -cn --arg name "$UCM_PICOHSM_PROVIDER_NAME" \
-			--arg module "$module_path" --arg token "$token_label" --arg pin "$user_pin" \
-			'{name:$name,type:"pkcs11",config:{module_path:$module,token_label:$token,user_pin:$pin}}')"
-		providers="$(ucm_api_post "$base_url" "/hsm/providers" "$cookie_jar" "$payload")" || {
-			msg_error "Could not create UCM HSM provider: $UCM_PICOHSM_PROVIDER_NAME"
+		payload="$(jq -cn --arg name "$name" --arg type "$type" --argjson config "$config" \
+			'{name:$name,type:$type,config:$config}')"
+		response="$(ucm_hsm_provider_create "$base_url" "$cookie_jar" "$payload")" || {
+			msg_error "Could not create UCM HSM provider: $name"
 			return 1
 		}
-		provider_id="$(jq -r '.data.id // empty' <<< "$providers")"
+		provider_id="$(jq -r '.data.id // empty' <<< "$response")"
 		[[ -n "$provider_id" ]] || {
 			msg_error "UCM did not return the new HSM provider ID"
 			return 1
 		}
-		msg_ok "Created UCM HSM provider: $UCM_PICOHSM_PROVIDER_NAME"
+		msg_ok "Created UCM HSM provider: $name"
 	else
-		msg_ok "Found existing UCM HSM provider: $UCM_PICOHSM_PROVIDER_NAME (ID $provider_id)"
+		msg_ok "Found existing UCM HSM provider: $name (ID $provider_id)"
 	fi
-	UCM_PICOHSM_PROVIDER_ID="$provider_id"
 
-	ucm_api_post "$base_url" "/hsm/providers/$provider_id/test" "$cookie_jar" '{}' >/dev/null || {
-		msg_error "PicoHSM provider test failed; keys were not synchronized"
+	UCM_HSM_PROVIDER_ID="$provider_id"
+	ucm_hsm_provider_test "$base_url" "$cookie_jar" "$provider_id" '{}' >/dev/null || {
+		msg_error "UCM HSM provider test failed: $name"
 		return 1
 	}
-	msg_ok "PicoHSM provider test passed"
-
-	ucm_api_post "$base_url" "/hsm/providers/$provider_id/sync" "$cookie_jar" '{}' >/dev/null || {
-		msg_error "PicoHSM key synchronization failed"
+	ucm_hsm_provider_sync "$base_url" "$cookie_jar" "$provider_id" '{}' >/dev/null || {
+		msg_error "UCM HSM provider synchronization failed: $name"
 		return 1
 	}
-	msg_ok "PicoHSM keys synchronized"
+	msg_ok "UCM HSM provider tested and synchronized: $name"
 }
-
 # ------------------------------------------------------------------------------
 # HSM key operations
 # ------------------------------------------------------------------------------
