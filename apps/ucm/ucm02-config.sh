@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UCM02 intermediate CA request, issuance, ACME server, and client configuration.
+# UCM02 intermediate CA request, issuance, ACME server, and HTTPS configuration.
 
 # ACME server defaults to X1; domain entries independently select their issuer.
 declare -gA UCM_ACME_SERVER=(
@@ -28,7 +28,6 @@ declare -gA UCM_HTTPS_CERTIFICATE_UCM02=(
 	[issuing_ca_type]="intermediate"
 	[key_type]="EC-P256"
 	[validity_days]=365
-	[description]="UCM02 HTTPS"
 )
 
 # CA fields: common name, HSM-backed, HSM key label, key algorithm,
