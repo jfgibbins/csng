@@ -161,6 +161,8 @@ ucm_certificate_get()                  { ucm_api_get "$1" "/certificates/$2"; }
 ucm_certificate_issue_api()             { ucm_api_post "$1" "/certificates" "$2"; }
 ucm_https_certificate_info()            { ucm_api_get "$1" "/system/https/cert-info"; }
 ucm_https_certificate_apply()           { ucm_api_post "$1" "/system/https/apply" "$2"; }
+ucm_auto_renewal_get()                   { ucm_api_get "$1" "/settings/auto-renewal"; }
+ucm_auto_renewal_update()                { ucm_api_patch "$1" "/settings/auto-renewal" "$2"; }
 
 # Issue and bind a locally managed HTTPS certificate.
 # Config fields: domain, issuing_ca, optional issuing_ca_type, key_type,
@@ -179,13 +181,17 @@ ucm_https_certificate_ensure() {
 		msg_error "HTTPS certificate configuration requires domain and issuing_ca"
 		error_handler 1 "Invalid HTTPS certificate configuration"
 	fi
-	if ! ucm_instance_prepare "$base_url"; then
-		local prepare_status=$?
-		error_handler "$prepare_status" "Could not prepare UCM instance for HTTPS certificate issuance"
+	if ucm_instance_prepare "$base_url"; then
+		:
+	else
+		request_status=$?
+		error_handler "$request_status" "Could not prepare UCM instance for HTTPS certificate issuance"
 	fi
-	if ! ucm_ca_find "$base_url" "$ca_name" "$ca_type"; then
-		local find_status=$?
-		error_handler "$find_status" "Could not find HTTPS issuing CA '$ca_name'"
+	if ucm_ca_find "$base_url" "$ca_name" "$ca_type"; then
+		:
+	else
+		request_status=$?
+		error_handler "$request_status" "Could not find HTTPS issuing CA '$ca_name'"
 	fi
 	ca_id="$UCM_CA_ID"
 	if [[ -z "$ca_id" ]]; then
@@ -193,9 +199,36 @@ ucm_https_certificate_ensure() {
 		error_handler 1 "HTTPS issuing CA not found: $ca_name"
 	fi
 
-	if ! certificates="$(ucm_certificates_list "$base_url" "?search=$domain&ca_id=$ca_id&status=valid&source=manual&per_page=100")"; then
+	# API-created certificates use source=api; ensure that source is
+	# selected in UCM's native automatic renewal scheduler.
+	if certificates="$(ucm_certificates_list "$base_url" "?search=$domain&ca_id=$ca_id&status=valid&source=api&per_page=100")"; then
+		:
+	else
 		request_status=$?
 		error_handler "$request_status" "Could not list managed HTTPS certificates for $domain"
+	fi
+
+	local renewal_settings renewal_enabled renewal_sources_json renewal_sources_payload
+	if renewal_settings="$(ucm_auto_renewal_get "$base_url")"; then
+		:
+	else
+		request_status=$?
+		error_handler "$request_status" "Could not read UCM automatic renewal settings"
+	fi
+	renewal_enabled="$(jq -r '.data.auto_renewal_enabled // false' <<< "$renewal_settings")"
+	renewal_sources_json="$(jq -c '.data.auto_renewal_sources // []' <<< "$renewal_settings")"
+	if ! jq -e 'type == "array"' <<< "$renewal_sources_json" >/dev/null; then
+		msg_error "UCM returned invalid automatic renewal sources"
+		error_handler 1 "Invalid UCM automatic renewal settings"
+	fi
+	if [[ "$renewal_enabled" != true ]] || ! jq -e 'index("api") != null' <<< "$renewal_sources_json" >/dev/null; then
+		renewal_sources_payload="$(jq -cn --argjson sources "$renewal_sources_json" '($sources + ["api"] | unique) as $sources | {auto_renewal_enabled:true,auto_renewal_sources:$sources}')"
+		if ucm_auto_renewal_update "$base_url" "$renewal_sources_payload" >/dev/null; then
+			msg_ok "Enabled automatic renewal for API-issued certificates"
+		else
+			request_status=$?
+			error_handler "$request_status" "Could not enable automatic renewal for API-issued certificates"
+		fi
 	fi
 	certificate_id="$(jq -r --arg domain "$domain" '
 		first(.data[]? |
@@ -227,7 +260,9 @@ ucm_https_certificate_ensure() {
 		msg_info "UCM-managed HTTPS certificate already exists: $domain (ID $certificate_id)"
 	fi
 
-	if ! detail="$(ucm_certificate_get "$base_url" "$certificate_id")"; then
+	if detail="$(ucm_certificate_get "$base_url" "$certificate_id")"; then
+		:
+	else
 		request_status=$?
 		error_handler "$request_status" "Could not retrieve HTTPS certificate $certificate_id"
 	fi
@@ -236,14 +271,18 @@ ucm_https_certificate_ensure() {
 		msg_error "UCM did not return the reference for HTTPS certificate $certificate_id"
 		error_handler 1 "HTTPS certificate reference missing: $certificate_id"
 	fi
-	if ! https_info="$(ucm_https_certificate_info "$base_url")"; then
+	if https_info="$(ucm_https_certificate_info "$base_url")"; then
+		:
+	else
 		request_status=$?
 		error_handler "$request_status" "Could not read the HTTPS certificate binding"
 	fi
 	bound_refid="$(jq -r '.data.bound_certificate.refid // empty' <<< "$https_info")"
 	if [[ "$bound_refid" != "$cert_refid" ]]; then
 		payload="$(jq -cn --argjson cert_id "$certificate_id" '{cert_id:$cert_id}')"
-		if ! ucm_https_certificate_apply "$base_url" "$payload" >/dev/null; then
+		if ucm_https_certificate_apply "$base_url" "$payload" >/dev/null; then
+			:
+		else
 			request_status=$?
 			msg_error "Could not bind HTTPS certificate $certificate_id to $domain"
 			error_handler "$request_status" "HTTPS certificate binding failed: $domain"
