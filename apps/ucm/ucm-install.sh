@@ -17,14 +17,14 @@ if ! grep -q '^SECRET_KEY=.' /etc/ucm/ucm.env; then
 	if grep -q '^SECRET_KEY=' /etc/ucm/ucm.env; then
 		sed -i "s|^SECRET_KEY=.*$|SECRET_KEY=$SECRET_KEY|" /etc/ucm/ucm.env
 	else
-		printf 'SECRET_KEY=%s\\n' "$SECRET_KEY" >> /etc/ucm/ucm.env
+		printf 'SECRET_KEY=%s\n' "$SECRET_KEY" >> /etc/ucm/ucm.env
 	fi
 fi
 if ! grep -q '^DATABASE_PATH=.' /etc/ucm/ucm.env; then
 	if grep -q '^DATABASE_PATH=' /etc/ucm/ucm.env; then
 		sed -i 's|^DATABASE_PATH=.*$|DATABASE_PATH=/opt/ucm/data/ucm.db|' /etc/ucm/ucm.env
 	else
-		printf '%s\\n' 'DATABASE_PATH=/opt/ucm/data/ucm.db' >> /etc/ucm/ucm.env
+		printf '%s\n' 'DATABASE_PATH=/opt/ucm/data/ucm.db' >> /etc/ucm/ucm.env
 	fi
 fi
 
