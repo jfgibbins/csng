@@ -174,7 +174,6 @@ ucm_https_certificate_ensure() {
 	local ca_type="${config[issuing_ca_type]:-intermediate}"
 	local key_type="${config[key_type]:-EC-P256}"
 	local validity_days="${config[validity_days]:-365}"
-	local description="${config[description]:-}"
 	local ca_id certificates certificate_id response detail cert_refid https_info bound_refid payload request_status
 
 	if [[ -z "$domain" || -z "$ca_name" ]]; then
@@ -237,12 +236,10 @@ ucm_https_certificate_ensure() {
 	' <<< "$certificates")"
 
 	if [[ -z "$certificate_id" ]]; then
-		payload="$(jq -cn --arg domain "$domain" --arg description "$description" \
-			--arg key_type "$key_type" --argjson ca_id "$ca_id" \
-			--argjson validity_days "$validity_days" \
+		payload="$(jq -cn --arg domain "$domain" --arg key_type "$key_type" \
+			--argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
 			'{ca_id:$ca_id,cert_type:"server",cn:$domain,san_dns:[$domain],
-			  key_type:$key_type,validity_days:$validity_days} +
-			 (if $description == "" then {} else {descr:$description} end)')"
+			  key_type:$key_type,validity_days:$validity_days}')"
 		if response="$(ucm_certificate_issue_api "$base_url" "$payload")"; then
 			certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
 		else
