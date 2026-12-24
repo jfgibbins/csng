@@ -12,6 +12,8 @@
 
 : "${HTTP_TLS_MODE:=verify}"
 : "${HTTP_TLS_CA_FILE:=}"
+: "${HTTP_CONNECT_TIMEOUT:=10}"
+: "${HTTP_REQUEST_TIMEOUT:=120}"
 
 _http_tls_args() {
     local url="$1"
@@ -122,6 +124,8 @@ _http_request() {
         --silent
         --show-error
         --fail-with-body
+        --connect-timeout "$HTTP_CONNECT_TIMEOUT"
+        --max-time "$HTTP_REQUEST_TIMEOUT"
         --request "$method"
     )
     if ! _http_tls_args "$url" args; then
