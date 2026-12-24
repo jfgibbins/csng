@@ -189,6 +189,57 @@ ucm_acme_local_domain_ensure() {
 	msg_ok "Updated ACME local domain: $domain -> $ca_name"
 }
 
+# Reconcile the instance-wide ACME client settings from a named
+# associative configuration array. Only declared fields are changed.
+ucm_acme_client_settings_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local current current_data desired patch
+
+	if ! current="$(ucm_acme_client_settings_get "$base_url")"; then return; fi
+	desired="$(jq -cn \
+		--arg email "${config[email]:-}" \
+		--arg environment "${config[environment]:-}" \
+		--arg renewal_enabled "${config[renewal_enabled]:-}" \
+		--arg renewal_days "${config[renewal_days]:-}" \
+		--arg verify_ssl "${config[verify_ssl]:-}" \
+		--arg key_type "${config[key_type]:-}" \
+		--arg account_key_type "${config[account_key_type]:-}" \
+		--arg dns_propagation_timeout "${config[dns_propagation_timeout]:-}" \
+		--arg dns_propagation_delay "${config[dns_propagation_delay]:-}" \
+		--arg dns01_resolver_mode "${config[dns01_resolver_mode]:-}" \
+		--arg dns01_nameservers "${config[dns01_nameservers]:-}" \
+		--arg debug_logging "${config[debug_logging]:-}" \
+		--arg allow_loopback_upstream "${config[allow_loopback_upstream]:-}" \
+		'{} +
+		 (if $email == "" then {} else {email:$email} end) +
+		 (if $environment == "" then {} else {environment:$environment} end) +
+		 (if $renewal_enabled == "" then {} else {renewal_enabled:($renewal_enabled == "true")} end) +
+		 (if $renewal_days == "" then {} else {renewal_days:($renewal_days|tonumber)} end) +
+		 (if $verify_ssl == "" then {} else {verify_ssl:($verify_ssl == "true")} end) +
+		 (if $key_type == "" then {} else {key_type:$key_type} end) +
+		 (if $account_key_type == "" then {} else {account_key_type:$account_key_type} end) +
+		 (if $dns_propagation_timeout == "" then {} else {dns_propagation_timeout:($dns_propagation_timeout|tonumber)} end) +
+		 (if $dns_propagation_delay == "" then {} else {dns_propagation_delay:($dns_propagation_delay|tonumber)} end) +
+		 (if $dns01_resolver_mode == "" then {} else {dns01_resolver_mode:$dns01_resolver_mode} end) +
+		 (if $dns01_nameservers == "" then {} else {dns01_nameservers:$dns01_nameservers} end) +
+		 (if $debug_logging == "" then {} else {debug_logging:($debug_logging == "true")} end) +
+		 (if $allow_loopback_upstream == "" then {} else {allow_loopback_upstream:($allow_loopback_upstream == "true")} end)')"
+	if [[ "$desired" == '{}' ]]; then return 0; fi
+	current_data="$(jq -c '.data // {}' <<< "$current")"
+	patch="$(jq -cn --argjson current "$current_data" --argjson desired "$desired" \
+		'$desired | with_entries(select($current[.key] != .value))')"
+	if [[ "$patch" == '{}' ]]; then
+		msg_info "UCM ACME client settings already match configuration"
+		return 0
+	fi
+	if ! ucm_acme_client_settings_update "$base_url" "$patch" >/dev/null; then
+		msg_error "Could not reconcile UCM ACME client settings"
+		return
+	fi
+	msg_ok "Reconciled UCM ACME client settings"
+}
+
 # ---------------------------------------------------------------------------
 # ACME client account reconciliation
 # ---------------------------------------------------------------------------
@@ -323,7 +374,7 @@ ucm_acme_https_certificate_ensure() {
 	local issuer_url="${account_config[issuer_url]:-$base_url}"
 	local directory_url="${account_config[directory_url]:-${issuer_url%/}/acme/directory}"
 	local account_id orders page total found order_id order_status cert_id
-	local domains_json settings_payload settings_current request_payload response status_response status_attempt
+	local domains_json request_payload response status_response status_attempt
 	local cert_detail cert_refid https_info bound_refid update_payload order_renewal_enabled
 
 	if [[ -z "$domain" || -z "$email" ]]; then
@@ -333,18 +384,7 @@ ucm_acme_https_certificate_ensure() {
 	if ! ucm_instance_prepare "$base_url"; then return; fi
 
 	# The UCM ACME client owns renewal; no external client or cron job is used.
-	if ! settings_current="$(ucm_acme_client_settings_get "$base_url")"; then return; fi
-	if ! jq -e --arg email "$email" --argjson enabled "$renewal_enabled" --argjson days "$renewal_days" '
-		(.data.email == $email) and
-		(.data.renewal_enabled == $enabled) and
-		(.data.renewal_days == $days)
-	' <<< "$settings_current" >/dev/null; then
-		settings_payload="$(jq -cn --arg email "$email" --argjson enabled "$renewal_enabled" 			--argjson days "$renewal_days" 			'{email:$email,renewal_enabled:$enabled,renewal_days:$days}')"
-		if ! ucm_acme_client_settings_update "$base_url" "$settings_payload" >/dev/null; then
-			msg_error "Could not reconcile UCM ACME client renewal settings"
-			return
-		fi
-	fi
+	if ! ucm_acme_client_settings_ensure "$base_url" "$account_config_name"; then return; fi
 
 	if ! ucm_acme_client_account_ensure "$base_url" "$account_config_name" "$domain_config_name"; then
 		return
