@@ -12,6 +12,10 @@ ucm_api_login() {
 	if ! response_file="$(mktemp)"; then
 		return 1
 	fi
+	if ! http_session_init; then
+		rm -f "$response_file"
+		return 1
+	fi
 	if ! cookie_jar="$(http_session_cookie_jar "$base_url")"; then
 		rm -f "$response_file"
 		return 1
