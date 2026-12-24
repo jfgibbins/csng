@@ -684,11 +684,12 @@ ucm_ca_ocsp_delegator_ensure() {
 
 ucm_csr_sign() {
 	local base_url="$1" csr_id="$2" ca_id="$3" validity_days="$4"
-	local template_id="${5:-}" payload
+	local template_id="${5:-}" cert_type="${6:-server}" payload
 
 	payload="$(jq -cn --argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
-		--arg template_id "$template_id" \
-		'{ca_id:$ca_id,validity_days:$validity_days} + (if $template_id == "" then {} else {template_id:($template_id|tonumber)} end)')"
+		--arg template_id "$template_id" --arg cert_type "$cert_type" \
+		'{ca_id:$ca_id,cert_type:$cert_type,validity_days:$validity_days} +
+		 (if $template_id == "" then {} else {template_id:($template_id|tonumber)} end)')"
 	ucm_api_post "$base_url" "/csrs/$csr_id/sign" "$payload"
 }
 
@@ -702,6 +703,64 @@ ucm_ca_install_certificate() {
 
 	payload="$(jq -cn --arg pem "$pem" '{pem_content:$pem}')"
 	ucm_api_post "$base_url" "/cas/$ca_id/certificate" "$payload"
+}
+
+# Sign a pending external-CA CSR on its parent UCM instance, then install the
+# resulting intermediate certificate back on the instance holding its key.
+ucm_ca_external_issue() {
+	local ca_name="$1" i="${2:-0}" subject_url="${3:-$UCM_URL}" issuer_url="$4"
+	local -n ca_args="$ca_name"
+	local common_name="${ca_args[i]}" issuer_name="${ca_args[i + 7]}"
+	local validity_days="${ca_args[i + 8]}" csr_file="${ca_args[i + 9]}"
+	local csr upload csr_id issuer_id signed certificate detail
+
+	if [[ ! -s "$csr_file" ]]; then
+		msg_error "Intermediate CA CSR is missing: $csr_file"
+		return
+	fi
+	csr="$(< "$csr_file")"
+	if [[ "$csr" != *"BEGIN CERTIFICATE REQUEST"* ]]; then
+		msg_error "Intermediate CA CSR is not PEM: $csr_file"
+		return
+	fi
+	if ! ucm_instance_prepare "$issuer_url"; then
+		return
+	fi
+	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then
+		return
+	fi
+	issuer_id="$UCM_CA_ID"
+	if [[ -z "$issuer_id" ]]; then
+		msg_error "Parent root CA was not found on $issuer_url: $issuer_name"
+		return
+	fi
+	if ! upload="$(ucm_csr_upload "$issuer_url" "$csr" "$common_name")"; then
+		return
+	fi
+	csr_id="$(jq -r '.data.id // empty' <<< "$upload")"
+	if [[ -z "$csr_id" ]]; then
+		msg_error "UCM did not return the uploaded CSR ID for $common_name"
+		return
+	fi
+	if ! signed="$(ucm_csr_sign "$issuer_url" "$csr_id" "$issuer_id" "$validity_days" "" intermediate_ca)"; then
+		return
+	fi
+	if jq -e '.data.approval_required == true' <<< "$signed" >/dev/null; then
+		msg_info "Intermediate CA signing is awaiting approval: $common_name"
+		return 0
+	fi
+	certificate="$(jq -r '.data.pem // empty' <<< "$signed")"
+	if [[ "$certificate" != *"BEGIN CERTIFICATE"* ]]; then
+		msg_error "UCM did not return the signed intermediate certificate for $common_name"
+		return
+	fi
+	if ! ucm_instance_prepare "$subject_url"; then
+		return
+	fi
+	if ! detail="$(ucm_ca_install_certificate "$subject_url" "$UCM_CA_ID" "$certificate")"; then
+		return
+	fi
+	msg_ok "Installed parent-signed intermediate CA certificate: $common_name"
 }
 
 ucm_ca_cross_sign() {
