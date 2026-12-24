@@ -3,6 +3,8 @@ STUNNEL_ROLE="client"
 STUNNEL_PSK_IDENTITY="${app}"
 STUNNEL_HOST="picohsm.greywolfe.gw"
 
+UCM_URL="${app}.greywolfe.gw"
+
 cs_container_header
 
 pkcs11_reference
