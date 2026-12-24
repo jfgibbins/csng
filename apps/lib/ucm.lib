@@ -861,13 +861,14 @@ ucm_ca_external_issue() {
 # Cross-sign an intermediate held on one UCM instance with a root held on another.
 # The intermediate CA definition supplies validity; the cross-certificate is
 # attached to the original intermediate on the subject instance.
-# Arguments: subject URL, subject CA ID, CA array name, CA record offset,
-# issuer URL, issuer root common name.
+# Arguments: subject URL, subject CA ID, CA array name, cross-signing array
+# name, CA record offset, issuer URL.
 ucm_ca_cross_sign() {
-	local subject_url="$1" subject_id="$2" ca_name="$3" i="$4"
-	local issuer_url="$5" issuer_name="$6"
-	local -n ca_args="$ca_name"
-	local common_name="${ca_args[i]}" validity_years="${ca_args[i + 4]}"
+	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
+	local i="$5" issuer_url="$6"
+	local -n ca_args="$ca_name" signing_args="$signing_name"
+	local common_name="${ca_args[i]}" signing_index="$((i / 7))"
+	local issuer_name="${signing_args[signing_index]}" validity_years="${ca_args[i + 4]}"
 	local validity_days subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_id cross_certificate
 	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
 		msg_error "Invalid validity years for intermediate CA $common_name: $validity_years"
@@ -888,7 +889,7 @@ ucm_ca_cross_sign() {
 	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then return; fi
 	issuer_id="$UCM_CA_ID"
 	if [[ -z "$issuer_id" ]]; then msg_error "Cross-signing root was not found on $issuer_url: $issuer_name"; return; fi
-	payload="$(jq -cn --argjson subject_ca_id "$issuer_subject_id" --argjson validity_days "$validity_days" --arg path_length "$path_length" '{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
+	payload="$(jq -cn --argjson subject_ca_id "$issuer_subject_id" --argjson validity_days "$validity_days" '{subject_ca_id:$subject_ca_id,validity_days:$validity_days}')"
 	if ! cross_sign="$(ucm_ca_cross_sign_api "$issuer_url" "$issuer_id" "$payload")"; then return; fi
 	cross_id="$(jq -r '.data.id // empty' <<< "$cross_sign")"
 	if [[ -z "$cross_id" ]]; then msg_error "UCM did not return the cross-certificate ID for $issuer_name"; return; fi
