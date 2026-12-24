@@ -10,6 +10,14 @@
 # Subject fields, in order: organization, country, state, locality.
 UCM_SUBJECT_ARGS=("" "GW" "" "")
 
+# CA fields, in order: common name, HSM-backed, HSM key label,
+# HSM key algorithm, validity years, named URLs, delegated responder name.
+UCM_CA_ARGS=("" false "" "" 0 false "")
+
+# External CA signing fields, in order: parent CA common name,
+# issued certificate validity days, CSR file, alternate parent CA for cross-signing.
+UCM_CA_SIGNING_ARGS=("" 3650 "" "")
+
 # CA CRL fields, in order: validity days, publish interval hours, digest,
 # delta CRL enabled, delta CRL regeneration interval.
 UCM_CA_CRL_ARGS=("7" "24" "" "true" "4")
@@ -462,8 +470,12 @@ ucm_ca_get_csr() {
 }
 
 # Export the pending parent-signed CA request, or report that its certificate is installed.
+# Arguments: instance URL, CA ID, CA array name, signing array name, CA record offset.
 ucm_ca_csr_prepare() {
-	local base_url="${1:-$UCM_URL}" ca_id="$2" common_name="$3" csr_file="$4"
+	local base_url="$1" ca_id="$2" ca_name="$3" signing_name="$4" i="${5:-0}"
+	local -n ca_args="$ca_name" signing_args="$signing_name"
+	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 4))"
+	local csr_file="${signing_args[signing_index + 2]}"
 	local detail csr
 
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
@@ -688,8 +700,9 @@ ucm_csr_upload() {
 }
 
 ucm_ca_ocsp_delegator_ensure() {
-	local base_url="$1" ca_id="$2" common_name="$3" args_name="${4:-UCM_CA_OCSP_ARGS}"
-	local -n args="$args_name"
+	local base_url="$1" ca_id="$2" ca_name="$3" i="${4:-0}" args_name="${5:-UCM_CA_OCSP_ARGS}"
+	local -n ca_args="$ca_name" args="$args_name"
+	local common_name="${ca_args[i + 6]}"
 	local key_type="${args[1]}" key_size="${args[2]}" validity_days="${args[3]}"
 	local responder eligible certificate_id refusal_reason payload response
 
@@ -748,22 +761,22 @@ ucm_ca_install_certificate() {
 
 # Sign a pending external-CA CSR on its parent UCM instance, then install the
 # resulting intermediate certificate back on the instance holding its key.
+# Arguments: subject URL, subject CA ID, CA array name, signing array name,
+# CA record offset, issuer URL.
 ucm_ca_external_issue() {
-	local ca_name="$1" i="${2:-0}" subject_url="${3:-$UCM_URL}" issuer_url="$4"
-	local -n ca_args="$ca_name"
-	local common_name="${ca_args[i]}" issuer_name="${ca_args[i + 7]}"
-	local validity_days="${ca_args[i + 8]}" csr_file="${ca_args[i + 9]}"
-	local subject_id subject_detail csr upload csr_id issuer_id signed certificate detail
+	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
+	local i="${5:-0}" issuer_url="$6"
+	local -n ca_args="$ca_name" signing_args="$signing_name"
+	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 4))"
+	local issuer_name="${signing_args[signing_index]}" validity_days="${signing_args[signing_index + 1]}"
+	local csr_file="${signing_args[signing_index + 2]}"
+	local subject_detail csr upload csr_id issuer_id signed certificate detail
 
 	if ! ucm_instance_prepare "$subject_url"; then
 		return
 	fi
-	if ! ucm_ca_find "$subject_url" "$common_name" external; then
-		return
-	fi
-	subject_id="$UCM_CA_ID"
 	if [[ -z "$subject_id" ]]; then
-		msg_error "Pending external CA was not found on $subject_url: $common_name"
+		msg_error "Pending external CA ID was not supplied for $common_name on $subject_url"
 		return
 	fi
 	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then
