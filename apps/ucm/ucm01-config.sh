@@ -3,7 +3,7 @@
 
 # UCM01's local ACME identity and permitted certificate domain.
 declare -gA UCM_ACME_DOMAIN_UCM01=(
-	[domain]="ucm01.greywolfe.org"
+	[domain]="ucm01.greywolfe.gw"
 	[issuing_ca]="Greywolfe Intermediate CA X1"
 	[auto_approve]=true
 )
