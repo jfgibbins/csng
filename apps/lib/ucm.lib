@@ -448,13 +448,13 @@ ucm_ca_create_root() {
 # instance; the resulting pending CA is reported as type "intermediate".
 ucm_ca_create_external() {
 	local base_url="$1" common_name="$2" hsm_backed="$3" key_reference="$4"
-	local organization="$5" country="$6" state="$7" locality="$8" payload
+	local organization="$5" country="$6" state="$7" locality="$8" named_urls="${9:-false}" payload
 
 	payload="$(jq -cn \
 		--arg cn "$common_name" --arg org "$organization" --arg country "$country" \
 		--arg state "$state" --arg locality "$locality" --arg key_reference "$key_reference" \
-		--argjson hsm_backed "$hsm_backed" \
-		'{commonName:$cn,country:$country,type:"external"} +
+		--argjson hsm_backed "$hsm_backed" --argjson named_urls "$named_urls" \
+		'{commonName:$cn,country:$country,type:"external",namedUrls:$named_urls} +
 		 (if $hsm_backed then {hsm_key_id:($key_reference|tonumber)} else {keyAlgo:$key_reference} end) +
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
@@ -620,6 +620,16 @@ ucm_ca_aia_configure() {
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
+# Enable named protocol URLs on a CA. UCM makes this opt-in irreversible.
+ucm_ca_named_urls_ensure() {
+	local base_url="$1" ca_id="$2" named_urls="$3" payload response
+	[[ "$named_urls" == true ]] || return 0
+	payload='{"namedUrls":true}'
+	if ! response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"; then
+		return
+	fi
+}
+
 # Ensure a parent-signed CA and its signing key.
 # CA fields: common name, HSM-backed boolean, HSM key label, key algorithm.
 # For database-backed CAs, key algorithm is sent to UCM as keyAlgo.
@@ -629,7 +639,7 @@ ucm_ca_ensure() {
 	local -n ca_args="$ca_name" subject_args="$subject_name"
 	local common_name="${ca_args[0]}" hsm_backed="${ca_args[1]}"
 	local key_label="${ca_args[2]}" key_algorithm="${ca_args[3]}"
-	local key_reference
+	local named_urls="${ca_args[5]}" key_reference
 
 	if ! ucm_instance_prepare "$base_url"; then
 		return
@@ -650,13 +660,16 @@ ucm_ca_ensure() {
 		return
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
-		if ! ucm_ca_create_external "$base_url" "$common_name" "$hsm_backed" "$key_reference" "${subject_args[@]}"; then
+		if ! ucm_ca_create_external "$base_url" "$common_name" "$hsm_backed" "$key_reference" "${subject_args[@]}" "$named_urls"; then
 			return
 		fi
 	else
 		msg_info "Found existing pending intermediate CA: $common_name (ID $UCM_CA_ID)"
 	fi
-	ucm_ca_verify "$base_url" "$UCM_CA_ID" "$common_name" intermediate "$hsm_backed" "$key_reference"
+	if ! ucm_ca_verify "$base_url" "$UCM_CA_ID" "$common_name" intermediate "$hsm_backed" "$key_reference"; then
+		return
+	fi
+	ucm_ca_named_urls_ensure "$base_url" "$UCM_CA_ID" "$named_urls"
 }
 
 ucm_root_ca_ensure() {
@@ -693,7 +706,10 @@ ucm_root_ca_ensure() {
 	else
 		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
 	fi
-	ucm_ca_verify "$UCM_URL" "$UCM_CA_ID" "$common_name" root "$hsm_backed" "$key_reference"
+	if ! ucm_ca_verify "$UCM_URL" "$UCM_CA_ID" "$common_name" root "$hsm_backed" "$key_reference"; then
+		return
+	fi
+	ucm_ca_named_urls_ensure "$UCM_URL" "$UCM_CA_ID" "$named_urls"
 }
 # ------------------------------------------------------------------------------
 # CSR operations
