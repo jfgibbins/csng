@@ -60,23 +60,13 @@ TOKEN_LABEL="$(awk 'BEGIN{IGNORECASE=1} /^[[:space:]]*token label[[:space:]]*:/ 
 	exit 1
 }
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-
 for UCM_URL in "${UCM_URLS[@]}"; do
-	INSTANCE_DIR="$WORK_DIR/$(printf '%s' "$UCM_URL" | tr -c '[:alnum:]' '_')"
-	mkdir -m 0700 "$INSTANCE_DIR"
-	COOKIE_JAR="$INSTANCE_DIR/cookies"
-	LOGIN_RESPONSE="$INSTANCE_DIR/login.json"
-	: > "$COOKIE_JAR"
-	chmod 0600 "$COOKIE_JAR"
-
 	msg_info "Authenticating to UCM at $UCM_URL"
-	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" "$COOKIE_JAR" "$LOGIN_RESPONSE"
+	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
 
 	msg_info "Configuring PicoHSM provider and synchronizing token keys"
 	PROVIDER_CONFIG="$(jq -cn --arg module "$PROXY_MODULE" --arg token "$TOKEN_LABEL" --arg pin "$HSM_USER_PIN" '{module_path:$module,token_label:$token,user_pin:$pin}')"
-	ucm_hsm_provider_ensure "$UCM_URL" "$COOKIE_JAR" "$UCM_HSM_PROVIDER_NAME" pkcs11 "$PROVIDER_CONFIG"
+	ucm_hsm_provider_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_NAME" pkcs11 "$PROVIDER_CONFIG"
 
 	msg_ok "UCM HSM initialization completed for $UCM_URL"
 done
