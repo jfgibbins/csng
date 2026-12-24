@@ -6,7 +6,8 @@ declare -gA UCM_HTTPS_CERTIFICATE_UCM01=(
 	[domain]="ucm01.greywolfe.gw"
 	[issuing_ca]="Greywolfe Root CA R1"
 	[issuing_ca_type]="root"
-	[key_type]="EC-P256"
+	[key_type]="EC"
+	[key_size]="521"
 	[validity_days]=365
 )
 
@@ -40,5 +41,5 @@ ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_ROOT_CA_R2
 
 # Issue and bind UCM01's HTTPS certificate locally; UCM renews this
-# UCM-managed certificate through its built-in manual-source scheduler.
+# API-issued certificate through its built-in automatic renewal scheduler.
 ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM01
