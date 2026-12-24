@@ -12,24 +12,6 @@ if [[ ! -f /etc/ucm/ucm.env ]]; then
 	install -o root -g ucm -m 0640 /dev/null /etc/ucm/ucm.env
 fi
 
-# UCM's Debian postinst only creates its default configuration when ucm.env is absent.
-# Supply the required first-start settings because this installer creates the file first.
-if ! grep -q '^SECRET_KEY=.' /etc/ucm/ucm.env; then
-	SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-	if grep -q '^SECRET_KEY=' /etc/ucm/ucm.env; then
-		sed -i "s|^SECRET_KEY=.*$|SECRET_KEY=$SECRET_KEY|" /etc/ucm/ucm.env
-	else
-		printf 'SECRET_KEY=%s\n' "$SECRET_KEY" >> /etc/ucm/ucm.env
-	fi
-fi
-if ! grep -q '^DATABASE_PATH=.' /etc/ucm/ucm.env; then
-	if grep -q '^DATABASE_PATH=' /etc/ucm/ucm.env; then
-		sed -i 's|^DATABASE_PATH=.*$|DATABASE_PATH=/opt/ucm/data/ucm.db|' /etc/ucm/ucm.env
-	else
-		printf '%s\n' 'DATABASE_PATH=/opt/ucm/data/ucm.db' >> /etc/ucm/ucm.env
-	fi
-fi
-
 # UCM rejects simultaneous direct and file-based bootstrap passwords.
 # Remove any direct password left by an earlier configuration before setting the file source.
 sed -i '/^INITIAL_ADMIN_PASSWORD=/d' /etc/ucm/ucm.env
