@@ -26,7 +26,8 @@ declare -gA UCM_HTTPS_CERTIFICATE_UCM02=(
 	[domain]="ucm02.greywolfe.gw"
 	[issuing_ca]="Greywolfe Intermediate CA X1"
 	[issuing_ca_type]="intermediate"
-	[key_type]="EC-P256"
+	[key_type]="EC"
+	[key_size]="521"
 	[validity_days]=365
 )
 
