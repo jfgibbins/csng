@@ -32,7 +32,7 @@ ucm02_config() {
 		"$UCM_INTERMEDIATE_HSM_KEY_LABEL"; then
 		hsm_key_id="$UCM_HSM_KEY_ID"
 	elif [[ "$UCM_INTERMEDIATE_CREATE_HSM_KEY" == true ]]; then
-		ucm_hsm_key_create "$base_url" "$provider_id" \
+		if ! ucm_hsm_key_create "$base_url" "$provider_id" \
 			"$UCM_INTERMEDIATE_HSM_KEY_LABEL" "$UCM_INTERMEDIATE_HSM_KEY_ALGORITHM"; then
 			return 1
 		fi
@@ -45,7 +45,7 @@ ucm02_config() {
 		return 1
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
-		ucm_ca_create_external "$base_url" \
+		if ! ucm_ca_create_external "$base_url" \
 			"$UCM_INTERMEDIATE_CA_COMMON_NAME" "$hsm_key_id" \
 			"$UCM_INTERMEDIATE_ORGANIZATION" "$UCM_INTERMEDIATE_COUNTRY" \
 			"$UCM_INTERMEDIATE_STATE" "$UCM_INTERMEDIATE_LOCALITY"; then
