@@ -712,8 +712,26 @@ ucm_ca_external_issue() {
 	local -n ca_args="$ca_name"
 	local common_name="${ca_args[i]}" issuer_name="${ca_args[i + 7]}"
 	local validity_days="${ca_args[i + 8]}" csr_file="${ca_args[i + 9]}"
-	local csr upload csr_id issuer_id signed certificate detail
+	local subject_id subject_detail csr upload csr_id issuer_id signed certificate detail
 
+	if ! ucm_instance_prepare "$subject_url"; then
+		return
+	fi
+	if ! ucm_ca_find "$subject_url" "$common_name" external; then
+		return
+	fi
+	subject_id="$UCM_CA_ID"
+	if [[ -z "$subject_id" ]]; then
+		msg_error "Pending external CA was not found on $subject_url: $common_name"
+		return
+	fi
+	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then
+		return
+	fi
+	if ! jq -e '.data.pending == true' <<< "$subject_detail" >/dev/null; then
+		msg_info "Intermediate CA certificate is already installed: $common_name"
+		return 0
+	fi
 	if [[ ! -s "$csr_file" ]]; then
 		msg_error "Intermediate CA CSR is missing: $csr_file"
 		return
@@ -757,14 +775,7 @@ ucm_ca_external_issue() {
 	if ! ucm_instance_prepare "$subject_url"; then
 		return
 	fi
-	if ! ucm_ca_find "$subject_url" "$common_name" external; then
-		return
-	fi
-	if [[ -z "$UCM_CA_ID" ]]; then
-		msg_error "Pending external CA was not found on $subject_url: $common_name"
-		return
-	fi
-	if ! detail="$(ucm_ca_install_certificate "$subject_url" "$UCM_CA_ID" "$certificate")"; then
+	if ! detail="$(ucm_ca_install_certificate "$subject_url" "$subject_id" "$certificate")"; then
 		return
 	fi
 	msg_ok "Installed parent-signed intermediate CA certificate: $common_name"
