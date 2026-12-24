@@ -396,6 +396,38 @@ ucm_ca_get_csr() {
 	ucm_api_get "$base_url" "/cas/$ca_id/csr"
 }
 
+# Export the pending parent-signed CA request, or report that its certificate is installed.
+ucm_ca_csr_prepare() {
+	local base_url="$1" ca_id="$2" common_name="$3" csr_file="$4"
+	local detail csr
+
+	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
+		return
+	fi
+	if ! jq -e '.data.pending == true' <<< "$detail" >/dev/null; then
+		msg_info "$common_name already has its certificate installed"
+		return 0
+	fi
+	if ! csr="$(ucm_ca_get_csr "$base_url" "$ca_id")"; then
+		return
+	fi
+	[[ "$csr" == *"BEGIN CERTIFICATE REQUEST"* ]] || {
+		msg_error "UCM did not return a PEM CSR for $common_name"
+		return
+	}
+	if ! install -d -m 0700 "$(dirname "$csr_file")"; then
+		msg_error "Could not create CSR directory: $(dirname "$csr_file")"
+		return
+	fi
+	(umask 077; printf '%s\\n' "$csr" > "$csr_file")
+	if [[ ! -s "$csr_file" ]]; then
+		msg_error "Could not write CA CSR: $csr_file"
+		return
+	fi
+	chmod 0600 "$csr_file"
+	msg_ok "CA CSR prepared: $csr_file"
+}
+
 ucm_ca_verify_root() {
 	local base_url="$1" ca_id="$2" common_name="$3" hsm_key_id="$4"
 	local detail
@@ -496,10 +528,10 @@ ucm_ca_aia_configure() {
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
-# Ensure an externally signed CA request and its non-extractable HSM key.
+# Ensure a parent-signed CA request and its non-extractable HSM key.
 # CA fields, in order: common name, HSM key label, create key, key algorithm.
 # Subject fields default to UCM_SUBJECT_ARGS: organization, country, state, locality.
-ucm_external_ca_ensure() {
+ucm_ca_ensure() {
 	local ca_name="$1" base_url="$2" i="${3:-0}" subject_name="${4:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
 	local common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
