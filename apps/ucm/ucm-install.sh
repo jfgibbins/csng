@@ -106,7 +106,7 @@ systemctl restart ucm
 # password available until UCM has finished app/database initialization.
 UCM_READY=
 for attempt in {1..60}; do
-	if timeout 3 /opt/ucm/venv/bin/python -c 'import ssl, urllib.request; urllib.request.urlopen("https://127.0.0.1/health/ready", context=ssl._create_unverified_context(), timeout=2).close()' >/dev/null 2>&1; then
+	if timeout 3 /opt/ucm/venv/bin/python -c 'import ssl, urllib.request; urllib.request.urlopen("https://127.0.0.1/health/ready", context=ssl._create_unverified_context(), timeout=2).close()' > /dev/null 2>&1; then
 		UCM_READY=1
 		break
 	fi
