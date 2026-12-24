@@ -915,6 +915,58 @@ ucm_ca_cross_sign() {
 	msg_ok "Attached cross-certificate for CA ID $subject_id, signed by $issuer_name"
 }
 
+# Reconcile a public root certificate import on the target instance.
+ucm_ca_import_from_instance_ensure() {
+	local target_url="$1" source_url="$2" common_name="$3" hsm_key_label="${4:-}"
+	local args_name="${5:-UCM_CA_IMPORT_ARGS}"
+	if ! ucm_instance_prepare "$target_url"; then return; fi
+	if ucm_ca_find "$target_url" "$common_name" root && [[ -n "$UCM_CA_ID" ]]; then
+		msg_info "Root CA certificate already imported: $common_name (ID $UCM_CA_ID)"
+		if [[ -n "$hsm_key_label" ]]; then
+			ucm_ca_hsm_key_attach_ensure "$target_url" "$UCM_CA_ID" "$hsm_key_label"
+		fi
+		return 0
+	fi
+	ucm_ca_import_from_instance "$target_url" "$source_url" "$common_name" "$hsm_key_label" "$args_name"
+}
+
+# Cross-sign an intermediate across separate issuer and subject UCM instances.
+# Check the subject instance first so reruns do not create another cross-certificate.
+ucm_ca_cross_sign_between_instances_ensure() {
+	local subject_url="$1" subject_id="$2" ca_name="$3" issuer_name="$4" issuer_url="$5"
+	local -n ca_args="$ca_name"
+	local common_name="${ca_args[0]}" issuer_id issuer_detail issuer_refid cross_certs
+	if ! ucm_instance_prepare "$issuer_url"; then return; fi
+	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then return; fi
+	issuer_id="$UCM_CA_ID"
+	if [[ -z "$issuer_id" ]]; then
+		msg_error "Cross-signing root was not found: $issuer_name"
+		return
+	fi
+	if ! issuer_detail="$(ucm_ca_get "$issuer_url" "$issuer_id")"; then return; fi
+	issuer_refid="$(jq -r '.data.refid // empty' <<< "$issuer_detail")"
+	if [[ -z "$issuer_refid" ]]; then
+		msg_error "UCM did not return the issuer reference for $issuer_name"
+		return
+	fi
+	if ! ucm_instance_prepare "$subject_url"; then return; fi
+	if ! cross_certs="$(ucm_ca_cross_certificates_list "$subject_url" "$subject_id")"; then return; fi
+	if jq -e --arg refid "$issuer_refid" 		'.data[]? | select(.issuer_caref == $refid and .revoked != true and .expired != true and .not_yet_valid != true)' 		<<< "$cross_certs" >/dev/null; then
+		msg_info "Cross-certificate already attached for $common_name, signed by $issuer_name"
+		return 0
+	fi
+	ucm_ca_cross_sign "$subject_url" "$subject_id" "$ca_name" "$issuer_name" "$issuer_url"
+}
+
+# Ensure-named publication entry points used by application configuration.
+ucm_ca_cdp_ensure()       { ucm_ca_cdp_configure "$@"; }
+ucm_ca_crl_ensure()       { ucm_ca_crl_configure "$@"; }
+ucm_ca_crl_publish_ensure() { ucm_ca_crl_publish "$@"; }
+ucm_ca_ocsp_ensure()      { ucm_ca_ocsp_configure "$@"; }
+ucm_ca_aia_ensure()       { ucm_ca_aia_configure "$@"; }
+ucm_ca_csr_prepare_ensure() { ucm_ca_csr_prepare "$@"; }
+ucm_ca_external_issue_ensure() { ucm_ca_external_issue "$@"; }
+
 # Attach the matching HSM signing key to an imported, keyless CA.
 ucm_ca_hsm_key_attach_ensure() {
 	local base_url="$1" ca_id="$2" key_label="$3"
