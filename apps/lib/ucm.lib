@@ -1024,7 +1024,10 @@ ucm_ca_cross_sign_ensure() {
 	cross_id="$(jq -r --arg refid "$issuer_refid" \
 		'first(.data[]? | select(.issuer_caref == $refid and .revoked != true and .expired != true and .not_yet_valid != true) | .id) // empty' <<< "$cross_certs")"
 	if [[ -z "$cross_id" ]]; then
-		if ! response="$(ucm_ca_cross_sign "$base_url" "$issuer_id" "$subject_id" "$validity_days" "$path_length")"; then
+		payload="$(jq -cn --argjson subject_ca_id "$subject_id" --argjson validity_days "$validity_days" --arg path_length "$path_length" \
+			'{subject_ca_id:$subject_ca_id,validity_days:$validity_days} +
+			 (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
+		if ! response="$(ucm_ca_cross_sign_api "$base_url" "$issuer_id" "$payload")"; then
 			return
 		fi
 		cross_id="$(jq -r '.data.id // empty' <<< "$response")"
