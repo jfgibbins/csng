@@ -6,6 +6,10 @@
 # Optional settings and their defaults are declared below. Application-specific
 # values, including CA definitions, belong in the application's config file.
 
+# Cross-instance CA issuer readiness defaults.
+: "${UCM_CA_WAIT_TIMEOUT:=300}"
+: "${UCM_CA_WAIT_INTERVAL:=15}"
+
 # Default certificate and CA configuration arrays.
 # Subject fields, in order: organization, country, state, locality.
 UCM_SUBJECT_ARGS=("" "GW" "" "")
@@ -393,6 +397,43 @@ ucm_hsm_key_create() {
 # ------------------------------------------------------------------------------
 # X.509 CA operations
 # ------------------------------------------------------------------------------
+
+# Wait until a named CA on another UCM instance is ready to sign.
+# Arguments: issuer URL, CA common name, CA type (normally root).
+ucm_ca_wait_for_instance() {
+	local base_url="$1" common_name="$2" ca_type="${3:-root}"
+	local timeout="${UCM_CA_WAIT_TIMEOUT:-300}" interval="${UCM_CA_WAIT_INTERVAL:-15}"
+	local started="$SECONDS" elapsed=0 remaining ca_detail
+
+	if [[ ! "$timeout" =~ ^[1-9][0-9]*$ || ! "$interval" =~ ^[1-9][0-9]*$ ]]; then
+		msg_error "UCM CA wait timeout and interval must be positive integers"
+		return
+	fi
+
+	# The unauthenticated CA endpoint returns 200 when ready to serve or 401
+	# when the API is serving and requires the normal authenticated session.
+	if ! http_wait "${base_url%/}${UCM_API_PREFIX}/cas" \\
+		--timeout "$timeout" --interval "$interval" --max-time 5 --expect "200 401"; then
+		return
+	fi
+	if ! ucm_instance_prepare "$base_url"; then
+		return
+	fi
+
+	while ((elapsed < timeout)); do
+		if ucm_ca_find "$base_url" "$common_name" "$ca_type" && [[ -n "$UCM_CA_ID" ]]; then
+			if ca_detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")" &&
+				jq -e '.data.pending != true and .data.has_private_key == true' <<< "$ca_detail" >/dev/null; then
+				msg_info "Issuer CA is ready for signing: $common_name"
+				return 0
+			fi
+		fi
+		sleep "$interval"
+		elapsed=$((SECONDS - started))
+	done
+
+	msg_error "Timed out after ${timeout}s waiting for signing-ready CA '$common_name' on $base_url"
+}
 
 ucm_ca_find() {
 	local base_url="$1" common_name="$2" ca_type="$3"
@@ -825,7 +866,7 @@ ucm_ca_external_issue() {
 		msg_error "Intermediate CA CSR is not PEM: $csr_file"
 		return
 	fi
-	if ! ucm_instance_prepare "$issuer_url"; then
+	if ! ucm_ca_wait_for_instance "$issuer_url" "$issuer_name" root; then
 		return
 	fi
 	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then
@@ -895,7 +936,7 @@ ucm_ca_cross_sign() {
 		msg_error "UCM did not return the intermediate certificate for cross-signing (CA ID $subject_id)"
 		return
 	fi
-	if ! ucm_instance_prepare "$issuer_url"; then return; fi
+	if ! ucm_ca_wait_for_instance "$issuer_url" "$issuer_name" root; then return; fi
 	if ! ucm_ca_import "$issuer_url" "$certificate" >/dev/null; then return; fi
 	issuer_subject_id="$UCM_CA_ID"
 	if [[ -z "$issuer_subject_id" ]]; then msg_error "Could not import the intermediate certificate on $issuer_url"; return; fi
@@ -936,7 +977,7 @@ ucm_ca_cross_sign_between_instances_ensure() {
 	local subject_url="$1" subject_id="$2" ca_name="$3" issuer_name="$4" issuer_url="$5"
 	local -n ca_args="$ca_name"
 	local common_name="${ca_args[0]}" issuer_id issuer_detail issuer_refid cross_certs
-	if ! ucm_instance_prepare "$issuer_url"; then return; fi
+	if ! ucm_ca_wait_for_instance "$issuer_url" "$issuer_name" root; then return; fi
 	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then return; fi
 	issuer_id="$UCM_CA_ID"
 	if [[ -z "$issuer_id" ]]; then
@@ -1005,7 +1046,7 @@ ucm_ca_hsm_key_attach_ensure() {
 ucm_ca_import_from_instance() {
 	local target_url="$1" source_url="$2" common_name="$3" hsm_key_label="${4:-}"
 	local args_name="${5:-UCM_CA_IMPORT_ARGS}" source_id source_detail certificate target_id
-	if ! ucm_instance_prepare "$source_url"; then
+	if ! ucm_ca_wait_for_instance "$source_url" "$common_name" root; then
 		return
 	fi
 	if ! ucm_ca_find "$source_url" "$common_name" root; then
