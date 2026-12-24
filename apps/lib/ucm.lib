@@ -17,6 +17,10 @@ UCM_CA_CRL_ARGS=("7" "24" "" "true" "4")
 # OCSP fields, in order: response validity hours, responder key family,
 # responder key size, delegated responder certificate validity days.
 UCM_CA_OCSP_ARGS=("24" "ec" "521" "365")
+# CA import fields: display name, PKCS#12 password, import key, update existing,
+# cross-certificate handling mode, description.
+UCM_CA_IMPORT_ARGS=("" "" "true" "true" "auto" "")
+
 
 # Optional additional publication URL arrays; empty uses UCM's configured base URL.
 declare -ag UCM_CA_CDP_URLS
@@ -202,6 +206,37 @@ ucm_csr_import_file() {
 	local -a args=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}" -F "file=@$file")
 	[[ -n "$name" ]] && args+=(-F "name=$name")
 	http_session_request POST "${base_url%/}${UCM_API_PREFIX}/csrs/import" "$base_url" "${args[@]}"
+}
+
+# Import a CA certificate or bundle. Accepts PEM, DER, PKCS#7 or PKCS#12.
+# Import fields default to UCM_CA_IMPORT_ARGS; the source is a file path.
+ucm_ca_import() {
+	local base_url="$1" file="$2" args_name="${3:-UCM_CA_IMPORT_ARGS}"
+	local -n args="$args_name"
+	local name="${args[0]}" password="${args[1]}" import_key="${args[2]}"
+	local update_existing="${args[3]}" cross_mode="${args[4]}" description="${args[5]}"
+	local response
+	local -a request_args=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}" -F "file=@$file"
+		-F "import_key=$import_key" -F "update_existing=$update_existing" -F "cross_mode=$cross_mode")
+
+	if [[ ! -s "$file" ]]; then
+		msg_error "CA import file is missing or empty: $file"
+		return
+	fi
+	[[ -n "$name" ]] && request_args+=(-F "name=$name")
+	[[ -n "$password" ]] && request_args+=(-F "password=$password")
+	[[ -n "$description" ]] && request_args+=(-F "description=$description")
+	if ! response="$(http_session_request POST "${base_url%/}${UCM_API_PREFIX}/cas/import" "$base_url" "${request_args[@]}")"; then
+		msg_error "UCM CA import failed: $file"
+		return
+	fi
+	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
+	UCM_CA_IMPORT_RESPONSE="$response"
+	if [[ -n "$UCM_CA_ID" ]]; then
+		msg_ok "Imported CA certificate: ${name:-$file} (ID $UCM_CA_ID)"
+	else
+		msg_ok "UCM processed CA import: $file"
+	fi
 }
 
 ucm_ca_export() {
@@ -789,6 +824,77 @@ ucm_ca_cross_sign() {
 		--argjson validity_days "$validity_days" --arg path_length "$path_length" \
 		'{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
 	ucm_api_post "$base_url" "/cas/$issuer_ca_id/cross-sign" "$payload"
+}
+
+# Cross-sign a held CA with another held CA. UCM creates and stores the
+# cross-certificate in one API operation; no separate attach call is needed.
+# Optional arguments: validity days, path length, served (true/false).
+ucm_ca_cross_sign_ensure() {
+	local base_url="$1" issuer_name="$2" subject_name="$3"
+	local validity_days="${4:-1825}" path_length="${5:-}" served="${6:-}"
+	local issuer_id subject_id issuer_detail subject_detail issuer_refid cross_certs cross_id response payload
+	if ! ucm_instance_prepare "$base_url"; then
+		return
+	fi
+	if ! ucm_ca_find "$base_url" "$issuer_name" root; then
+		return
+	fi
+	issuer_id="$UCM_CA_ID"
+	if [[ -z "$issuer_id" ]]; then
+		msg_error "Cross-signing issuer root CA was not found: $issuer_name"
+		return
+	fi
+	if ! issuer_detail="$(ucm_ca_get "$base_url" "$issuer_id")"; then
+		return
+	fi
+	issuer_refid="$(jq -r '.data.refid // empty' <<< "$issuer_detail")"
+	if [[ -z "$issuer_refid" ]]; then
+		msg_error "UCM did not return the issuer reference for $issuer_name"
+		return
+	fi
+	if ! ucm_ca_find "$base_url" "$subject_name" external; then
+		return
+	fi
+	subject_id="$UCM_CA_ID"
+	if [[ -z "$subject_id" ]]; then
+		msg_error "Cross-signing subject external CA was not found: $subject_name"
+		return
+	fi
+	if ! subject_detail="$(ucm_ca_get "$base_url" "$subject_id")"; then
+		return
+	fi
+	if jq -e '.data.pending == true' <<< "$subject_detail" >/dev/null; then
+		msg_error "Cannot cross-sign an intermediate CA before its original certificate is installed: $subject_name"
+		return
+	fi
+	if ! cross_certs="$(ucm_ca_cross_certificates_list "$base_url" "$subject_id")"; then
+		return
+	fi
+	cross_id="$(jq -r --arg refid "$issuer_refid" 'first(.data[]? | select(.issuer_caref == $refid) | .id) // empty' <<< "$cross_certs")"
+	if [[ -z "$cross_id" ]]; then
+		if ! response="$(ucm_ca_cross_sign "$base_url" "$issuer_id" "$subject_id" "$validity_days" "$path_length")"; then
+			return
+		fi
+		cross_id="$(jq -r '.data.id // empty' <<< "$response")"
+		if [[ -z "$cross_id" ]]; then
+			msg_error "UCM did not return the cross-certificate ID for $subject_name"
+			return
+		fi
+		msg_ok "Cross-signed $subject_name with $issuer_name (cross-certificate ID $cross_id)"
+	else
+		msg_info "Existing cross-certificate found for $subject_name under $issuer_name (ID $cross_id)"
+	fi
+	if [[ -n "$served" ]]; then
+		if [[ "$served" != true && "$served" != false ]]; then
+			msg_error "Cross-certificate served value must be true or false"
+			return
+		fi
+		payload="$(jq -cn --argjson served "$served" '{served:$served}')"
+		if ! response="$(ucm_ca_cross_certificate_update "$base_url" "$subject_id" "$cross_id" "$payload")"; then
+			return
+		fi
+	fi
+	UCM_CROSS_CERTIFICATE_ID="$cross_id"
 }
 
 ucm_ca_attach_cross_certificate() {
