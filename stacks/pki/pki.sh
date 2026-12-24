@@ -28,7 +28,7 @@ pki_configure_ucm01() {
 		[issuing_ca]="Greywolfe Root CA R1"
 		[issuing_ca_type]="root"
 		[key_type]="EC"
-		[key_size]="521"
+		[key_size]="384"
 		[validity_days]=365
 	)
 
@@ -99,7 +99,7 @@ pki_configure_ucm02() {
 		[issuing_ca]="Greywolfe Intermediate CA X1"
 		[issuing_ca_type]="intermediate"
 		[key_type]="EC"
-		[key_size]="521"
+		[key_size]="384"
 		[validity_days]=365
 	)
 
