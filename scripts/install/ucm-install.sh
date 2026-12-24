@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 STUNNEL_ROLE="client"
-STUNNEL_WATCH_CONFIG="true"
 STUNNEL_PSK_IDENTITY="${app}"
 STUNNEL_HOST="picohsm.greywolfe.gw"
 
