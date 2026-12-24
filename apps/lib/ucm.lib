@@ -758,7 +758,7 @@ ucm_csr_sign() {
 }
 
 # ------------------------------------------------------------------------------
-# External CA certificate and cross-sign operations
+# Externally signed intermediate certificate and cross-sign operations
 # ------------------------------------------------------------------------------
 
 ucm_ca_install_certificate() {
@@ -793,7 +793,7 @@ ucm_ca_external_issue() {
 		return
 	fi
 	if [[ -z "$subject_id" ]]; then
-		msg_error "Pending external CA ID was not supplied for $common_name on $subject_url"
+		msg_error "Pending intermediate CA ID was not supplied for $common_name on $subject_url"
 		return
 	fi
 	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then
