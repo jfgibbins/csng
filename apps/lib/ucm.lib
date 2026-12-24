@@ -441,7 +441,7 @@ ucm_ocsp_configure() {
 	local payload
 
 	payload="$(jq -cn --argjson validity "$validity_hours" \
-		'{ocsp_response_validity_hours:$validity,ocsp_responder_auto_renew:true,ocsp_responder_renew_days:30}')"
+		'{ocsp_response_validity_hours:$validity}')"
 	ucm_ocsp_settings_set "$base_url" "$cookie_jar" "$payload"
 }
 
