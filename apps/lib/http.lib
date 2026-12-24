@@ -39,6 +39,48 @@ _http_tls_args() {
     esac
 }
 
+# HTTP session API:
+#   http_session_init
+#   http_session_cookie_jar SESSION_KEY
+#   http_session_request METHOD URL SESSION_KEY [CURL_ARGS...]
+#   http_session_cleanup
+# Session keys are hashed so URLs and other identifiers never become paths.
+http_session_init() {
+    if [[ -z "${HTTP_SESSION_DIR:-}" ]]; then
+        HTTP_SESSION_DIR="$(mktemp -d "${TMPDIR:-/tmp}/csng-http-session.XXXXXX")" || return 1
+        chmod 0700 "$HTTP_SESSION_DIR"
+        export HTTP_SESSION_DIR
+    fi
+    mkdir -p -m 0700 "$HTTP_SESSION_DIR"
+}
+export -f http_session_init
+
+http_session_cookie_jar() {
+    local session_key="$1" session_hash
+    http_session_init || return 1
+    session_hash="$(printf '%s' "$session_key" | sha256sum)"
+    session_hash="${session_hash%% *}"
+    printf '%s/%s.cookies\\n' "$HTTP_SESSION_DIR" "$session_hash"
+}
+export -f http_session_cookie_jar
+
+http_session_request() {
+    local method="$1" url="$2" session_key="$3" cookie_jar
+    shift 3
+    cookie_jar="$(http_session_cookie_jar "$session_key")" || return 1
+    [[ -f "$cookie_jar" ]] || { : > "$cookie_jar"; chmod 0600 "$cookie_jar"; }
+    _http_request "$method" "$url" --cookie "$cookie_jar" --cookie-jar "$cookie_jar" "$@"
+}
+export -f http_session_request
+
+http_session_cleanup() {
+    if [[ -n "${HTTP_SESSION_DIR:-}" && -d "$HTTP_SESSION_DIR" ]]; then
+        rm -rf -- "$HTTP_SESSION_DIR"
+    fi
+    unset HTTP_SESSION_DIR
+}
+export -f http_session_cleanup
+
 http_get() {
     local url="$1"
     shift
