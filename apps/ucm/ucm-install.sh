@@ -9,6 +9,9 @@ install -d -o root -g ucm -m 0750 /etc/ucm
 if [[ ! -f /etc/ucm/ucm.env ]]; then
 	install -o root -g ucm -m 0640 /dev/null /etc/ucm/ucm.env
 fi
+# UCM rejects simultaneous direct and file-based bootstrap passwords.
+# Remove any direct password left by an earlier configuration before setting the file source.
+sed -i '/^INITIAL_ADMIN_PASSWORD=/d' /etc/ucm/ucm.env
 install -o ucm -g ucm -m 0600 /dev/null /etc/ucm/initial-admin-password
 printf '%s\n' "$CSNG_ADMIN_LONG_PASSWORD" > /etc/ucm/initial-admin-password
 
