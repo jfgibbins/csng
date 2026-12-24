@@ -403,7 +403,7 @@ ucm_hsm_key_create() {
 ucm_ca_wait_for_instance() {
 	local base_url="$1" common_name="$2" ca_type="${3:-root}"
 	local timeout="${UCM_CA_WAIT_TIMEOUT:-300}" interval="${UCM_CA_WAIT_INTERVAL:-15}"
-	local started="$SECONDS" elapsed=0 remaining ca_detail
+	local started="$SECONDS" elapsed=0 ca_detail
 
 	if [[ ! "$timeout" =~ ^[1-9][0-9]*$ || ! "$interval" =~ ^[1-9][0-9]*$ ]]; then
 		msg_error "UCM CA wait timeout and interval must be positive integers"
