@@ -2,8 +2,8 @@
 # ucm01 root CA configuration. Values here are the instance-specific inputs.
 
 UCM_ROOT_CA_ARGS=(
-	"Root CA R1" "ca-root-signing-key-r1" false "EC-P521" 10
-	"Root CA R2" "ca-root-signing-key-r2" false "EC-P521" 10
+	"Root CA R1" "Greywolfe Root CA R1" false "EC-P521" 10
+	"Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 10
 )
 
 UCM_CA_ORGANIZATION="${UCM_CA_ORGANIZATION:-}"
