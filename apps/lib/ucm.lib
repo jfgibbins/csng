@@ -867,12 +867,11 @@ ucm_ca_aia_configure() {
 }
 # Enable named protocol URLs on a CA. UCM makes this opt-in irreversible.
 ucm_ca_named_urls_ensure() {
-	local base_url="$1" ca_id="$2" named_urls="$3" payload response
+	local base_url="$1" ca_id="$2" named_urls="$3" detail
 	[[ "$named_urls" == true ]] || return 0
-	payload='{"namedUrls":true}'
-	if ! response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"; then
-		return
-	fi
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then return; fi
+	[[ -n "$(jq -r '.data.url_slug // empty' <<< "$detail")" ]] && return 0
+	ucm_ca_update_api "$base_url" "$ca_id" '{"namedUrls":true}' >/dev/null
 }
 
 # Ensure a parent-signed CA and its signing key.
