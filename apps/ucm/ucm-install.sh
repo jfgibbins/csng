@@ -17,6 +17,16 @@ if grep -q '^INITIAL_ADMIN_PASSWORD_FILE=' /etc/ucm/ucm.env; then
 else
 	printf '%s\n' 'INITIAL_ADMIN_PASSWORD_FILE=/etc/ucm/initial-admin-password' >> /etc/ucm/ucm.env
 fi
+if grep -q '^INITIAL_ADMIN_USERNAME=' /etc/ucm/ucm.env; then
+	sed -i "s|^INITIAL_ADMIN_USERNAME=.*$|INITIAL_ADMIN_USERNAME=$CSNG_ADMIN_USERNAME|" /etc/ucm/ucm.env
+else
+	printf 'INITIAL_ADMIN_USERNAME=%s\n' "$CSNG_ADMIN_USERNAME" >> /etc/ucm/ucm.env
+fi
+if grep -q '^INITIAL_ADMIN_EMAIL=' /etc/ucm/ucm.env; then
+	sed -i "s|^INITIAL_ADMIN_EMAIL=.*$|INITIAL_ADMIN_EMAIL=$CSNG_ADMIN_EMAIL|" /etc/ucm/ucm.env
+else
+	printf 'INITIAL_ADMIN_EMAIL=%s\n' "$CSNG_ADMIN_EMAIL" >> /etc/ucm/ucm.env
+fi
 if grep -q '^HTTPS_PORT=' /etc/ucm/ucm.env; then
 	sed -i 's|^HTTPS_PORT=.*$|HTTPS_PORT=443|' /etc/ucm/ucm.env
 else
