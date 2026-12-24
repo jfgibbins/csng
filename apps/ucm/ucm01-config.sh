@@ -8,7 +8,6 @@ UCM_ROOT_CA_ARGS=(
 	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30 true "ocsp-r2.greywolfe.gw"
 )
 
-ucm_config_requirements
 
 ucm_ocsp_configure "$UCM_URL" "${UCM_CA_OCSP_ARGS[0]}"
 
