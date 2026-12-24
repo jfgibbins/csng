@@ -3,7 +3,42 @@
 #   http_post URL [CURL_ARGS...]
 #   http_put URL [CURL_ARGS...]
 #   http_wait URL [--timeout SECONDS] [--interval SECONDS] [CURL_ARGS...]
-# Requests pass additional curl options through and report HTTP failures.
+#
+# HTTPS verification:
+#   HTTP_TLS_MODE=verify    Verify the server certificate and hostname (default).
+#   HTTP_TLS_MODE=insecure  Accept self-signed/untrusted certificates.
+#   HTTP_TLS_MODE=ca        Verify using HTTP_TLS_CA_FILE as the trusted CA.
+# Plain HTTP URLs do not use TLS options. Curl options are still passed through.
+
+: "${HTTP_TLS_MODE:=verify}"
+: "${HTTP_TLS_CA_FILE:=}"
+
+_http_tls_args() {
+    local url="$1"
+    local -n result_args="$2"
+
+    [[ "$url" == https://* ]] || return 0
+
+    case "$HTTP_TLS_MODE" in
+        verify)
+            ;;
+        insecure)
+            result_args+=(--insecure)
+            ;;
+        ca)
+            [[ -n "$HTTP_TLS_CA_FILE" && -r "$HTTP_TLS_CA_FILE" ]] || {
+                msg_error "HTTP_TLS_MODE=ca requires a readable HTTP_TLS_CA_FILE"
+                return 1
+            }
+            result_args+=(--cacert "$HTTP_TLS_CA_FILE")
+            ;;
+        *)
+            msg_error "Unsupported HTTP_TLS_MODE: $HTTP_TLS_MODE (expected verify, insecure, or ca)"
+            return 1
+            ;;
+    esac
+}
+
 http_get() {
     local url="$1"
     shift
@@ -35,6 +70,7 @@ _http_request() {
         --fail-with-body
         --request "$method"
     )
+    _http_tls_args "$url" args || return 1
     args+=("$@")
 
     curl "${args[@]}" "$url"
@@ -56,6 +92,7 @@ http_wait() {
     local curl_status
 
     local -a curl_args=()
+    _http_tls_args "$url" curl_args || return 1
 
     while (($#)); do
         case "$1" in
