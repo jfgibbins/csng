@@ -19,6 +19,16 @@ if grep -q '^INITIAL_ADMIN_PASSWORD_FILE=' /etc/ucm/ucm.env; then
 else
 	printf '%s\n' 'INITIAL_ADMIN_PASSWORD_FILE=/etc/ucm/initial-admin-password' >> /etc/ucm/ucm.env
 fi
+if grep -q '^INITIAL_ADMIN_USERNAME=' /etc/ucm/ucm.env; then
+	sed -i "s|^INITIAL_ADMIN_USERNAME=.*$|INITIAL_ADMIN_USERNAME=$CSNG_ADMIN_USERNAME|" /etc/ucm/ucm.env
+else
+	printf 'INITIAL_ADMIN_USERNAME=%s\n' "$CSNG_ADMIN_USERNAME" >> /etc/ucm/ucm.env
+fi
+if grep -q '^INITIAL_ADMIN_EMAIL=' /etc/ucm/ucm.env; then
+	sed -i "s|^INITIAL_ADMIN_EMAIL=.*$|INITIAL_ADMIN_EMAIL=$CSNG_ADMIN_EMAIL|" /etc/ucm/ucm.env
+else
+	printf 'INITIAL_ADMIN_EMAIL=%s\n' "$CSNG_ADMIN_EMAIL" >> /etc/ucm/ucm.env
+fi
 if grep -q '^HTTPS_PORT=' /etc/ucm/ucm.env; then
 	sed -i 's|^HTTPS_PORT=.*$|HTTPS_PORT=443|' /etc/ucm/ucm.env
 else
@@ -56,22 +66,22 @@ install -d -m 0755 /etc/stunnel /etc/pkcs11/modules
 
 # The stack provisions the existing bootstrap PSK after both CTs are built.
 # Never generate, replace, or rewrite this identity key.
-cat > /etc/stunnel/pkcs11-proxy.conf << EOF
-foreground = yes
-client = yes
+cat > /etc/stunnel/pkcs11-proxy.conf <<-EOF
+	foreground = yes
+	client = yes
 
-[pkcs11-proxy]
-accept = 127.0.0.1:2345
-connect = picohsm.greywolfe.gw:2345
-PSKsecrets = ${PSK_FILE}
-PSKidentity = ucm-intermediate
-sslVersionMin = TLSv1.3
-EOF
+	[pkcs11-proxy]
+	accept = 127.0.0.1:2345
+	connect = picohsm.greywolfe.gw:2345
+	PSKsecrets = ${PSK_FILE}
+	PSKidentity = ucm-intermediate
+	sslVersionMin = TLSv1.3
+	EOF
 chmod 0644 /etc/stunnel/pkcs11-proxy.conf
 
-cat > /etc/pkcs11/modules/picohsm-proxy.module << EOF
-module: ${PROXY_MODULE}
-EOF
+cat > /etc/pkcs11/modules/picohsm-proxy.module <<-EOF
+	module: ${PROXY_MODULE}
+	EOF
 chmod 0644 /etc/pkcs11/modules/picohsm-proxy.module
 
 [[ -f /etc/ucm/ucm.env ]] || {
