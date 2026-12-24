@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # UCM02 intermediate CA request and issuance configuration.
 
-UCM_INTERMEDIATE_SUBJECT_ARGS=("" "GW" "" "")
-UCM_INTERMEDIATE_CA=("${UCM_CA_ARGS[@]}")
-UCM_INTERMEDIATE_SIGNING_ARGS=("${UCM_CA_SIGNING_ARGS[@]}")
-
 UCM_INTERMEDIATE_CA=(
 	"Greywolfe Intermediate CA X1" true "Greywolfe Intermediate CA X1" "EC-P521" 10 true "x1.ocsp.greywolfe.gw"
 	"Greywolfe Intermediate CA X2" true "Greywolfe Intermediate CA X2" "EC-P521" 10 true "x2.ocsp.greywolfe.gw"
@@ -19,7 +15,7 @@ UCM_INTERMEDIATE_SIGNING_ARGS=(
 UCM_INTERMEDIATE_ISSUER_URL="https://ucm01.greywolfe.gw"
 
 for ((i = 0; i < ${#UCM_INTERMEDIATE_CA[@]}; i += 7)); do
-	ucm_ca_ensure UCM_INTERMEDIATE_CA "$UCM_URL" "$i" UCM_INTERMEDIATE_SUBJECT_ARGS
+	ucm_ca_ensure UCM_INTERMEDIATE_CA "$UCM_URL" "$i"
 	ca_id="$UCM_CA_ID"
 
 	ucm_ca_csr_prepare "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_CA UCM_INTERMEDIATE_SIGNING_ARGS "$i"
