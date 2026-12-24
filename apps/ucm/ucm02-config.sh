@@ -46,11 +46,10 @@ UCM_INTERMEDIATE_X2=(
 # UCM01 holds the parent root CAs; UCM_URL is the UCM02 target instance.
 UCM_INTERMEDIATE_ISSUER_URL="https://ucm01.greywolfe.gw"
 
-# Import UCM01's public root certificates into UCM02.
-ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
-ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
-
 # Greywolfe Intermediate CA X1 — issued by R1, cross-signed by R2.
+# Import R1 only when X1 is ready to be provisioned; its issuer wait is local
+# to this dependency, so UCM02 can begin while UCM01 is still building R2.
+ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
 ucm_ca_ensure UCM_INTERMEDIATE_X1 "$UCM_URL"
 ca_id="$UCM_CA_ID"
 ucm_ca_csr_prepare_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1
@@ -64,6 +63,8 @@ ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1
 
 # Greywolfe Intermediate CA X2 — issued by R2, cross-signed by R1.
+# Import R2 when X2 provisioning reaches its issuer dependency.
+ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
 ucm_ca_ensure UCM_INTERMEDIATE_X2 "$UCM_URL"
 ca_id="$UCM_CA_ID"
 ucm_ca_csr_prepare_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2
