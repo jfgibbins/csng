@@ -8,7 +8,7 @@ ucm_api_login() {
 	local payload curl_status http_status response_detail
 
 	payload="$(jq -cn --arg username "$username" --arg password "$password" '{username:$username,password:$password}')"
-	if http_post "${base_url%/}${UCM_API_PREFIX}/auth/login/password" \
+	if http_post "${base_url%/}${UCM_API_PREFIX}/auth/login" \
 		--cookie-jar "$cookie_jar" --cookie "$cookie_jar" \
 		-H 'Content-Type: application/json' --data "$payload" \
 		--write-out '\n%{http_code}' > "$response_file"; then
