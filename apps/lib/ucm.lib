@@ -14,8 +14,6 @@ UCM_SUBJECT_ARGS=("" "GW" "" "")
 # HSM key algorithm, validity years, named URLs, delegated responder name.
 UCM_CA_ARGS=("" false "" "" 0 false "")
 
-# Parent CA common names for externally signed intermediate CSRs.
-UCM_CA_SIGNING_ARGS=("")
 # Standard location for generated intermediate CA CSRs.
 UCM_CSR_DIR="${UCM_CSR_DIR:-/root/ucm/requests}"
 
