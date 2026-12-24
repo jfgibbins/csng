@@ -71,6 +71,7 @@ pki_configure_ucm02() {
 	local ca_id
 
 	msg_info "Configuring UCM02 intermediate CAs and ACME"
+	msg_info "UCM02: authenticate API session"
 	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
 
 	# ACME server defaults to X1; domain entries independently select issuer.
@@ -116,16 +117,22 @@ pki_configure_ucm02() {
 	local UCM_INTERMEDIATE_ISSUER_URL="https://ucm01.greywolfe.gw"
 
 	# Prepare both intermediate keys and CSRs locally before issuing either.
+	msg_info "UCM02: ensure intermediate X1 key and CA"
 	ucm_ca_ensure UCM_INTERMEDIATE_X1 "$UCM_URL"
+	msg_info "UCM02: prepare intermediate X1 CSR"
 	ucm_ca_csr_prepare_ensure "$UCM_URL" "$UCM_CA_ID" UCM_INTERMEDIATE_X1
 
+	msg_info "UCM02: ensure intermediate X2 key and CA"
 	ucm_ca_ensure UCM_INTERMEDIATE_X2 "$UCM_URL"
+	msg_info "UCM02: prepare intermediate X2 CSR"
 	ucm_ca_csr_prepare_ensure "$UCM_URL" "$UCM_CA_ID" UCM_INTERMEDIATE_X2
 
 	# Issue X1 from R1.
 	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X1" intermediate
 	ca_id="$UCM_CA_ID"
+	msg_info "UCM02: import issuer Root R1"
 	ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
+	msg_info "UCM02: issue intermediate X1 from Root R1"
 	ucm_ca_external_issue_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
 	ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
 	ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
@@ -137,7 +144,9 @@ pki_configure_ucm02() {
 	# Issue X2 from R2.
 	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X2" intermediate
 	ca_id="$UCM_CA_ID"
+	msg_info "UCM02: import issuer Root R2"
 	ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
+	msg_info "UCM02: issue intermediate X2 from Root R2"
 	ucm_ca_external_issue_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
 	ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
 	ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
@@ -149,18 +158,24 @@ pki_configure_ucm02() {
 	# Cross-sign only after both primary intermediate certificates are installed.
 	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X1" intermediate
 	ca_id="$UCM_CA_ID"
+	msg_info "UCM02: cross-sign intermediate X1 with Root R2"
 	ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
 
 	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X2" intermediate
 	ca_id="$UCM_CA_ID"
+	msg_info "UCM02: cross-sign intermediate X2 with Root R1"
 	ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
 
 	# Configure UCM02's ACME server after its issuing intermediates exist.
+	msg_info "UCM02: reconcile ACME server settings"
 	ucm_acme_server_ensure "$UCM_URL" UCM_ACME_SERVER
+	msg_info "UCM02: reconcile ACME domain ucm01.greywolfe.gw"
 	ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM01
+	msg_info "UCM02: reconcile ACME domain ucm02.greywolfe.gw"
 	ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM02
 
 	# UCM manages this API-issued certificate and its automatic renewal.
+	msg_info "UCM02: reconcile HTTPS certificate"
 	ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM02
 	msg_ok "UCM02 PKI configuration completed"
 }
