@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # UCM02 intermediate CA request and issuance configuration.
+source "$(dirname -- "${BASH_SOURCE[0]}")/ucm-acme-config.sh"
 
 # CA fields: common name, HSM-backed, HSM key label, key algorithm,
 # validity years, named URLs, delegated responder name.
@@ -42,3 +43,11 @@ ucm_ca_crl_publish "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
 ucm_ca_aia_configure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2
+
+# Configure UCM02's local ACME server after its issuing intermediates exist.
+ucm_acme_server_ensure "$UCM_URL" UCM_ACME_SERVER
+ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM01
+ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM02
+
+# UCM02 is also an ACME client and obtains its own HTTPS certificate.
+ucm_acme_https_certificate_ensure "$UCM_URL" UCM_ACME_CLIENT_UCM02 UCM_ACME_DOMAIN_UCM02
