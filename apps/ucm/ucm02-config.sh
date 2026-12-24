@@ -7,8 +7,8 @@ UCM_INTERMEDIATE_CA=(
 )
 
 UCM_INTERMEDIATE_SIGNING_ARGS=(
-	"Greywolfe Root CA R1" 3650 "/root/ucm/requests/ucm02-intermediate-x1.csr.pem" "Greywolfe Root CA R2"
-	"Greywolfe Root CA R2" 3650 "/root/ucm/requests/ucm02-intermediate-x2.csr.pem" "Greywolfe Root CA R1"
+	"Greywolfe Root CA R1" 3650 "/root/ucm/requests/ucm02-intermediate-x1.csr.pem"
+	"Greywolfe Root CA R2" 3650 "/root/ucm/requests/ucm02-intermediate-x2.csr.pem"
 )
 
 # UCM01 holds the parent root CAs; UCM_URL is the UCM02 target instance.
@@ -28,3 +28,10 @@ for ((i = 0; i < ${#UCM_INTERMEDIATE_CA[@]}; i += 7)); do
 	ucm_ca_aia_configure "$UCM_URL" "$ca_id"
 	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_CA "$i"
 done
+
+# X1 is issued by R1 and cross-signed by R2; X2 is issued by R2 and cross-signed by R1.
+ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X1" external
+ucm_ca_cross_sign "$UCM_URL" "$UCM_CA_ID" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
+
+ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X2" external
+ucm_ca_cross_sign "$UCM_URL" "$UCM_CA_ID" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
