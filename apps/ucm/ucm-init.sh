@@ -10,7 +10,10 @@ source "$LIB_DIR/http.lib"
 # shellcheck source=../lib/ucm.lib
 source "$LIB_DIR/ucm.lib"
 
-UCM_URL="${1:-${UCM_URL:-}}"
+UCM_URLS=("$@")
+if (("${#UCM_URLS[@]}" == 0)) && [[ -n "${UCM_URL:-}" ]]; then
+	UCM_URLS=("$UCM_URL")
+fi
 : "${CSNG_ADMIN_USERNAME:=admin}"
 
 if [[ -f /etc/ucm/ucm.env ]]; then
@@ -19,8 +22,8 @@ if [[ -f /etc/ucm/ucm.env ]]; then
 	set +a
 fi
 
-[[ -n "$UCM_URL" ]] || {
-	msg_error "Usage: $0 https://ucm-instance [UCM_URL=...]"
+((" ${#UCM_URLS[@]} " != 0)) || {
+	msg_error "Usage: $0 https://ucm-instance [https://another-ucm-instance ...]"
 	exit 2
 }
 [[ -n "${CSNG_ADMIN_LONG_PASSWORD:-}" ]] || {
@@ -54,17 +57,19 @@ TOKEN_LABEL="$(sed -n 's/^[[:space:]]*token label[[:space:]]*:[[:space:]]*//Ip' 
 	exit 1
 }
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-COOKIE_JAR="$WORK_DIR/cookies"
-LOGIN_RESPONSE="$WORK_DIR/login.json"
-: > "$COOKIE_JAR"
-chmod 0600 "$COOKIE_JAR"
+for UCM_URL in "${UCM_URLS[@]}"; do
+	WORK_DIR="$(mktemp -d)"
+	COOKIE_JAR="$WORK_DIR/cookies"
+	LOGIN_RESPONSE="$WORK_DIR/login.json"
+	: > "$COOKIE_JAR"
+	chmod 0600 "$COOKIE_JAR"
 
-msg_info "Authenticating to UCM at $UCM_URL"
-ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" "$COOKIE_JAR" "$LOGIN_RESPONSE"
+	msg_info "Authenticating to UCM at $UCM_URL"
+	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" "$COOKIE_JAR" "$LOGIN_RESPONSE"
 
-msg_info "Configuring PicoHSM provider and synchronizing token keys"
-ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
+	msg_info "Configuring PicoHSM provider and synchronizing token keys"
+	ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
 
-msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
+	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
+	rm -rf "$WORK_DIR"
+done
