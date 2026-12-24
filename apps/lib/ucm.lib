@@ -273,6 +273,28 @@ ucm_hsm_provider_ensure() {
 # HSM key operations
 # ------------------------------------------------------------------------------
 
+# Resolve the configured UCM instance, authentication, and HSM provider.
+ucm_instance_prepare() {
+	local base_url="${1:-$UCM_URL}" providers
+
+	if [[ -z "${UCM_CSRF_TOKENS[$base_url]:-}" ]]; then
+		ucm_api_login "$base_url" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" || return
+	fi
+	if [[ -n "${UCM_HSM_PROVIDER_ID:-}" ]]; then
+		return 0
+	fi
+	: "${UCM_HSM_PROVIDER_NAME:=PicoHSM mTLS Proxy}"
+	if ! providers="$(ucm_hsm_providers_list "$base_url")"; then
+		return
+	fi
+	UCM_HSM_PROVIDER_ID="$(jq -r --arg name "$UCM_HSM_PROVIDER_NAME" \
+		'first(.data[]? | select(.name == $name and .type == "pkcs11") | .id) // empty' <<< "$providers")"
+	[[ -n "$UCM_HSM_PROVIDER_ID" ]] || {
+		msg_error "UCM HSM provider was not found: $UCM_HSM_PROVIDER_NAME"
+		return
+	}
+}
+
 ucm_hsm_key_find() {
 	local base_url="$1" provider_id="$2" label="$3"
 	local keys
@@ -398,7 +420,7 @@ ucm_ca_get_csr() {
 
 # Export the pending parent-signed CA request, or report that its certificate is installed.
 ucm_ca_csr_prepare() {
-	local base_url="$1" ca_id="$2" common_name="$3" csr_file="$4"
+	local base_url="${1:-$UCM_URL}" ca_id="$2" common_name="$3" csr_file="$4"
 	local detail csr
 
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
@@ -532,12 +554,15 @@ ucm_ca_aia_configure() {
 # CA fields, in order: common name, HSM key label, create key, key algorithm.
 # Subject fields default to UCM_SUBJECT_ARGS: organization, country, state, locality.
 ucm_ca_ensure() {
-	local ca_name="$1" base_url="$2" i="${3:-0}" subject_name="${4:-UCM_SUBJECT_ARGS}"
+	local ca_name="$1" base_url="${2:-$UCM_URL}" i="${3:-0}" subject_name="${4:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
 	local common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
 	local create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
 	local hsm_key_id detail
 
+	if ! ucm_instance_prepare "$base_url"; then
+		return
+	fi
 	if ! ucm_hsm_key_ensure "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label" \
 		"$create_key" "$key_algorithm"; then
 		return
