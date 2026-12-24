@@ -1,4 +1,11 @@
 # UCM API helpers. Requires apps/lib/http.lib, curl and jq.
+#
+# Configuration contract:
+# Required after the application config is sourced:
+#   UCM_URL
+#   UCM_HSM_PROVIDER_ID
+# Optional settings and their defaults are declared below. Application-specific
+# values, including CA definitions, belong in the application's config file.
 
 # Default CA subject, CRL, and OCSP configuration.
 : "${UCM_CA_ORGANIZATION:=}"
