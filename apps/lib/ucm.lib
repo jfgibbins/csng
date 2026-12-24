@@ -421,12 +421,11 @@ ucm_ca_verify_root() {
 
 ucm_ca_urls_json() {
 	local -n urls="$1"
-	printf '%s\\n' "${urls[@]}" | jq -Rsc 'split("\\n") | map(select(length > 0))'
+	printf '%s\n' "${urls[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 
 ucm_ca_cdp_configure() {
 	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_CDP_URLS}"
-	local -n urls="$urls_name"
 	local urls_json payload response
 
 	urls_json="$(ucm_ca_urls_json "$urls_name")"
@@ -516,8 +515,6 @@ ucm_root_ca_ensure() {
 	local cdp_name="${5:-UCM_CA_CDP_URLS}" ocsp_urls_name="${6:-UCM_CA_OCSP_URLS}"
 	local aia_name="${7:-UCM_CA_AIA_URLS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
-	local -n crl_args="$crl_name" ocsp_args="$ocsp_name"
-	local -n cdp_urls="$cdp_name" ocsp_urls="$ocsp_urls_name" aia_urls="$aia_name"
 	local i common_name key_label create_key key_algorithm validity_years named_urls responder_name
 	local hsm_key_id
 
