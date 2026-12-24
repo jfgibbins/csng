@@ -4,8 +4,8 @@
 # Root CA fields, in order: common name, HSM key label, create key,
 # key algorithm, validity years, named URLs, delegated responder name.
 UCM_ROOT_CA=(
-	"Greywolfe Root CA R1" "Greywolfe Root CA R1" false "EC-P521" 30 true "ocsp-r1.greywolfe.gw"
-	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30 true "ocsp-r2.greywolfe.gw"
+	"Greywolfe Root CA R1" "Greywolfe Root CA R1" false "EC-P521" 30 true "r1.oscp.greywolfe.gw"
+	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30 true "r2.oscp.greywolfe.gw"
 )
 
 for ((i = 0; i < ${#UCM_ROOT_CA[@]}; i += 7)); do
