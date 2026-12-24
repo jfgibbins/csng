@@ -156,7 +156,7 @@ ucm_acme_local_domain_ensure() {
 	local -n config="$config_name"
 	local domain="${config[domain]}" ca_name="${config[issuing_ca]}"
 	local auto_approve="${config[auto_approve]:-false}"
-	local ca_id domains domain_id existing payload
+	local ca_id domains domain_id existing payload response
 
 	if [[ -z "$domain" || -z "$ca_name" ]]; then
 		msg_error "ACME local-domain configuration requires domain and issuing_ca"
@@ -173,10 +173,11 @@ ucm_acme_local_domain_ensure() {
 	domain_id="$(jq -r --arg domain "$domain" 		'first(.data[]? | select(.domain == $domain) | .id) // empty' <<< "$domains")"
 	if [[ -z "$domain_id" ]]; then
 		payload="$(jq -cn --arg domain "$domain" --argjson ca_id "$ca_id" 			--argjson auto_approve "$auto_approve" 			'{domain:$domain,issuing_ca_id:$ca_id,auto_approve:$auto_approve}')"
-		if ! ucm_acme_local_domain_create "$base_url" "$payload" >/dev/null; then
+		if ! response="$(ucm_acme_local_domain_create "$base_url" "$payload")"; then
 			msg_error "Could not register ACME local domain: $domain"
 			return
 		fi
+		UCM_ACME_LOCAL_DOMAIN_ID="$(jq -r '.data.id // empty' <<< "$response")"
 		msg_ok "Registered ACME local domain: $domain -> $ca_name"
 		return 0
 	fi
@@ -417,7 +418,7 @@ ucm_acme_domain_ensure() {
 	local domain="${config[domain]}" provider_name="${config[dns_provider]}"
 	local ca_name="${config[issuing_ca]:-}" ca_type="${config[issuing_ca_type]:-intermediate}"
 	local wildcard="${config[is_wildcard_allowed]:-true}" auto_approve="${config[auto_approve]:-false}"
-	local providers provider_id ca_id domains domain_id existing payload
+	local providers provider_id ca_id domains domain_id existing payload response
 
 	if [[ -z "$domain" || -z "$provider_name" ]]; then
 		msg_error "ACME DNS domain configuration requires domain and dns_provider"
@@ -449,10 +450,11 @@ ucm_acme_domain_ensure() {
 			'{domain:$domain,dns_provider_id:$provider_id,is_wildcard_allowed:$wildcard,
 			  auto_approve:$auto_approve} +
 			 (if $ca_id == "" then {} else {issuing_ca_id:($ca_id|tonumber)} end)')"
-		if ! ucm_acme_domain_create "$base_url" "$payload" >/dev/null; then
+		if ! response="$(ucm_acme_domain_create "$base_url" "$payload")"; then
 			msg_error "Could not register ACME DNS domain: $domain"
 			return
 		fi
+		UCM_ACME_DOMAIN_ID="$(jq -r '.data.id // empty' <<< "$response")"
 		msg_ok "Registered ACME DNS domain: $domain"
 		return 0
 	fi
