@@ -419,7 +419,7 @@ ucm_ca_csr_prepare() {
 		msg_error "Could not create CSR directory: $(dirname "$csr_file")"
 		return
 	fi
-	(umask 077; printf '%s\\n' "$csr" > "$csr_file")
+	(umask 077; printf '%s\n' "$csr" > "$csr_file")
 	if [[ ! -s "$csr_file" ]]; then
 		msg_error "Could not write CA CSR: $csr_file"
 		return
