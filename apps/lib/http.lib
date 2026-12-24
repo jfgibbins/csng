@@ -118,7 +118,9 @@ _http_request() {
         --fail-with-body
         --request "$method"
     )
-    _http_tls_args "$url" args || return 1
+    if ! _http_tls_args "$url" args; then
+        return 1
+    fi
     args+=("$@")
 
     curl "${args[@]}" "$url"
@@ -140,7 +142,9 @@ http_wait() {
     local curl_status
 
     local -a curl_args=()
-    _http_tls_args "$url" curl_args || return 1
+    if ! _http_tls_args "$url" curl_args; then
+        return 1
+    fi
 
     while (($#)); do
         case "$1" in
