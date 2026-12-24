@@ -446,6 +446,8 @@ ucm_ca_create_root() {
 }
 
 
+# UCM's external-CSR creation mode generates and retains the key on this
+# instance; the resulting pending CA is reported as type "intermediate".
 ucm_ca_create_external() {
 	local base_url="$1" common_name="$2" hsm_backed="$3" key_reference="$4"
 	local organization="$5" country="$6" state="$7" locality="$8" payload
@@ -462,7 +464,7 @@ ucm_ca_create_external() {
 	if ! ucm_ca_create "$base_url" "$payload"; then
 		return
 	fi
-	msg_ok "Created external CA request: $common_name (ID $UCM_CA_ID)"
+	msg_ok "Created pending intermediate CA: $common_name (ID $UCM_CA_ID)"
 }
 
 ucm_ca_get_csr() {
@@ -973,11 +975,15 @@ ucm_ca_import_from_instance() {
 
 # Cross-sign a held CA with another held CA. UCM creates and stores the
 # cross-certificate in one API operation; no separate attach call is needed.
-# Optional arguments: validity days, path length, served (true/false).
+# Required argument: validity days. Optional arguments: path length, served (true/false).
 ucm_ca_cross_sign_ensure() {
 	local base_url="$1" issuer_name="$2" subject_name="$3"
 	local validity_days="$4" path_length="${5:-}" served="${6:-}"
 	local issuer_id subject_id issuer_detail subject_detail issuer_refid cross_certs cross_id response payload
+	if [[ ! "$validity_days" =~ ^[1-9][0-9]*$ ]]; then
+		msg_error "Cross-signing validity days must be supplied as a positive integer"
+		return
+	fi
 	if ! ucm_instance_prepare "$base_url"; then
 		return
 	fi
@@ -1002,7 +1008,7 @@ ucm_ca_cross_sign_ensure() {
 	fi
 	subject_id="$UCM_CA_ID"
 	if [[ -z "$subject_id" ]]; then
-		msg_error "Cross-signing subject external CA was not found: $subject_name"
+		msg_error "Cross-signing subject intermediate CA was not found: $subject_name"
 		return
 	fi
 	if ! subject_detail="$(ucm_ca_get "$base_url" "$subject_id")"; then
