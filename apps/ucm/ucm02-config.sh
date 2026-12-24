@@ -61,3 +61,5 @@ ucm02_config() {
 	chmod 0600 "$UCM_INTERMEDIATE_CSR_FILE"
 	msg_ok "Intermediate CA CSR prepared: $UCM_INTERMEDIATE_CSR_FILE"
 }
+
+ucm02_config "$UCM_URL" "$COOKIE_JAR" "$UCM_PICOHSM_PROVIDER_ID"
