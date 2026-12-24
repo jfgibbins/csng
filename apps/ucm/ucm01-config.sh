@@ -24,42 +24,27 @@ UCM_ROOT_CA_CDP_URLS=()
 UCM_ROOT_CA_OCSP_URLS=()
 UCM_ROOT_CA_AIA_URLS=()
 
-if ! ucm_ocsp_configure "$UCM_URL" "$UCM_OCSP_RESPONSE_VALIDITY_HOURS" > /dev/null; then
-	exit 1
-fi
+ucm_ocsp_configure "$UCM_URL" "$UCM_OCSP_RESPONSE_VALIDITY_HOURS" > /dev/null
 
 for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 6)); do
-	if ! ucm_root_ca_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" \
+	ucm_root_ca_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" \
 		"${UCM_ROOT_CA_ARGS[i]}" "${UCM_ROOT_CA_ARGS[i + 1]}" \
 		"${UCM_ROOT_CA_ARGS[i + 2]}" "${UCM_ROOT_CA_ARGS[i + 3]}" \
 		"${UCM_ROOT_CA_ARGS[i + 4]}" "$UCM_CA_ORGANIZATION" \
 		"$UCM_CA_COUNTRY" "$UCM_CA_STATE" "$UCM_CA_LOCALITY" \
-		"${UCM_ROOT_CA_ARGS[i + 5]}"; then
-		exit 1
-	fi
+		"${UCM_ROOT_CA_ARGS[i + 5]}"
 	ca_id="$UCM_CA_ID"
 
-	cdp_urls_json="$(printf '%s\n' "${UCM_ROOT_CA_CDP_URLS[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')"
-	ocsp_urls_json="$(printf '%s\n' "${UCM_ROOT_CA_OCSP_URLS[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')"
-	aia_urls_json="$(printf '%s\n' "${UCM_ROOT_CA_AIA_URLS[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')"
+	cdp_urls_json="$(printf '%s\\n' "${UCM_ROOT_CA_CDP_URLS[@]}" | jq -Rsc 'split("\\n") | map(select(length > 0))')"
+	ocsp_urls_json="$(printf '%s\\n' "${UCM_ROOT_CA_OCSP_URLS[@]}" | jq -Rsc 'split("\\n") | map(select(length > 0))')"
+	aia_urls_json="$(printf '%s\\n' "${UCM_ROOT_CA_AIA_URLS[@]}" | jq -Rsc 'split("\\n") | map(select(length > 0))')"
 
-	if ! ucm_ca_cdp_configure "$UCM_URL" "$ca_id" "$cdp_urls_json" > /dev/null; then
-		exit 1
-	fi
-	if ! ucm_ca_crl_configure "$UCM_URL" "$ca_id" \
+	ucm_ca_cdp_configure "$UCM_URL" "$ca_id" "$cdp_urls_json" > /dev/null
+	ucm_ca_crl_configure "$UCM_URL" "$ca_id" \
 		"$UCM_ROOT_CA_CRL_VALIDITY_DAYS" "$UCM_ROOT_CA_CRL_PUBLISH_INTERVAL_HOURS" \
 		"$UCM_ROOT_CA_CRL_DIGEST" "$UCM_ROOT_CA_DELTA_CRL_ENABLED" \
-		"$UCM_ROOT_CA_DELTA_CRL_INTERVAL" > /dev/null; then
-		exit 1
-	fi
-	if ! ucm_ca_crl_publish "$UCM_URL" "$ca_id" "$UCM_ROOT_CA_DELTA_CRL_ENABLED" > /dev/null; then
-		exit 1
-	fi
-
-	if ! ucm_ca_ocsp_configure "$UCM_URL" "$ca_id" "$ocsp_urls_json" > /dev/null; then
-		exit 1
-	fi
-	if ! ucm_ca_aia_configure "$UCM_URL" "$ca_id" "$aia_urls_json" > /dev/null; then
-		exit 1
-	fi
+		"$UCM_ROOT_CA_DELTA_CRL_INTERVAL" > /dev/null
+	ucm_ca_crl_publish "$UCM_URL" "$ca_id" "$UCM_ROOT_CA_DELTA_CRL_ENABLED" > /dev/null
+	ucm_ca_ocsp_configure "$UCM_URL" "$ca_id" "$ocsp_urls_json" > /dev/null
+	ucm_ca_aia_configure "$UCM_URL" "$ca_id" "$aia_urls_json" > /dev/null
 done
