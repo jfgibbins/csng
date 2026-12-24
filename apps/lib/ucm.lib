@@ -211,34 +211,40 @@ ucm_csr_import_file() {
 # Import a CA certificate or bundle. Accepts PEM, DER, PKCS#7 or PKCS#12.
 # Import fields default to UCM_CA_IMPORT_ARGS; the source is a file path.
 ucm_ca_import() {
-	local base_url="$1" file="$2" args_name="${3:-UCM_CA_IMPORT_ARGS}"
+	local base_url="$1" source="$2" args_name="${3:-UCM_CA_IMPORT_ARGS}"
 	local -n args="$args_name"
 	local name="${args[0]}" password="${args[1]}" import_key="${args[2]}"
 	local update_existing="${args[3]}" cross_mode="${args[4]}" description="${args[5]}"
 	local response
-	local -a request_args=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}" -F "file=@$file"
+	local -a request_args=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}"
 		-F "import_key=$import_key" -F "update_existing=$update_existing" -F "cross_mode=$cross_mode")
 
-	if [[ ! -s "$file" ]]; then
-		msg_error "CA import file is missing or empty: $file"
+	if ! ucm_instance_prepare "$base_url"; then
+		return
+	fi
+	if [[ -f "$source" ]]; then
+		request_args+=(-F "file=@$source")
+	elif [[ "$source" == *"-----BEGIN CERTIFICATE-----"* ]]; then
+		request_args+=(-F "pem_content=$source")
+	else
+		msg_error "CA import source is neither a certificate file nor PEM content"
 		return
 	fi
 	[[ -n "$name" ]] && request_args+=(-F "name=$name")
 	[[ -n "$password" ]] && request_args+=(-F "password=$password")
 	[[ -n "$description" ]] && request_args+=(-F "description=$description")
 	if ! response="$(http_session_request POST "${base_url%/}${UCM_API_PREFIX}/cas/import" "$base_url" "${request_args[@]}")"; then
-		msg_error "UCM CA import failed: $file"
+		msg_error "UCM CA import failed: ${name:-$source}"
 		return
 	fi
 	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
 	UCM_CA_IMPORT_RESPONSE="$response"
 	if [[ -n "$UCM_CA_ID" ]]; then
-		msg_ok "Imported CA certificate: ${name:-$file} (ID $UCM_CA_ID)"
+		msg_ok "Imported CA certificate: ${name:-$source} (ID $UCM_CA_ID)"
 	else
-		msg_ok "UCM processed CA import: $file"
+		msg_ok "UCM processed CA import: ${name:-$source}"
 	fi
 }
-
 ucm_ca_export() {
 	local base_url="$1" ca_id="$2" format="$3"
 	ucm_api_get "$base_url" "/cas/$ca_id/export?format=$format"
@@ -824,6 +830,75 @@ ucm_ca_cross_sign() {
 		--argjson validity_days "$validity_days" --arg path_length "$path_length" \
 		'{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
 	ucm_api_post "$base_url" "/cas/$issuer_ca_id/cross-sign" "$payload"
+}
+
+# Attach the matching HSM signing key to an imported, keyless CA.
+ucm_ca_hsm_key_attach_ensure() {
+	local base_url="$1" ca_id="$2" key_label="$3"
+	local detail keys key_identifier payload response
+	if ! ucm_instance_prepare "$base_url"; then
+		return
+	fi
+	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
+		return
+	fi
+	if jq -e '.data.has_private_key == true' <<< "$detail" >/dev/null; then
+		msg_info "CA already has its signing key attached (ID $ca_id)"
+		return 0
+	fi
+	if ! ucm_hsm_provider_resolve "$base_url"; then
+		return
+	fi
+	if ! keys="$(ucm_ca_hsm_keys_list "$base_url" "$ca_id" "$UCM_HSM_PROVIDER_ID")"; then
+		return
+	fi
+	key_identifier="$(jq -r --arg label "$key_label" \
+		'first(.data.keys[]? | select(.label == $label and .refusal == null) | .key_identifier) // empty' <<< "$keys")"
+	if [[ -z "$key_identifier" ]]; then
+		msg_error "No compatible HSM signing key named '$key_label' matches CA ID $ca_id"
+		return
+	fi
+	payload="$(jq -cn --argjson provider_id "$UCM_HSM_PROVIDER_ID" --arg key_identifier "$key_identifier" \
+		'{provider_id:$provider_id,key_identifier:$key_identifier}')"
+	if ! response="$(ucm_ca_hsm_key_attach "$base_url" "$ca_id" "$payload")"; then
+		return
+	fi
+	msg_ok "Attached HSM signing key '$key_label' to CA ID $ca_id"
+}
+
+# Copy a CA certificate from one UCM instance to another and optionally bind its HSM key.
+ucm_ca_import_from_instance() {
+	local target_url="$1" source_url="$2" common_name="$3" hsm_key_label="${4:-}"
+	local args_name="${5:-UCM_CA_IMPORT_ARGS}" source_id source_detail certificate target_id
+	if ! ucm_instance_prepare "$source_url"; then
+		return
+	fi
+	if ! ucm_ca_find "$source_url" "$common_name" root; then
+		return
+	fi
+	source_id="$UCM_CA_ID"
+	if [[ -z "$source_id" ]]; then
+		msg_error "Source root CA was not found on $source_url: $common_name"
+		return
+	fi
+	if ! source_detail="$(ucm_ca_get "$source_url" "$source_id")"; then
+		return
+	fi
+	certificate="$(jq -r '.data.pem // empty' <<< "$source_detail")"
+	if [[ "$certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then
+		msg_error "UCM did not return a PEM certificate for $common_name"
+		return
+	fi
+	if ! ucm_ca_import "$target_url" "$certificate" "$args_name"; then
+		return
+	fi
+	target_id="$UCM_CA_ID"
+	if [[ -n "$hsm_key_label" && -n "$target_id" ]]; then
+		if ! ucm_ca_hsm_key_attach_ensure "$target_url" "$target_id" "$hsm_key_label"; then
+			return
+		fi
+	fi
+	UCM_CA_ID="$target_id"
 }
 
 # Cross-sign a held CA with another held CA. UCM creates and stores the
