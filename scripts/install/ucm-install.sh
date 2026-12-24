@@ -12,6 +12,5 @@ source /root/ucm/ucm-install.sh
 source /root/ucm/ucm-init.sh
 
 source "/root/ucm/${app}-config.sh"
-"${app}_config" "$UCM_URL" "$COOKIE_JAR" "$UCM_PICOHSM_PROVIDER_ID"
 
 cs_container_footer
