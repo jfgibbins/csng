@@ -21,17 +21,14 @@ declare -gA UCM_ACME_DOMAIN_UCM02=(
 	[auto_approve]=true
 )
 
-# UCM02's own ACME client identity.
-declare -gA UCM_ACME_CLIENT_UCM02=(
-	[label]="UCM02 HTTPS"
-	[issuer_url]="$UCM_ACME_ISSUER_URL"
-	[email]="$UCM_ACME_EMAIL"
-	[account_key_algorithm]="ES256"
+# UCM02 issues its own HTTPS certificate from its local X1 intermediate.
+declare -gA UCM_HTTPS_CERTIFICATE_UCM02=(
+	[domain]="ucm02.greywolfe.gw"
+	[issuing_ca]="Greywolfe Intermediate CA X1"
+	[issuing_ca_type]="intermediate"
 	[key_type]="EC-P256"
-	[challenge_type]="http-01"
-	[renewal_enabled]=true
-	[renewal_days]=30
-	[default]=true
+	[validity_days]=365
+	[description]="UCM02 HTTPS"
 )
 
 # CA fields: common name, HSM-backed, HSM key label, key algorithm,
@@ -92,5 +89,6 @@ ucm_acme_server_ensure "$UCM_URL" UCM_ACME_SERVER
 ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM01
 ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM02
 
-# UCM02 is also an ACME client and obtains its own HTTPS certificate.
-ucm_acme_https_certificate_ensure "$UCM_URL" UCM_ACME_CLIENT_UCM02 UCM_ACME_DOMAIN_UCM02
+# Issue and bind UCM02's HTTPS certificate locally. Its ACME server remains
+# available for other clients; UCM renews this certificate natively.
+ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM02
