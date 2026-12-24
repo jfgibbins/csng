@@ -20,9 +20,9 @@ UCM_OCSP_RESPONSE_VALIDITY_HOURS="${UCM_OCSP_RESPONSE_VALIDITY_HOURS:-24}"
 
 # Optional additional protocol URLs. Empty arrays let UCM use its configured
 # Protocol Base URL to generate the primary URL.
-UCM_ROOT_CA_CDP_URLS=("${UCM_ROOT_CA_CDP_URLS[@]}")
-UCM_ROOT_CA_OCSP_URLS=("${UCM_ROOT_CA_OCSP_URLS[@]}")
-UCM_ROOT_CA_AIA_URLS=("${UCM_ROOT_CA_AIA_URLS[@]}")
+UCM_ROOT_CA_CDP_URLS=()
+UCM_ROOT_CA_OCSP_URLS=()
+UCM_ROOT_CA_AIA_URLS=()
 
 ucm_ocsp_configure "$UCM_URL" "$COOKIE_JAR" "$UCM_OCSP_RESPONSE_VALIDITY_HOURS" || return 1
 
@@ -43,7 +43,7 @@ for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 5)); do
 		"$UCM_ROOT_CA_CRL_VALIDITY_DAYS" "$UCM_ROOT_CA_CRL_PUBLISH_INTERVAL_HOURS" \
 		"$UCM_ROOT_CA_CRL_DIGEST" "$UCM_ROOT_CA_DELTA_CRL_ENABLED" \
 		"$UCM_ROOT_CA_DELTA_CRL_INTERVAL" || return 1
-	ucm_ca_crl_publish "$UCM_URL" "$COOKIE_JAR" "$ca_id" || return 1
+	ucm_ca_crl_publish "$UCM_URL" "$COOKIE_JAR" "$ca_id" "$UCM_ROOT_CA_DELTA_CRL_ENABLED" || return 1
 
 	ucm_ca_ocsp_configure "$UCM_URL" "$COOKIE_JAR" "$ca_id" "$ocsp_urls_json" || return 1
 	ucm_ca_aia_configure "$UCM_URL" "$COOKIE_JAR" "$ca_id" "$aia_urls_json" || return 1
