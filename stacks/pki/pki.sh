@@ -12,6 +12,8 @@ source "${CSNG_APP_LIB_DIR}/ucm.lib"
 source "${CSNG_APP_LIB_DIR}/ucm-acme.lib"
 
 HTTP_TLS_MODE=insecure
+UCM_CA_WAIT_TIMEOUT=300
+UCM_CA_WAIT_INTERVAL=10
 
 pki_configure_ucm01() {
 	local UCM_URL="https://ucm01.greywolfe.gw"
