@@ -9,6 +9,7 @@ pkcs11_reference
 pkcs11_proxy_reference
 
 source /root/ucm/ucm-install.sh
+source "/root/ucm/${app}-config.sh"
 source /root/ucm/ucm-init.sh
 
 cs_container_footer
