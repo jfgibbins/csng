@@ -6,11 +6,7 @@ set -euo pipefail
 # region DEFAULT CONFIGURATION
 # ==============================================================================
 
-: "${UCM_URL:=}"
-: "${CSNG_ADMIN_USERNAME:=admin}"
-: "${CSNG_ADMIN_LONG_PASSWORD:=}"
-: "${HSM_USER_PIN:=}"
-: "${PKCS11_PROXY_SOCKET:=tcp://127.0.0.1:2345}"
+: "${UCM_URL:="${app}.greywolfe.gw"}"
 
 # endregion
 # ==============================================================================
