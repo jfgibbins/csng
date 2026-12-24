@@ -945,7 +945,8 @@ ucm_ca_cross_sign_ensure() {
 	if ! cross_certs="$(ucm_ca_cross_certificates_list "$base_url" "$subject_id")"; then
 		return
 	fi
-	cross_id="$(jq -r --arg refid "$issuer_refid" 'first(.data[]? | select(.issuer_caref == $refid) | .id) // empty' <<< "$cross_certs")"
+	cross_id="$(jq -r --arg refid "$issuer_refid" \
+		'first(.data[]? | select(.issuer_caref == $refid and .revoked != true and .expired != true and .not_yet_valid != true) | .id) // empty' <<< "$cross_certs")"
 	if [[ -z "$cross_id" ]]; then
 		if ! response="$(ucm_ca_cross_sign "$base_url" "$issuer_id" "$subject_id" "$validity_days" "$path_length")"; then
 			return
