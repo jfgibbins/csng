@@ -61,6 +61,108 @@ ucm_api_post() {
 		-H 'Content-Type: application/json' --data "$payload"
 }
 
+
+# Generic authenticated API transport. Mutating calls carry the session CSRF token.
+ucm_api_request() {
+	local method="$1" base_url="$2" path="$3" cookie_jar="$4" payload="\${5:-}"
+	local url="\${base_url%/}\${UCM_API_PREFIX}\${path}"
+	local -a args=(--cookie "$cookie_jar")
+	if [[ "$method" != GET && "$method" != HEAD ]]; then
+		args+=(-H "X-CSRF-Token: $UCM_CSRF_TOKEN")
+	fi
+	if [[ -n "$payload" ]]; then
+		args+=(-H 'Content-Type: application/json' --data "$payload")
+	fi
+	_http_request "$method" "$url" "\${args[@]}"
+}
+ucm_api_put()    { ucm_api_request PUT    "$@"; }
+ucm_api_patch()  { ucm_api_request PATCH  "$@"; }
+ucm_api_delete() { ucm_api_request DELETE "$@"; }
+
+# HSM provider API operations
+ucm_hsm_providers_list()       { ucm_api_get "$1" "/hsm/providers$2" "$3"; }
+ucm_hsm_provider_get()         { ucm_api_get "$1" "/hsm/providers/$3" "$2"; }
+ucm_hsm_provider_create()      { ucm_api_post "$1" "/hsm/providers" "$2" "$3"; }
+ucm_hsm_provider_update()      { ucm_api_put "$1" "/hsm/providers/$3" "$2" "$4"; }
+ucm_hsm_provider_delete()      { ucm_api_delete "$1" "/hsm/providers/$3" "$2"; }
+ucm_hsm_provider_test()        { ucm_api_post "$1" "/hsm/providers/$3/test" "$2" "$4"; }
+ucm_hsm_provider_sync()        { ucm_api_post "$1" "/hsm/providers/$3/sync" "$2" "$4"; }
+ucm_hsm_provider_types()       { ucm_api_get "$1" "/hsm/provider-types" "$2"; }
+ucm_hsm_dependencies_get()     { ucm_api_get "$1" "/hsm/dependencies" "$2"; }
+ucm_hsm_dependencies_install() { ucm_api_post "$1" "/hsm/dependencies/install" "$2" "$3"; }
+
+# HSM key API operations
+ucm_hsm_keys_list()       { ucm_api_get "$1" "/hsm/keys$2" "$3"; }
+ucm_hsm_key_get()         { ucm_api_get "$1" "/hsm/keys/$3" "$2"; }
+ucm_hsm_key_create_api()  { ucm_api_post "$1" "/hsm/providers/$3/keys" "$2" "$4"; }
+ucm_hsm_key_delete_api()  { ucm_api_delete "$1" "/hsm/keys/$3" "$2"; }
+ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$3/public" "$2"; }
+ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$3/sign" "$2" "$4"; }
+
+# Certificate Authority API operations
+ucm_cas_list()                       { ucm_api_get "$1" "/cas$2" "$3"; }
+ucm_ca_create_api()                  { ucm_api_post "$1" "/cas" "$2" "$3"; }
+ucm_ca_get_api()                     { ucm_api_get "$1" "/cas/$3" "$2"; }
+ucm_ca_prefill()                     { ucm_api_post "$1" "/cas/prefill" "$2" "$3"; }
+ucm_ca_update_api()                  { ucm_api_patch "$1" "/cas/$3" "$2" "$4"; }
+ucm_ca_delete_api()                  { ucm_api_delete "$1" "/cas/$3" "$2"; }
+ucm_ca_delete_tree_preview()         { ucm_api_get "$1" "/cas/$3/delete-tree" "$2"; }
+ucm_ca_delete_tree()                 { ucm_api_post "$1" "/cas/$3/delete-tree" "$2" "$4"; }
+ucm_ca_certificates_list()           { ucm_api_get "$1" "/cas/$3/certificates$4" "$2"; }
+ucm_ca_csr_get()                     { ucm_api_get "$1" "/cas/$3/csr" "$2"; }
+ucm_ca_certificate_install()          { ucm_api_post "$1" "/cas/$3/certificate" "$2" "$4"; }
+ucm_ca_key_attach()                  { ucm_api_post "$1" "/cas/$3/key" "$2" "$4"; }
+ucm_ca_hsm_keys_list()               { ucm_api_get "$1" "/cas/$3/hsm-keys?provider_id=$4" "$2"; }
+ucm_ca_hsm_key_attach()              { ucm_api_post "$1" "/cas/$3/hsm-key" "$2" "$4"; }
+ucm_ca_crl_install()                 { ucm_api_post "$1" "/cas/$3/crl" "$2" "$4"; }
+ucm_ca_renew_csr()                   { ucm_api_post "$1" "/cas/$3/renew-csr" "$2" "$4"; }
+ucm_ca_revoke()                      { ucm_api_post "$1" "/cas/$3/revoke" "$2" "$4"; }
+ucm_ca_cross_certificates_list()     { ucm_api_get "$1" "/cas/$3/cross-certificates" "$2"; }
+ucm_ca_cross_certificate_get()      { ucm_api_get "$1" "/cas/$3/cross-certificates/$4" "$2"; }
+ucm_ca_cross_certificate_attach()   { ucm_api_post "$1" "/cas/$3/cross-certificates" "$2" "$4"; }
+ucm_ca_cross_certificate_update()   { ucm_api_patch "$1" "/cas/$3/cross-certificates/$4" "$2" "$5"; }
+ucm_ca_cross_certificate_delete()   { ucm_api_delete "$1" "/cas/$3/cross-certificates/$4" "$2"; }
+ucm_ca_cross_certificate_revoke()   { ucm_api_post "$1" "/cas/$3/cross-certificates/$4/revoke" "$2" "$5"; }
+ucm_ca_cross_certificate_export()   { ucm_api_get "$1" "/cas/$3/cross-certificates/$4/export?format=$5" "$2"; }
+ucm_ca_chain_variants()              { ucm_api_get "$1" "/cas/$3/chain-variants" "$2"; }
+ucm_ca_chain_usage()                 { ucm_api_get "$1" "/cas/$3/chain-usage" "$2"; }
+ucm_ca_cross_sign_api()              { ucm_api_post "$1" "/cas/$3/cross-sign" "$2" "$4"; }
+ucm_ca_ocsp_responder_get()          { ucm_api_get "$1" "/cas/$3/ocsp-responder" "$2"; }
+ucm_ca_ocsp_responder_set()          { ucm_api_post "$1" "/cas/$3/ocsp-responder" "$2" "$4"; }
+ucm_ca_ocsp_responder_delete()       { ucm_api_delete "$1" "/cas/$3/ocsp-responder" "$2"; }
+ucm_ca_templates_list()              { ucm_api_get "$1" "/cas/$3/templates" "$2"; }
+ucm_ca_template_pin()                { ucm_api_post "$1" "/cas/$3/templates/$4/pin" "$2" "$5"; }
+ucm_ca_template_unpin()              { ucm_api_delete "$1" "/cas/$3/templates/$4/pin" "$2"; }
+
+# CSR API operations
+ucm_csrs_list()          { ucm_api_get "$1" "/csrs$2" "$3"; }
+ucm_csr_create_api()     { ucm_api_post "$1" "/csrs" "$2" "$3"; }
+ucm_csr_get_api()        { ucm_api_get "$1" "/csrs/$3" "$2"; }
+ucm_csr_sign_api()       { ucm_api_post "$1" "/csrs/$3/sign" "$2" "$4"; }
+ucm_csr_delete_api()     { ucm_api_delete "$1" "/csrs/$3" "$2"; }
+ucm_csr_upload_api()     { ucm_api_post "$1" "/csrs/upload" "$2" "$3"; }
+ucm_csr_history()        { ucm_api_get "$1" "/csrs/history$2" "$3"; }
+ucm_csr_key_attach()     { ucm_api_post "$1" "/csrs/$3/key" "$2" "$4"; }
+ucm_csr_preview_sans()   { ucm_api_post "$1" "/csrs/preview-sans" "$2" "$3"; }
+ucm_csr_bulk_sign()      { ucm_api_post "$1" "/csrs/bulk/sign" "$2" "$3"; }
+ucm_csr_bulk_delete()    { ucm_api_post "$1" "/csrs/bulk/delete" "$2" "$3"; }
+ucm_csr_resubmit()       { ucm_api_post "$1" "/csrs/$3/resubmit" "$2" "$4"; }
+
+ucm_csr_import_file() {
+	local base_url="$1" cookie_jar="$2" file="$3" name="$4"
+	local -a args=(--cookie "$cookie_jar" -H "X-CSRF-Token: $UCM_CSRF_TOKEN" -F "file=@$file")
+	[[ -n "$name" ]] && args+=(-F "name=$name")
+	_http_request POST "\${base_url%/}\${UCM_API_PREFIX}/csrs/import" "\${args[@]}"
+}
+
+ucm_ca_export() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" format="$4"
+	ucm_api_get "$base_url" "/cas/$ca_id/export?format=$format" "$cookie_jar"
+}
+ucm_ca_export_options() {
+	ucm_api_post "$1" "/cas/$3/export" "$2" "$4"
+}
+
 ucm_picohsm_provider_init() {
 	local base_url="$1" cookie_jar="$2" module_path="$3" token_label="$4" user_pin="$5"
 	local providers provider_id payload
