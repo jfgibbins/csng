@@ -51,7 +51,7 @@ PROXY_MODULE="$(dpkg-query -L libpkcs11-proxy0 | awk '/\/libpkcs11-proxy\.so([.]
 }
 
 TOKEN_INFO="$(pkcs11-tool --module "$PROXY_MODULE" --list-token-slots 2>/dev/null)"
-TOKEN_LABEL="$(sed -n 's/^[[:space:]]*token label[[:space:]]*:[[:space:]]*//Ip' <<< "$TOKEN_INFO" | head -n1)"
+TOKEN_LABEL="$(awk 'BEGIN{IGNORECASE=1} /^[[:space:]]*token label[[:space:]]*:/ {sub(/^[^:]*:[[:space:]]*/, ""); print; exit}' <<< "$TOKEN_INFO")"
 [[ -n "$TOKEN_LABEL" ]] || {
 	msg_error "Could not read the PicoHSM token label through the PKCS#11 proxy"
 	exit 1
