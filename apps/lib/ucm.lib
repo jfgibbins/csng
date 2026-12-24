@@ -168,9 +168,9 @@ ucm_csr_resubmit()       { ucm_api_post "$1" "/csrs/$3/resubmit" "$2" "$4"; }
 
 ucm_csr_import_file() {
 	local base_url="$1" cookie_jar="$2" file="$3" name="$4"
-	local -a args=(--cookie "$cookie_jar" -H "X-CSRF-Token: $UCM_CSRF_TOKEN" -F "file=@$file")
+	local -a args=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}" -F "file=@$file")
 	[[ -n "$name" ]] && args+=(-F "name=$name")
-	_http_request POST "${base_url%/}${UCM_API_PREFIX}/csrs/import" "${args[@]}"
+	http_session_request POST "${base_url%/}${UCM_API_PREFIX}/csrs/import" "$base_url" "${args[@]}"
 }
 
 ucm_ca_export() {
