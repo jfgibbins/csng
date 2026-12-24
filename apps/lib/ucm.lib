@@ -412,7 +412,7 @@ ucm_ca_wait_for_instance() {
 
 	# The unauthenticated CA endpoint returns 200 when ready to serve or 401
 	# when the API is serving and requires the normal authenticated session.
-	if ! http_wait "${base_url%/}${UCM_API_PREFIX}/cas" \\
+	if ! http_wait "${base_url%/}${UCM_API_PREFIX}/cas" \
 		--timeout "$timeout" --interval "$interval" --max-time 5 --expect "200 401"; then
 		return
 	fi
