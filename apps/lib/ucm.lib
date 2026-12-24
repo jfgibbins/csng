@@ -204,8 +204,8 @@ ucm_ca_verify_root() {
 
 ucm_root_ca_ensure() {
 	local base_url="$1" cookie_jar="$2" provider_id="$3"
-	local name="$4" common_name="$5" key_label="$6" validity_years="$7"
-	local organization="$8" country="$9" state="${10}" locality="${11}"
+	local common_name="$4" key_label="$5" validity_years="$6"
+	local organization="$7" country="$8" state="$9" locality="${10}"
 
 	ucm_hsm_key_find "$base_url" "$cookie_jar" "$provider_id" "$key_label" || return 1
 	local hsm_key_id="$UCM_HSM_KEY_ID"
