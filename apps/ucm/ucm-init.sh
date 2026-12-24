@@ -13,6 +13,12 @@ source "$LIB_DIR/ucm.lib"
 UCM_URL="${1:-${UCM_URL:-}}"
 : "${CSNG_ADMIN_USERNAME:=admin}"
 
+if [[ -f /etc/ucm/ucm.env ]]; then
+	set -a
+	source /etc/ucm/ucm.env
+	set +a
+fi
+
 [[ -n "$UCM_URL" ]] || {
 	msg_error "Usage: $0 https://ucm-instance [UCM_URL=...]"
 	exit 2
