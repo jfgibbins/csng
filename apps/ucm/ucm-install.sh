@@ -33,6 +33,12 @@ else
 	printf '%s\n' 'HTTPS_PORT=443' >> /etc/ucm/ucm.env
 fi
 
+if grep -q '^HTTP_PROTOCOL_PORT=' /etc/ucm/ucm.env; then
+	sed -i 's|^HTTP_PROTOCOL_PORT=.*$|HTTP_PROTOCOL_PORT=80|' /etc/ucm/ucm.env
+else
+	printf '%s\n' 'HTTP_PROTOCOL_PORT=80' >> /etc/ucm/ucm.env
+fi
+
 install -d -m 0755 /etc/systemd/system/ucm.service.d
 printf '%s\n' '[Service]' 'AmbientCapabilities=CAP_NET_BIND_SERVICE' > /etc/systemd/system/ucm.service.d/port.conf
 systemctl daemon-reload
