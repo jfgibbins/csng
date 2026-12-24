@@ -778,8 +778,8 @@ ucm_ca_external_issue() {
 	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
 	local i="${5:-0}" issuer_url="$6"
 	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" signing_index="$((i / 7))"
-	local issuer_name="${signing_args[signing_index]}" validity_years="${ca_args[i + 4]}"
+	local common_name="${ca_args[i]}" issuer_name="${signing_args[0]}"
+	local validity_years="${ca_args[i + 4]}"
 	local validity_days csr_file
 	local subject_detail csr upload csr_id issuer_id signed signed_ca_id signed_detail certificate detail
 	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
@@ -869,8 +869,8 @@ ucm_ca_cross_sign() {
 	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
 	local i="$5" issuer_url="$6"
 	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" signing_index="$((i / 7))"
-	local issuer_name="${signing_args[signing_index]}" validity_years="${ca_args[i + 4]}"
+	local common_name="${ca_args[i]}" issuer_name="${signing_args[0]}"
+	local validity_years="${ca_args[i + 4]}"
 	local validity_days subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_id cross_certificate
 	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
 		msg_error "Invalid validity years for intermediate CA $common_name: $validity_years"
