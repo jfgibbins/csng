@@ -179,9 +179,6 @@ ucm_crl_config_set()                 { ucm_api_post "$1" "/crl/$2/config" "$3"; 
 ucm_crl_delta_config_set()           { ucm_api_post "$1" "/crl/$2/delta-config" "$3"; }
 ucm_crl_delta_regenerate()           { ucm_api_post "$1" "/crl/$2/delta/regenerate" '{}'; }
 
-# Instance-wide OCSP response settings
-ucm_ocsp_settings_get()              { ucm_api_get "$1" "/settings/general"; }
-ucm_ocsp_settings_set()              { ucm_api_patch "$1" "/settings/general" "$2"; }
 ucm_ca_templates_list()              { ucm_api_get "$1" "/cas/$2/templates"; }
 ucm_ca_template_pin()                { ucm_api_post "$1" "/cas/$2/templates/$3/pin" "$4"; }
 ucm_ca_template_unpin()              { ucm_api_delete "$1" "/cas/$2/templates/$3/pin"; }
@@ -497,16 +494,6 @@ ucm_ca_aia_configure() {
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{aia_ca_issuers_enabled:true} + (if ($urls|length) == 0 then {} else {aia_ca_issuers_urls:$urls} end)')"
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
-}
-
-ucm_ocsp_configure() {
-	local base_url="$1" args_name="${2:-UCM_CA_OCSP_ARGS}"
-	local -n args="$args_name"
-	local validity_hours="${args[0]}" payload response
-
-	payload="$(jq -cn --argjson validity "$validity_hours" \
-		'{ocsp_response_validity_hours:$validity}')"
-	response="$(ucm_ocsp_settings_set "$base_url" "$payload")"
 }
 
 ucm_root_ca_ensure() {
