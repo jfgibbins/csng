@@ -91,6 +91,7 @@ ucm_picohsm_provider_init() {
 	else
 		msg_ok "Found existing UCM HSM provider: $UCM_PICOHSM_PROVIDER_NAME (ID $provider_id)"
 	fi
+	UCM_PICOHSM_PROVIDER_ID="$provider_id"
 
 	ucm_api_post "$base_url" "/hsm/providers/$provider_id/test" "$cookie_jar" '{}' >/dev/null || {
 		msg_error "PicoHSM provider test failed; keys were not synchronized"
@@ -105,54 +106,116 @@ ucm_picohsm_provider_init() {
 	msg_ok "PicoHSM keys synchronized"
 }
 
-#!/usr/bin/env bash
-# Root CA initialization for ucm01. Sourced after API login and HSM synchronization.
+# ------------------------------------------------------------------------------
+# HSM key operations
+# ------------------------------------------------------------------------------
 
-ucm_root_ca_init() {
-	local base_url="$1" cookie_jar="$2"
-	local keys cas key_id ca_id ca_detail payload common_name label
+ucm_hsm_key_find() {
+	local base_url="$1" cookie_jar="$2" provider_id="$3" label="$4"
+	local keys
 
-	keys="$(ucm_api_get "$base_url" "/hsm/keys" "$cookie_jar")" || return 1
+	keys="$(ucm_api_get "$base_url" "/hsm/keys?provider_id=$provider_id" "$cookie_jar")" || return 1
+	UCM_HSM_KEY_ID="$(jq -r --arg label "$label" \
+		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$keys")"
+	[[ -n "$UCM_HSM_KEY_ID" ]] || {
+		msg_error "HSM key not found: $label"
+		return 1
+	}
+}
+
+ucm_hsm_key_create() {
+	local base_url="$1" cookie_jar="$2" provider_id="$3"
+	local label="$4" algorithm="$5" payload response
+
+	payload="$(jq -cn --arg label "$label" --arg algorithm "$algorithm" \
+		'{label:$label,algorithm:$algorithm,purpose:"signing",extractable:false}')"
+	response="$(ucm_api_post "$base_url" "/hsm/providers/$provider_id/keys" "$cookie_jar" "$payload")" || {
+		msg_error "Could not create HSM signing key: $label"
+		return 1
+	}
+	UCM_HSM_KEY_ID="$(jq -r '.data.id // empty' <<< "$response")"
+	[[ -n "$UCM_HSM_KEY_ID" ]] || {
+		msg_error "UCM did not return the ID for HSM key: $label"
+		return 1
+	}
+	msg_ok "Created HSM signing key: $label (ID $UCM_HSM_KEY_ID)"
+}
+
+# ------------------------------------------------------------------------------
+# X.509 CA operations
+# ------------------------------------------------------------------------------
+
+ucm_ca_find() {
+	local base_url="$1" cookie_jar="$2" common_name="$3" ca_type="$4"
+	local cas
+
 	cas="$(ucm_api_get "$base_url" "/cas" "$cookie_jar")" || return 1
+	UCM_CA_ID="$(jq -r --arg cn "$common_name" --arg type "$ca_type" \
+		'first(.data[]? | select(.common_name == $cn and .type == $type) | .id) // empty' <<< "$cas")"
+}
 
-	for label in ca-root-signing-key-r1 ca-root-signing-key-r2; do
-		case "$label" in
-			ca-root-signing-key-r1) common_name="${UCM_ROOT_CA_R1_COMMON_NAME:-Root CA R1}" ;;
-			ca-root-signing-key-r2) common_name="${UCM_ROOT_CA_R2_COMMON_NAME:-Root CA R2}" ;;
-		esac
+ucm_ca_create() {
+	local base_url="$1" cookie_jar="$2" payload="$3" response
 
-		key_id="$(jq -r --arg label "$label" 'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$keys")"
-		[[ -n "$key_id" ]] || {
-			msg_error "PicoHSM signing key not found in UCM: $label"
-			return 1
-		}
+	response="$(ucm_api_post "$base_url" "/cas" "$cookie_jar" "$payload")" || {
+		msg_error "UCM CA creation request failed"
+		return 1
+	}
+	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
+	[[ -n "$UCM_CA_ID" ]] || {
+		msg_error "UCM did not return the new CA ID"
+		return 1
+	}
+}
 
-		ca_id="$(jq -r --arg name "$common_name" 'first(.data[]? | select(.is_root == true and .common_name == $name) | .id) // empty' <<< "$cas")"
-		if [[ -n "$ca_id" ]]; then
-			ca_detail="$(ucm_api_get "$base_url" "/cas/$ca_id" "$cookie_jar")" || return 1
-			jq -e --argjson key_id "$key_id" '.data.is_root == true and ((.data.hsm_key_id // .data.key_id) == $key_id)' <<< "$ca_detail" >/dev/null || {
-				msg_error "Existing root CA '$common_name' is not associated with expected HSM key $label; refusing to modify it"
-				return 1
-			}
-			msg_ok "Verified existing root CA: $common_name (ID $ca_id)"
-			continue
-		fi
+ucm_ca_get() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3"
+	ucm_api_get "$base_url" "/cas/$ca_id" "$cookie_jar"
+}
 
-		payload="$(jq -cn --arg name "$common_name" --argjson key_id "$key_id" '{commonName:$name,type:"root",hsm_key_id:$key_id}')"
-		ca_detail="$(ucm_api_post "$base_url" "/cas" "$cookie_jar" "$payload")" || {
-			msg_error "Could not create root CA: $common_name"
-			return 1
-		}
-		ca_id="$(jq -r '.data.id // empty' <<< "$ca_detail")"
-		[[ -n "$ca_id" ]] || {
-			msg_error "UCM did not return the ID for root CA: $common_name"
-			return 1
-		}
-		ca_detail="$(ucm_api_get "$base_url" "/cas/$ca_id" "$cookie_jar")" || return 1
-		jq -e --argjson key_id "$key_id" '.data.is_root == true and ((.data.hsm_key_id // .data.key_id) == $key_id) and (.data.certificate != null)' <<< "$ca_detail" >/dev/null || {
-			msg_error "Created root CA '$common_name' did not pass certificate/key association verification"
-			return 1
-		}
-		msg_ok "Created and verified root CA: $common_name (ID $ca_id)"
-	done
+ucm_ca_create_root() {
+	local base_url="$1" cookie_jar="$2" common_name="$3" hsm_key_id="$4"
+	local validity_years="$5" organization="$6" country="$7" state="$8" locality="$9"
+	local payload
+
+	payload="$(jq -cn \
+		--arg cn "$common_name" --arg org "$organization" --arg country "$country" \
+		--arg state "$state" --arg locality "$locality" \
+		--argjson key_id "$hsm_key_id" --argjson years "$validity_years" \
+		'{commonName:$cn,organization:$org,country:$country,state:$state,locality:$locality,
+		  hsm_key_id:$key_id,validityYears:$years,type:"root"}')"
+	ucm_ca_create "$base_url" "$cookie_jar" "$payload" || return 1
+	msg_ok "Created root CA: $common_name (ID $UCM_CA_ID)"
+}
+
+ucm_ca_verify_root() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" common_name="$4"
+	local detail
+
+	detail="$(ucm_ca_get "$base_url" "$cookie_jar" "$ca_id")" || return 1
+	jq -e --arg cn "$common_name" \
+		'.data.type == "root" and .data.common_name == $cn and .data.uses_hsm == true and .data.has_private_key == true' \
+		<<< "$detail" >/dev/null || {
+		msg_error "Root CA verification failed for '$common_name' (ID $ca_id)"
+		return 1
+	}
+	msg_ok "Verified HSM-backed root CA: $common_name (ID $ca_id)"
+}
+
+ucm_root_ca_ensure() {
+	local base_url="$1" cookie_jar="$2" provider_id="$3"
+	local name="$4" common_name="$5" key_label="$6" validity_years="$7"
+	local organization="$8" country="$9" state="${10}" locality="${11}"
+
+	ucm_hsm_key_find "$base_url" "$cookie_jar" "$provider_id" "$key_label" || return 1
+	local hsm_key_id="$UCM_HSM_KEY_ID"
+
+	ucm_ca_find "$base_url" "$cookie_jar" "$common_name" root || return 1
+	if [[ -z "$UCM_CA_ID" ]]; then
+		ucm_ca_create_root "$base_url" "$cookie_jar" "$common_name" "$hsm_key_id" \
+			"$validity_years" "$organization" "$country" "$state" "$locality" || return 1
+	else
+		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
+	fi
+	ucm_ca_verify_root "$base_url" "$cookie_jar" "$UCM_CA_ID" "$common_name"
 }
