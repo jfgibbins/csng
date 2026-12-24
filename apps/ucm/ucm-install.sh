@@ -1,7 +1,31 @@
 usermod --home /opt/ucm ucm
 
-INITIAL_ADMIN_PASSWORD="${CSNG_ADMIN_LONG_PASSWORD}"
-# HTTPS_PORT="443"
+if [[ -z "${CSNG_ADMIN_LONG_PASSWORD:-}" ]]; then
+	msg_error "CSNG_ADMIN_LONG_PASSWORD is empty; cannot provision the UCM administrator"
+	exit 1
+fi
+
+install -d -o root -g ucm -m 0750 /etc/ucm
+if [[ ! -f /etc/ucm/ucm.env ]]; then
+	install -o root -g ucm -m 0640 /dev/null /etc/ucm/ucm.env
+fi
+install -o ucm -g ucm -m 0600 /dev/null /etc/ucm/initial-admin-password
+printf '%s\n' "$CSNG_ADMIN_LONG_PASSWORD" > /etc/ucm/initial-admin-password
+
+if grep -q '^INITIAL_ADMIN_PASSWORD_FILE=' /etc/ucm/ucm.env; then
+	sed -i 's|^INITIAL_ADMIN_PASSWORD_FILE=.*$|INITIAL_ADMIN_PASSWORD_FILE=/etc/ucm/initial-admin-password|' /etc/ucm/ucm.env
+else
+	printf '%s\n' 'INITIAL_ADMIN_PASSWORD_FILE=/etc/ucm/initial-admin-password' >> /etc/ucm/ucm.env
+fi
+if grep -q '^HTTPS_PORT=' /etc/ucm/ucm.env; then
+	sed -i 's|^HTTPS_PORT=.*$|HTTPS_PORT=443|' /etc/ucm/ucm.env
+else
+	printf '%s\n' 'HTTPS_PORT=443' >> /etc/ucm/ucm.env
+fi
+
+install -d -m 0755 /etc/systemd/system/ucm.service.d
+printf '%s\n' '[Service]' 'AmbientCapabilities=CAP_NET_BIND_SERVICE' > /etc/systemd/system/ucm.service.d/port.conf
+systemctl daemon-reload
 
 msg_info "Installing UCM with PicoHSM SUNET PKCS#11 proxy access"
 # pkg_install curl ca-certificates
@@ -60,16 +84,5 @@ systemctl restart ucm
 
 msg_ok "Configured UCM with PicoHSM SUNET PKCS#11 proxy module"
 
-UCM_PASSWORD_FILE="/opt/ucm/data/initial-admin-password"
-for ((i = 0; i < 10; i++)); do
-	[[ -s "$UCM_PASSWORD_FILE" ]] && break
-	sleep 1
-done
-
-if [[ -s "$UCM_PASSWORD_FILE" ]]; then
-	UCM_PASSWORD="$(< "$UCM_PASSWORD_FILE")"
-	msg_custom "🔑" "${BL}" "Initial administrator password"
-	msg_custom "📋" "${GN}" "$UCM_PASSWORD"
-else
-	msg_custom "ℹ️" "${BL}" "Initial administrator password file not present (UCM may already be initialized)"
-fi
+sed -i '\|^INITIAL_ADMIN_PASSWORD_FILE=/etc/ucm/initial-admin-password$|d' /etc/ucm/ucm.env
+rm -f /etc/ucm/initial-admin-password
