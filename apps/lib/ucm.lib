@@ -1,5 +1,21 @@
 # UCM API helpers. Requires apps/lib/http.lib, curl and jq.
 
+# Default CA subject, CRL, and OCSP configuration
+: "${UCM_CA_ORGANIZATION:=}"
+: "${UCM_CA_COUNTRY:=GW}"
+: "${UCM_CA_STATE:=}"
+: "${UCM_CA_LOCALITY:=}"
+
+: "${UCM_ROOT_CA_CRL_VALIDITY_DAYS:=7}"
+: "${UCM_ROOT_CA_CRL_PUBLISH_INTERVAL_HOURS:=24}"
+: "${UCM_ROOT_CA_CRL_DIGEST:=}"
+: "${UCM_ROOT_CA_DELTA_CRL_ENABLED:=true}"
+: "${UCM_ROOT_CA_DELTA_CRL_INTERVAL:=4}"
+
+: "${UCM_OCSP_RESPONSE_VALIDITY_HOURS:=24}"
+: "${UCM_OCSP_RESPONDER_KEY_TYPE:=EC-P521}"
+: "${UCM_OCSP_RESPONDER_VALIDITY_DAYS:=365}"
+
 : "${UCM_API_PREFIX:=/api/v2}"
 
 # UCM authentication is tracked independently for each target instance.
