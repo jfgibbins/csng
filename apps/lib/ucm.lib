@@ -24,10 +24,6 @@ declare -ag UCM_CA_CDP_URLS
 declare -ag UCM_CA_OCSP_URLS
 declare -ag UCM_CA_AIA_URLS
 
-ucm_config_requirements() {
-	: "${UCM_URL:?UCM_URL is required}"
-	: "${UCM_HSM_PROVIDER_ID:?UCM_HSM_PROVIDER_ID is required}"
-}
 
 : "${UCM_API_PREFIX:=/api/v2}"
 
