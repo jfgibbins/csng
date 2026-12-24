@@ -731,57 +731,113 @@ ucm_ca_urls_json() {
 	printf '%s\n' "${urls[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 
+# Compare only fields declared by the caller. An empty URL array means retain
+# UCM's generated/default URL rather than replacing it.
+ucm_ca_publication_matches() {
+	local detail="$1" enabled_field="$2" urls_field="$3" url_field="$4" desired_urls="$5"
+	jq -e --arg enabled_field "$enabled_field" --arg urls_field "$urls_field" \
+		--arg url_field "$url_field" --argjson desired_urls "$desired_urls" '
+		.data[$enabled_field] == true and
+		(($desired_urls | length) == 0 or
+		 ((.data[$urls_field] // (if .data[$url_field] then [.data[$url_field]] else [] end))
+		  == $desired_urls))
+	' <<< "$detail" >/dev/null
+}
+
 ucm_ca_cdp_configure() {
 	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_CDP_URLS}"
-	local urls_json payload response
+	local urls_json detail payload
 
 	urls_json="$(ucm_ca_urls_json "$urls_name")"
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then return; fi
+	if ucm_ca_publication_matches "$detail" cdp_enabled cdp_urls cdp_url "$urls_json"; then
+		return 0
+	fi
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{cdp_enabled:true} + (if ($urls|length) == 0 then {} else {cdp_urls:$urls} end)')"
-	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
+	ucm_ca_update_api "$base_url" "$ca_id" "$payload" >/dev/null
 }
 
 ucm_ca_crl_configure() {
 	local base_url="$1" ca_id="$2" args_name="${3:-UCM_CA_CRL_ARGS}"
 	local -n args="$args_name"
 	local validity_days="${args[0]}" publish_interval_hours="${args[1]}" digest="${args[2]}"
-	local delta_enabled="${args[3]}" delta_interval="${args[4]}" payload response
+	local delta_enabled="${args[3]}" delta_interval="${args[4]}"
+	local detail schedule payload current_validity current_interval current_digest
+	local current_delta_enabled current_delta_interval
 
-	payload="$(jq -cn --argjson validity "$validity_days" \
-		--argjson interval "$publish_interval_hours" --arg digest "$digest" \
-		'{validity_days:$validity,publish_interval_hours:$interval} +
-		 (if $digest == "" then {} else {digest:$digest} end)')"
-	if ! response="$(ucm_crl_config_set "$base_url" "$ca_id" "$payload")"; then
-		return
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then return; fi
+	if ! schedule="$(ucm_crl_config_get "$base_url" "$ca_id")"; then return; fi
+	current_validity="$(jq -r '.data.crl_validity_days // 7' <<< "$schedule")"
+	current_interval="$(jq -r '.data.crl_publish_interval_hours // empty' <<< "$schedule")"
+	current_digest="$(jq -r '.data.crl_digest // empty' <<< "$schedule")"
+	current_delta_enabled="$(jq -r '.data.delta_crl_enabled // false' <<< "$detail")"
+	current_delta_interval="$(jq -r '.data.delta_crl_interval // 4' <<< "$detail")"
+
+	if [[ "$current_validity" != "$validity_days" ||
+	      "$current_interval" != "$publish_interval_hours" ||
+	      ( -n "$digest" && "$current_digest" != "$digest" ) ]]; then
+		payload="$(jq -cn --argjson validity "$validity_days" \
+			--argjson interval "$publish_interval_hours" --arg digest "$digest" \
+			'{validity_days:$validity,publish_interval_hours:$interval} +
+			 (if $digest == "" then {} else {digest:$digest} end)')"
+		if ! ucm_crl_config_set "$base_url" "$ca_id" "$payload" >/dev/null; then return; fi
 	fi
-	if ! response="$(ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}')"; then
-		return
+
+	# UCM exposes Auto-Regen as cdp_enabled on the CA detail.
+	if [[ "$(jq -r '.data.cdp_enabled // false' <<< "$detail")" != true ]]; then
+		if ! ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}' >/dev/null; then return; fi
 	fi
-	payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
-		'{enabled:$enabled,interval:$interval}')"
-	response="$(ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload")"
+
+	if [[ "$current_delta_enabled" != "$delta_enabled" ||
+	      "$current_delta_interval" != "$delta_interval" ]]; then
+		payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
+			'{enabled:$enabled,interval:$interval}')"
+		ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload" >/dev/null
+	fi
 }
 
 ucm_ca_crl_publish() {
 	local base_url="$1" ca_id="$2" args_name="${3:-UCM_CA_CRL_ARGS}"
 	local -n args="$args_name"
-	local response
-	if ! response="$(ucm_crl_regenerate "$base_url" "$ca_id")"; then
-		return
+	local crls record delta
+	local delta_enabled="${args[3]}"
+
+	# UCM's scheduler owns the publish cadence. This ensure function only
+	# creates a missing CRL or repairs one whose published schedule is due.
+	if ! crls="$(ucm_crls_list "$base_url")"; then return; fi
+	record="$(jq -c --arg ca_id "$ca_id" \
+		'first(.data[]? | select((.ca_id | tostring) == $ca_id)) // empty' <<< "$crls")"
+	if [[ -z "$record" ]] || jq -e '
+		def due: . != null and (try (fromdateiso8601 <= now) catch false);
+		(.next_update | due) or (.next_publish | due)
+	' <<< "$record" >/dev/null; then
+		if ! ucm_crl_regenerate "$base_url" "$ca_id" >/dev/null; then return; fi
+		if ! crls="$(ucm_crls_list "$base_url")"; then return; fi
+		record="$(jq -c --arg ca_id "$ca_id" \
+			'first(.data[]? | select((.ca_id | tostring) == $ca_id)) // empty' <<< "$crls")"
 	fi
-	if [[ "${args[3]}" == true ]]; then
-		response="$(ucm_crl_delta_regenerate "$base_url" "$ca_id")"
+
+	if [[ "$delta_enabled" == true ]]; then
+		delta="$(jq -c '.delta_crl // empty' <<< "$record")"
+		if [[ -z "$delta" ]]; then
+			ucm_crl_delta_regenerate "$base_url" "$ca_id" >/dev/null
+		fi
 	fi
 }
 
 ucm_ca_ocsp_configure() {
 	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_OCSP_URLS}"
-	local urls_json payload response
+	local urls_json detail payload
 
 	urls_json="$(ucm_ca_urls_json "$urls_name")"
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then return; fi
+	if ucm_ca_publication_matches "$detail" ocsp_enabled ocsp_urls ocsp_url "$urls_json"; then
+		return 0
+	fi
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{ocsp_enabled:true} + (if ($urls|length) == 0 then {} else {ocsp_urls:$urls} end)')"
-	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
+	ucm_ca_update_api "$base_url" "$ca_id" "$payload" >/dev/null
 }
 
 ucm_ca_ocsp_delegator_assign() {
@@ -798,14 +854,17 @@ ucm_ca_ocsp_delegator_clear() {
 
 ucm_ca_aia_configure() {
 	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_AIA_URLS}"
-	local urls_json payload response
+	local urls_json detail payload
 
 	urls_json="$(ucm_ca_urls_json "$urls_name")"
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then return; fi
+	if ucm_ca_publication_matches "$detail" aia_ca_issuers_enabled aia_ca_issuers_urls aia_ca_issuers_url "$urls_json"; then
+		return 0
+	fi
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{aia_ca_issuers_enabled:true} + (if ($urls|length) == 0 then {} else {aia_ca_issuers_urls:$urls} end)')"
-	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
+	ucm_ca_update_api "$base_url" "$ca_id" "$payload" >/dev/null
 }
-
 # Enable named protocol URLs on a CA. UCM makes this opt-in irreversible.
 ucm_ca_named_urls_ensure() {
 	local base_url="$1" ca_id="$2" named_urls="$3" payload response
