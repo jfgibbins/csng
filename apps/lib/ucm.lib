@@ -189,12 +189,12 @@ ucm_ca_create_root() {
 }
 
 ucm_ca_verify_root() {
-	local base_url="$1" cookie_jar="$2" ca_id="$3" common_name="$4"
+	local base_url="$1" cookie_jar="$2" ca_id="$3" common_name="$4" hsm_key_id="$5"
 	local detail
 
 	detail="$(ucm_ca_get "$base_url" "$cookie_jar" "$ca_id")" || return 1
-	jq -e --arg cn "$common_name" \
-		'.data.type == "root" and .data.common_name == $cn and .data.uses_hsm == true and .data.has_private_key == true' \
+	jq -e --arg cn "$common_name" --argjson key_id "$hsm_key_id" \
+		'.data.type == "root" and .data.common_name == $cn and .data.uses_hsm == true and .data.has_private_key == true and .data.hsm_key_id == $key_id' \
 		<<< "$detail" >/dev/null || {
 		msg_error "Root CA verification failed for '$common_name' (ID $ca_id)"
 		return 1
@@ -217,7 +217,7 @@ ucm_root_ca_ensure() {
 	else
 		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
 	fi
-	ucm_ca_verify_root "$base_url" "$cookie_jar" "$UCM_CA_ID" "$common_name"
+	ucm_ca_verify_root "$base_url" "$cookie_jar" "$UCM_CA_ID" "$common_name" "$hsm_key_id"
 }
 
 # ------------------------------------------------------------------------------
