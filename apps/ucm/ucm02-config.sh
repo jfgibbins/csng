@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # UCM02 intermediate CA request, issuance, ACME server, and client configuration.
 
-# ACME issuer and readiness defaults.
-: "${UCM_ACME_ISSUER_URL:=https://ucm02.greywolfe.org}"
-: "${UCM_ACME_WAIT_TIMEOUT:=600}"
-: "${UCM_ACME_WAIT_INTERVAL:=5}"
-: "${UCM_ACME_EMAIL:=}"
-
 # ACME server defaults to X1; domain entries independently select their issuer.
 declare -gA UCM_ACME_SERVER=(
 	[issuing_ca]="Greywolfe Intermediate CA X1"
