@@ -33,23 +33,31 @@ ucm02_config() {
 		hsm_key_id="$UCM_HSM_KEY_ID"
 	elif [[ "$UCM_INTERMEDIATE_CREATE_HSM_KEY" == true ]]; then
 		ucm_hsm_key_create "$base_url" "$provider_id" \
-			"$UCM_INTERMEDIATE_HSM_KEY_LABEL" "$UCM_INTERMEDIATE_HSM_KEY_ALGORITHM" || return 1
+			"$UCM_INTERMEDIATE_HSM_KEY_LABEL" "$UCM_INTERMEDIATE_HSM_KEY_ALGORITHM"; then
+			return 1
+		fi
 		hsm_key_id="$UCM_HSM_KEY_ID"
 	else
 		return 1
 	fi
 
-	ucm_ca_find "$base_url" "$UCM_INTERMEDIATE_CA_COMMON_NAME" external || return 1
+	if ! ucm_ca_find "$base_url" "$UCM_INTERMEDIATE_CA_COMMON_NAME" external; then
+		return 1
+	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
 		ucm_ca_create_external "$base_url" \
 			"$UCM_INTERMEDIATE_CA_COMMON_NAME" "$hsm_key_id" \
 			"$UCM_INTERMEDIATE_ORGANIZATION" "$UCM_INTERMEDIATE_COUNTRY" \
-			"$UCM_INTERMEDIATE_STATE" "$UCM_INTERMEDIATE_LOCALITY" || return 1
+			"$UCM_INTERMEDIATE_STATE" "$UCM_INTERMEDIATE_LOCALITY"; then
+			return 1
+		fi
 	else
 		msg_info "Found existing external CA request: $UCM_INTERMEDIATE_CA_COMMON_NAME (ID $UCM_CA_ID)"
 	fi
 
-	ca_detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")" || return 1
+	if ! ca_detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")"; then
+		return 1
+	fi
 	jq -e --arg cn "$UCM_INTERMEDIATE_CA_COMMON_NAME" --argjson key_id "$hsm_key_id" \
 		'.data.type == "external" and .data.common_name == $cn and .data.uses_hsm == true and .data.hsm_key_id == $key_id' \
 		<<< "$ca_detail" >/dev/null || {
@@ -62,7 +70,9 @@ ucm02_config() {
 		return 0
 	fi
 
-	csr="$(ucm_ca_get_csr "$base_url" "$UCM_CA_ID")" || return 1
+	if ! csr="$(ucm_ca_get_csr "$base_url" "$UCM_CA_ID")"; then
+		return 1
+	fi
 	[[ "$csr" == *"BEGIN CERTIFICATE REQUEST"* ]] || {
 		msg_error "UCM did not return a PEM CSR for '$UCM_INTERMEDIATE_CA_COMMON_NAME'"
 		return 1
@@ -74,7 +84,9 @@ ucm02_config() {
 	msg_ok "Intermediate CA CSR prepared: $UCM_INTERMEDIATE_CSR_FILE"
 }
 
-providers="$(ucm_hsm_providers_list "$UCM02_URL")" || return 1
+if ! providers="$(ucm_hsm_providers_list "$UCM02_URL")"; then
+	return 1
+fi
 UCM_HSM_PROVIDER_ID="$(jq -r --arg name "$UCM_HSM_PROVIDER_NAME" \
 	'first(.data[]? | select(.name == $name and .type == "pkcs11") | .id) // empty' <<< "$providers")"
 [[ -n "$UCM_HSM_PROVIDER_ID" ]] || {
