@@ -9,4 +9,15 @@ UCM_ROOT_CA=(
 )
 
 ucm_ocsp_configure "$UCM_URL"
-ucm_root_ca_ensure UCM_ROOT_CA
+
+for ((i = 0; i < ${#UCM_ROOT_CA[@]}; i += 7)); do
+	ucm_root_ca_ensure UCM_ROOT_CA "$i"
+	ca_id="$UCM_CA_ID"
+
+	ucm_ca_cdp_configure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_configure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_publish "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
+	ucm_ca_aia_configure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" "${UCM_ROOT_CA[i + 6]}"
+done
