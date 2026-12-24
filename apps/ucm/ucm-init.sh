@@ -76,9 +76,20 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 	msg_info "Configuring PicoHSM provider and synchronizing token keys"
 	ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
 
-	if [[ "${app:-}" == "ucm01" ]]; then
-		source /root/ucm/ucm01-config.sh
-		ucm01_config "$UCM_URL" "$COOKIE_JAR"
+	config_file="/root/ucm/${app}-config.sh"
+	config_function="${app}_config"
+	if [[ -f "$config_file" ]]; then
+		source "$config_file"
+		if declare -F "$config_function" >/dev/null; then
+			msg_info "Applying ${app} instance configuration"
+			"$config_function" "$UCM_URL" "$COOKIE_JAR" "$UCM_PICOHSM_PROVIDER_ID"
+		else
+			msg_error "UCM configuration function not found: $config_function"
+			return 1
+		fi
+	else
+		msg_error "UCM instance configuration not found: $config_file"
+		return 1
 	fi
 
 	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
