@@ -10,13 +10,13 @@ declare -gA UCM_ACME_SERVER=(
 
 # Local ACME domains are explicitly authorized and mapped to an issuing CA.
 declare -gA UCM_ACME_DOMAIN_UCM01=(
-	[domain]="ucm01.greywolfe.org"
+	[domain]="ucm01.greywolfe.gw"
 	[issuing_ca]="Greywolfe Intermediate CA X1"
 	[auto_approve]=true
 )
 
 declare -gA UCM_ACME_DOMAIN_UCM02=(
-	[domain]="ucm02.greywolfe.org"
+	[domain]="ucm02.greywolfe.gw"
 	[issuing_ca]="Greywolfe Intermediate CA X1"
 	[auto_approve]=true
 )
