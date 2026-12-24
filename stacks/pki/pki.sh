@@ -166,15 +166,15 @@ pki_configure_ucm02() {
 # Deploy in dependency order. PicoHSM's VM script waits for Cloud-Init and
 # token key generation to finish before returning.
 msg_info "Deploying PicoHSM"
-"${CSNG_ROOT}/deploy" picohsm
+# "${CSNG_ROOT}/deploy" picohsm
 
 # UCM01 must establish the root CAs before UCM02 requests its intermediates.
 msg_info "Deploying UCM01"
-"${CSNG_ROOT}/deploy" ucm01
+# "${CSNG_ROOT}/deploy" ucm01
 pki_configure_ucm01
 
 msg_info "Deploying UCM02"
-"${CSNG_ROOT}/deploy" ucm02
+# "${CSNG_ROOT}/deploy" ucm02
 pki_configure_ucm02
 
 msg_ok "Greywolfe PKI stack deployment completed"
