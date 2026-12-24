@@ -13,10 +13,7 @@ ucm_ocsp_configure "$UCM_URL" "${UCM_CA_OCSP_ARGS[0]}"
 
 for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 7)); do
 	ucm_root_ca_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" \
-		"${UCM_ROOT_CA_ARGS[i]}" "${UCM_ROOT_CA_ARGS[i + 1]}" \
-		"${UCM_ROOT_CA_ARGS[i + 2]}" "${UCM_ROOT_CA_ARGS[i + 3]}" \
-		"${UCM_ROOT_CA_ARGS[i + 4]}" "${UCM_SUBJECT_ARGS[0]}" \
-		"${UCM_SUBJECT_ARGS[1]}" "${UCM_SUBJECT_ARGS[2]}" "${UCM_SUBJECT_ARGS[3]}" \
+		"${UCM_ROOT_CA_ARGS[@]:i:5}" "${UCM_SUBJECT_ARGS[@]}" \
 		"${UCM_ROOT_CA_ARGS[i + 5]}"
 	ca_id="$UCM_CA_ID"
 
