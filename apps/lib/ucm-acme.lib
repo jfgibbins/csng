@@ -601,11 +601,15 @@ ucm_acme_client_account_ensure() {
 			return
 		}
 		payload="$(jq -cn --arg email "$email" '{email:$email}')"
-		if ! ucm_acme_client_account_register "$client_url" "$account_id" "$payload" >/dev/null; then
-			msg_error "Could not register ACME client account: $label"
-			return
+		if response="$(ucm_acme_client_account_register "$client_url" "$account_id" "$payload")"; then
+			msg_ok "Registered ACME client account: $label"
+		else
+			local register_status=$?
+			local register_detail
+			register_detail="$(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+			msg_error "Could not register ACME client account '$label' (HTTP response): ${register_detail:-empty response}"
+			return "$register_status"
 		fi
-		msg_ok "Registered ACME client account: $label"
 	fi
 
 	if ! ucm_acme_client_account_settings_ensure "$client_url" "$account_id" "$config_name"; then return; fi
