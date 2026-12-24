@@ -425,7 +425,7 @@ ucm_ca_ocsp_delegator_clear() {
 }
 
 ucm_ca_aia_configure() {
-	local base_url="$1" ca_id="$2" urls_json="${4:-[]}"
+	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
 	local payload
 
 	payload="$(jq -cn --argjson urls "$urls_json" \
