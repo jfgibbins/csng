@@ -45,7 +45,7 @@ for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 5)); do
 	if ! ucm_ca_cdp_configure "$UCM_URL" "$ca_id" "$cdp_urls_json"; then
 		return 1
 	fi
-	ucm_ca_crl_configure "$UCM_URL" "$ca_id" \
+	if ! ucm_ca_crl_configure "$UCM_URL" "$ca_id" \
 		"$UCM_ROOT_CA_CRL_VALIDITY_DAYS" "$UCM_ROOT_CA_CRL_PUBLISH_INTERVAL_HOURS" \
 		"$UCM_ROOT_CA_CRL_DIGEST" "$UCM_ROOT_CA_DELTA_CRL_ENABLED" \
 		"$UCM_ROOT_CA_DELTA_CRL_INTERVAL"; then
