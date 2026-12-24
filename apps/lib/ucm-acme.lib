@@ -42,6 +42,26 @@ ucm_acme_eab_credential_create()       { ucm_api_post "$1" "/acme/eab-credential
 ucm_acme_eab_credential_update()       { ucm_api_patch "$1" "/acme/eab-credentials/$2" "$3"; }
 ucm_acme_eab_credential_revoke()       { ucm_api_delete "$1" "/acme/eab-credentials/$2"; }
 
+# DNS providers and DNS-backed ACME domain mappings.
+ucm_acme_dns_providers_list()           { ucm_api_get "$1" "/dns-providers${2:-}"; }
+ucm_acme_dns_provider_types()           { ucm_api_get "$1" "/dns-providers/types"; }
+ucm_acme_dns_provider_get()             { ucm_api_get "$1" "/dns-providers/$2"; }
+ucm_acme_dns_provider_create()          { ucm_api_post "$1" "/dns-providers" "$2"; }
+ucm_acme_dns_provider_update()          { ucm_api_patch "$1" "/dns-providers/$2" "$3"; }
+ucm_acme_dns_provider_delete()          { ucm_api_delete "$1" "/dns-providers/$2"; }
+ucm_acme_dns_provider_test() {
+	local payload="${3:-}"
+	[[ -n "$payload" ]] || payload='{}'
+	ucm_api_post "$1" "/dns-providers/$2/test" "$payload"
+}
+ucm_acme_domains_list()                 { ucm_api_get "$1" "/acme/domains${2:-}"; }
+ucm_acme_domain_get()                   { ucm_api_get "$1" "/acme/domains/$2"; }
+ucm_acme_domain_create()                { ucm_api_post "$1" "/acme/domains" "$2"; }
+ucm_acme_domain_update()                { ucm_api_put "$1" "/acme/domains/$2" "$3"; }
+ucm_acme_domain_delete()                { ucm_api_delete "$1" "/acme/domains/$2"; }
+ucm_acme_domain_resolve()               { ucm_api_get "$1" "/acme/domains/resolve?domain=$2"; }
+ucm_acme_domain_test()                  { ucm_api_post "$1" "/acme/domains/test" "$2"; }
+
 # ---------------------------------------------------------------------------
 # ACME client API
 # ---------------------------------------------------------------------------
