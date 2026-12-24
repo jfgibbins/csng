@@ -376,12 +376,10 @@ ucm_ca_cdp_configure() {
 	local base_url="$1" cookie_jar="$2" ca_id="$3" urls_json="${4:-[]}"
 	local payload
 
-	if [[ "$urls_json" != '[]' ]]; then
-		payload="$(jq -cn --argjson urls "$urls_json" '{cdp_urls:$urls}')"
-		ucm_ca_update_api "$base_url" "$cookie_jar" "$ca_id" "$payload" || return 1
-	fi
+	payload="$(jq -cn --argjson urls "$urls_json" \
+		'{cdp_enabled:true} + (if ($urls|length) == 0 then {} else {cdp_urls:$urls} end)')"
+	ucm_ca_update_api "$base_url" "$cookie_jar" "$ca_id" "$payload"
 }
-
 ucm_ca_crl_configure() {
 	local base_url="$1" cookie_jar="$2" ca_id="$3"
 	local validity_days="$4" publish_interval_hours="$5" digest="$6"
