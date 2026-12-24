@@ -14,7 +14,7 @@ ucm_api_login() {
 	payload="$(jq -cn --arg username "$username" --arg password "$password" '{username:$username,password:$password}')"
 	if http_session_request POST "${base_url%/}${UCM_API_PREFIX}/auth/login/password" "$base_url" \
 		-H 'Content-Type: application/json' --data "$payload" \
-		--write-out '\\n%{http_code}' > "$response_file"; then
+		--write-out '\n%{http_code}' > "$response_file"; then
 		curl_status=0
 	else
 		curl_status=$?
@@ -44,7 +44,7 @@ ucm_api_login() {
 	fi
 	UCM_CSRF_TOKENS["$base_url"]="$(jq -r '.data.csrf_token // .csrf_token // .data.csrfToken // empty' "$response_file")"
 	if [[ -z "${UCM_CSRF_TOKENS[$base_url]}" ]]; then
-		UCM_CSRF_TOKENS["$base_url"]="$(awk 'BEGIN{FS="\\t"} $6=="csrf_token" {v=$7} END{print v}' "$cookie_jar")"
+		UCM_CSRF_TOKENS["$base_url"]="$(awk 'BEGIN{FS="\t"} $6=="csrf_token" {v=$7} END{print v}' "$cookie_jar")"
 	fi
 	rm -f "$response_file"
 	[[ -n "${UCM_CSRF_TOKENS[$base_url]}" ]] || {
