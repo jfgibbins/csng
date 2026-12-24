@@ -396,56 +396,56 @@ ucm_ca_verify_root() {
 
 ucm_ca_cdp_configure() {
 	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
-	local payload
+	local payload response
 
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{cdp_enabled:true} + (if ($urls|length) == 0 then {} else {cdp_urls:$urls} end)')"
-	ucm_ca_update_api "$base_url" "$ca_id" "$payload"
+	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 ucm_ca_crl_configure() {
 	local base_url="$1" ca_id="$2"
 	local validity_days="$3" publish_interval_hours="$4" digest="$5"
-	local delta_enabled="$6" delta_interval="$7" payload
+	local delta_enabled="$6" delta_interval="$7" payload response
 
 	payload="$(jq -cn --argjson validity "$validity_days" \
 		--argjson interval "$publish_interval_hours" --arg digest "$digest" \
 		'{validity_days:$validity,publish_interval_hours:$interval} +
 		 (if $digest == "" then {} else {digest:$digest} end)')"
-	if ! ucm_crl_config_set "$base_url" "$ca_id" "$payload"; then
+	if ! response="$(ucm_crl_config_set "$base_url" "$ca_id" "$payload")"; then
 		return 1
 	fi
-	if ! ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}'; then
+	if ! response="$(ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}')"; then
 		return 1
 	fi
 	payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
 		'{enabled:$enabled,interval:$interval}')"
-	ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload"
+	response="$(ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload")"
 }
 
 ucm_ca_crl_publish() {
-	local base_url="$1" ca_id="$2" delta_enabled="${3:-false}"
-	if ! ucm_crl_regenerate "$base_url" "$ca_id"; then
+	local base_url="$1" ca_id="$2" delta_enabled="${3:-false}" response
+	if ! response="$(ucm_crl_regenerate "$base_url" "$ca_id")"; then
 		return 1
 	fi
 	if [[ "$delta_enabled" == true ]]; then
-		ucm_crl_delta_regenerate "$base_url" "$ca_id"
+		response="$(ucm_crl_delta_regenerate "$base_url" "$ca_id")"
 	fi
 }
 
 ucm_ca_ocsp_configure() {
 	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
-	local payload
+	local payload response
 
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{ocsp_enabled:true} + (if ($urls|length) == 0 then {} else {ocsp_urls:$urls} end)')"
-	ucm_ca_update_api "$base_url" "$ca_id" "$payload"
+	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
 ucm_ca_ocsp_delegator_assign() {
-	local base_url="$1" ca_id="$2" certificate_id="$3" payload
+	local base_url="$1" ca_id="$2" certificate_id="$3" payload response
 
 	payload="$(jq -cn --argjson certificate_id "$certificate_id" '{certificate_id:$certificate_id}')"
-	ucm_ca_ocsp_responder_set "$base_url" "$ca_id" "$payload"
+	response="$(ucm_ca_ocsp_responder_set "$base_url" "$ca_id" "$payload")"
 }
 
 ucm_ca_ocsp_delegator_clear() {
@@ -455,20 +455,20 @@ ucm_ca_ocsp_delegator_clear() {
 
 ucm_ca_aia_configure() {
 	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
-	local payload
+	local payload response
 
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{aia_ca_issuers_enabled:true} + (if ($urls|length) == 0 then {} else {aia_ca_issuers_urls:$urls} end)')"
-	ucm_ca_update_api "$base_url" "$ca_id" "$payload"
+	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
 ucm_ocsp_configure() {
 	local base_url="$1" validity_hours="$2"
-	local payload
+	local payload response
 
 	payload="$(jq -cn --argjson validity "$validity_hours" \
 		'{ocsp_response_validity_hours:$validity}')"
-	ucm_ocsp_settings_set "$base_url" "$payload"
+	response="$(ucm_ocsp_settings_set "$base_url" "$payload")"
 }
 
 ucm_root_ca_ensure() {
