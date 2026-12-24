@@ -47,7 +47,9 @@ _http_tls_args() {
 # Session keys are hashed so URLs and other identifiers never become paths.
 http_session_init() {
     if [[ -z "${HTTP_SESSION_DIR:-}" ]]; then
-        HTTP_SESSION_DIR="$(mktemp -d "${TMPDIR:-/tmp}/csng-http-session.XXXXXX")" || return 1
+        if ! HTTP_SESSION_DIR="$(mktemp -d "${TMPDIR:-/tmp}/csng-http-session.XXXXXX")"; then
+            return 1
+        fi
         chmod 0700 "$HTTP_SESSION_DIR"
         export HTTP_SESSION_DIR
     fi
@@ -57,7 +59,9 @@ export -f http_session_init
 
 http_session_cookie_jar() {
     local session_key="$1" session_hash
-    http_session_init || return 1
+    if ! http_session_init; then
+        return 1
+    fi
     session_hash="$(printf '%s' "$session_key" | sha256sum)"
     session_hash="${session_hash%% *}"
     printf '%s/%s.cookies\n' "$HTTP_SESSION_DIR" "$session_hash"
@@ -67,7 +71,9 @@ export -f http_session_cookie_jar
 http_session_request() {
     local method="$1" url="$2" session_key="$3" cookie_jar
     shift 3
-    cookie_jar="$(http_session_cookie_jar "$session_key")" || return 1
+    if ! cookie_jar="$(http_session_cookie_jar "$session_key")"; then
+        return 1
+    fi
     [[ -f "$cookie_jar" ]] || { : > "$cookie_jar"; chmod 0600 "$cookie_jar"; }
     _http_request "$method" "$url" --cookie "$cookie_jar" --cookie-jar "$cookie_jar" "$@"
 }
