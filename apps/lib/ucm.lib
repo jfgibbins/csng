@@ -219,8 +219,9 @@ ucm_csr_import_file() {
 # Import fields default to UCM_CA_IMPORT_ARGS; the source is a file path.
 ucm_ca_import() {
 	local base_url="$1" source="$2" args_name="${3:-UCM_CA_IMPORT_ARGS}"
+	local display_name="${4:-}" 
 	local -n args="$args_name"
-	local name="${args[0]}" password="${args[1]}" import_key="${args[2]}"
+	local name="${display_name:-${args[0]:-CA certificate}}" password="${args[1]}" import_key="${args[2]}"
 	local update_existing="${args[3]}" cross_mode="${args[4]}" description="${args[5]}"
 	local response
 	local -a request_args=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}"
@@ -241,15 +242,15 @@ ucm_ca_import() {
 	[[ -n "$password" ]] && request_args+=(-F "password=$password")
 	[[ -n "$description" ]] && request_args+=(-F "description=$description")
 	if ! response="$(http_session_request POST "${base_url%/}${UCM_API_PREFIX}/cas/import" "$base_url" "${request_args[@]}")"; then
-		msg_error "UCM CA import failed: ${name:-$source}"
+		msg_error "UCM CA import failed: $name"
 		return
 	fi
 	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
 	UCM_CA_IMPORT_RESPONSE="$response"
 	if [[ -n "$UCM_CA_ID" ]]; then
-		msg_ok "Imported CA certificate: ${name:-$source} (ID $UCM_CA_ID)"
+		msg_ok "Imported CA certificate: $name (ID $UCM_CA_ID)"
 	else
-		msg_ok "UCM processed CA import: ${name:-$source}"
+		msg_ok "UCM processed CA import: $name"
 	fi
 }
 ucm_ca_export() {
@@ -971,7 +972,7 @@ ucm_ca_import_from_instance() {
 		msg_error "UCM did not return a PEM certificate for $common_name"
 		return
 	fi
-	if ! ucm_ca_import "$target_url" "$certificate" "$args_name"; then
+	if ! ucm_ca_import "$target_url" "$certificate" "$args_name" "$common_name"; then
 		return
 	fi
 	target_id="$UCM_CA_ID"
@@ -1072,7 +1073,10 @@ ucm_ca_attach_cross_certificate() {
 	}
 	payload="$(jq -cn --arg certificate "$pem" --argjson served "$served" \
 		'{certificate:$certificate,served:$served}')"
-	ucm_api_post "$base_url" "/cas/$subject_ca_id/cross-certificates" "$payload"
+	local response
+	if ! response="$(ucm_api_post "$base_url" "/cas/$subject_ca_id/cross-certificates" "$payload")"; then
+		return
+	fi
 }
 
 # ACME protocol subsystem.
