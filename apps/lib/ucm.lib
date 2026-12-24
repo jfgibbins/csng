@@ -3,7 +3,6 @@
 # Configuration contract:
 # Required after the application config is sourced:
 #   UCM_URL
-#   UCM_HSM_PROVIDER_ID
 # Optional settings and their defaults are declared below. Application-specific
 # values, including CA definitions, belong in the application's config file.
 
@@ -29,6 +28,7 @@ declare -ag UCM_CA_AIA_URLS
 
 # UCM authentication is tracked independently for each target instance.
 declare -gA UCM_CSRF_TOKENS=()
+declare -gA UCM_HSM_PROVIDER_IDS=()
 
 ucm_api_login() {
 	local base_url="$1" username="$2" password="$3"
@@ -275,15 +275,20 @@ ucm_hsm_provider_ensure() {
 
 # Resolve the configured UCM instance, authentication, and HSM provider.
 ucm_instance_prepare() {
-	local base_url="${1:-$UCM_URL}" providers
+	local base_url="${1:-$UCM_URL}"
 
 	if [[ -z "${UCM_CSRF_TOKENS[$base_url]:-}" ]]; then
-		ucm_api_login "$base_url" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" || return
+		ucm_api_login "$base_url" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
 	fi
-	if [[ -n "${UCM_HSM_PROVIDER_ID:-}" ]]; then
+}
+
+ucm_hsm_provider_resolve() {
+	local base_url="$1" providers
+	: "${UCM_HSM_PROVIDER_NAME:=PicoHSM mTLS Proxy}"
+	if [[ -n "${UCM_HSM_PROVIDER_IDS[$base_url]:-}" ]]; then
+		UCM_HSM_PROVIDER_ID="${UCM_HSM_PROVIDER_IDS[$base_url]}"
 		return 0
 	fi
-	: "${UCM_HSM_PROVIDER_NAME:=PicoHSM mTLS Proxy}"
 	if ! providers="$(ucm_hsm_providers_list "$base_url")"; then
 		return
 	fi
@@ -293,6 +298,7 @@ ucm_instance_prepare() {
 		msg_error "UCM HSM provider was not found: $UCM_HSM_PROVIDER_NAME"
 		return
 	}
+	UCM_HSM_PROVIDER_IDS["$base_url"]="$UCM_HSM_PROVIDER_ID"
 }
 
 ucm_hsm_key_find() {
@@ -304,22 +310,15 @@ ucm_hsm_key_find() {
 	fi
 	UCM_HSM_KEY_ID="$(jq -r --arg label "$label" \
 		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$keys")"
-	[[ -n "$UCM_HSM_KEY_ID" ]] || {
-		msg_error "HSM key not found: $label"
-		return
-	}
+	[[ -n "$UCM_HSM_KEY_ID" ]]
 }
 
 
 ucm_hsm_key_ensure() {
-	local base_url="$1" provider_id="$2" label="$3"
-	local create_key="$4" algorithm="$5"
+	local base_url="$1" provider_id="$2" label="$3" algorithm="$4"
 
 	if ucm_hsm_key_find "$base_url" "$provider_id" "$label"; then
 		return 0
-	fi
-	if [[ "$create_key" != true ]]; then
-		return
 	fi
 	ucm_hsm_key_create "$base_url" "$provider_id" "$label" "$algorithm"
 }
@@ -377,15 +376,16 @@ ucm_ca_get() {
 }
 
 ucm_ca_create_root() {
-	local base_url="$1" common_name="$2" hsm_key_id="$3"
-	local validity_years="$4" organization="$5" country="$6" state="$7" locality="$8"
-	local named_urls="${9:-false}" payload
+	local base_url="$1" common_name="$2" hsm_backed="$3" key_reference="$4"
+	local validity_years="$5" organization="$6" country="$7" state="$8" locality="$9"
+	local named_urls="${10:-false}" payload
 
 	payload="$(jq -cn \
 		--arg cn "$common_name" --arg org "$organization" --arg country "$country" \
 		--arg state "$state" --arg locality "$locality" --argjson named_urls "$named_urls" \
-		--argjson key_id "$hsm_key_id" --argjson years "$validity_years" \
-		'{commonName:$cn,country:$country,hsm_key_id:$key_id,validityYears:$years,type:"root",namedUrls:$named_urls} +
+		--arg key_reference "$key_reference" --argjson years "$validity_years" --argjson hsm_backed "$hsm_backed" \
+		'{commonName:$cn,country:$country,validityYears:$years,type:"root",namedUrls:$named_urls} +
+		 (if $hsm_backed then {hsm_key_id:($key_reference|tonumber)} else {keyAlgo:$key_reference} end) +
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
@@ -397,13 +397,15 @@ ucm_ca_create_root() {
 
 
 ucm_ca_create_external() {
-	local base_url="$1" common_name="$2" hsm_key_id="$3"
-	local organization="$4" country="$5" state="$6" locality="$7" payload
+	local base_url="$1" common_name="$2" hsm_backed="$3" key_reference="$4"
+	local organization="$5" country="$6" state="$7" locality="$8" payload
 
 	payload="$(jq -cn \
 		--arg cn "$common_name" --arg org "$organization" --arg country "$country" \
-		--arg state "$state" --arg locality "$locality" --argjson key_id "$hsm_key_id" \
-		'{commonName:$cn,country:$country,hsm_key_id:$key_id,type:"external"} +
+		--arg state "$state" --arg locality "$locality" --arg key_reference "$key_reference" \
+		--argjson hsm_backed "$hsm_backed" \
+		'{commonName:$cn,country:$country,type:"external"} +
+		 (if $hsm_backed then {hsm_key_id:($key_reference|tonumber)} else {keyAlgo:$key_reference} end) +
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
@@ -450,20 +452,27 @@ ucm_ca_csr_prepare() {
 	msg_ok "CA CSR prepared: $csr_file"
 }
 
-ucm_ca_verify_root() {
-	local base_url="$1" ca_id="$2" common_name="$3" hsm_key_id="$4"
-	local detail
+ucm_ca_verify() {
+	local base_url="$1" ca_id="$2" common_name="$3" ca_type="$4"
+	local hsm_backed="$5" key_reference="$6" detail
 
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
 		return
 	fi
-	jq -e --arg cn "$common_name" --argjson key_id "$hsm_key_id" \
-		'.data.type == "root" and .data.common_name == $cn and .data.uses_hsm == true and .data.has_private_key == true and .data.hsm_key_id == $key_id' \
+	jq -e --arg cn "$common_name" --arg type "$ca_type" --argjson hsm_backed "$hsm_backed" \
+		--arg key_reference "$key_reference" \
+		'.data.type == $type and .data.common_name == $cn and .data.has_private_key == true and
+		 .data.uses_hsm == $hsm_backed and
+		 (if $hsm_backed then (.data.hsm_key_id|tostring) == $key_reference else (.data.hsm_key_id == null) end)' \
 		<<< "$detail" >/dev/null || {
-		msg_error "Root CA verification failed for '$common_name' (ID $ca_id)"
+		msg_error "CA verification did not match the declared key backend for '$common_name' (ID $ca_id)"
 		return
 	}
-	msg_ok "Verified HSM-backed root CA: $common_name (ID $ca_id)"
+	if [[ "$hsm_backed" == true ]]; then
+		msg_ok "Verified HSM-backed $ca_type CA: $common_name (ID $ca_id)"
+	else
+		msg_ok "Verified database-backed $ca_type CA: $common_name (ID $ca_id)"
+	fi
 }
 
 # ------------------------------------------------------------------------------
@@ -551,73 +560,79 @@ ucm_ca_aia_configure() {
 }
 
 # Ensure a parent-signed CA and its signing key.
-# CA fields, in order: common name, HSM key label, create key, key algorithm.
+# CA fields: common name, HSM-backed boolean, HSM key label, key algorithm.
+# For database-backed CAs, key algorithm is sent to UCM as keyAlgo.
 # Subject fields default to UCM_SUBJECT_ARGS: organization, country, state, locality.
 ucm_ca_ensure() {
 	local ca_name="$1" base_url="${2:-$UCM_URL}" i="${3:-0}" subject_name="${4:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
-	local common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
-	local create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
-	local hsm_key_id detail
+	local common_name="${ca_args[i]}" hsm_backed="${ca_args[i + 1]}"
+	local key_label="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
+	local key_reference
 
 	if ! ucm_instance_prepare "$base_url"; then
 		return
 	fi
-	if ! ucm_hsm_key_ensure "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label" \
-		"$create_key" "$key_algorithm"; then
-		return
+	if [[ "$hsm_backed" == true ]]; then
+		if ! ucm_hsm_provider_resolve "$base_url"; then
+			return
+		fi
+		if ! ucm_hsm_key_ensure "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label" "$key_algorithm"; then
+			return
+		fi
+		key_reference="$UCM_HSM_KEY_ID"
+	else
+		key_reference="$key_algorithm"
 	fi
-	hsm_key_id="$UCM_HSM_KEY_ID"
 
 	if ! ucm_ca_find "$base_url" "$common_name" external; then
 		return
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
-		if ! ucm_ca_create_external "$base_url" "$common_name" "$hsm_key_id" "${subject_args[@]}"; then
+		if ! ucm_ca_create_external "$base_url" "$common_name" "$hsm_backed" "$key_reference" "${subject_args[@]}"; then
 			return
 		fi
 	else
 		msg_info "Found existing external CA request: $common_name (ID $UCM_CA_ID)"
 	fi
-
-	if ! detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")"; then
-		return
-	fi
-	jq -e --arg cn "$common_name" --argjson key_id "$hsm_key_id" \
-		'.data.type == "external" and .data.common_name == $cn and .data.uses_hsm == true and .data.hsm_key_id == $key_id' \
-		<<< "$detail" >/dev/null || {
-		msg_error "External CA verification failed for '$common_name' (ID $UCM_CA_ID)"
-		return
-	}
-	msg_ok "Verified HSM-backed external CA request: $common_name (ID $UCM_CA_ID)"
+	ucm_ca_verify "$base_url" "$UCM_CA_ID" "$common_name" external "$hsm_backed" "$key_reference"
 }
 
 ucm_root_ca_ensure() {
 	local ca_name="$1" i="${2:-0}" subject_name="${3:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
-	local common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
-	local create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
+	local common_name="${ca_args[i]}" hsm_backed="${ca_args[i + 1]}"
+	local key_label="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
 	local validity_years="${ca_args[i + 4]}" named_urls="${ca_args[i + 5]}"
-	local hsm_key_id
+	local key_reference
 
-	if ! ucm_hsm_key_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" "$key_label" \
-		"$create_key" "$key_algorithm"; then
+	if ! ucm_instance_prepare "$UCM_URL"; then
 		return
 	fi
-	hsm_key_id="$UCM_HSM_KEY_ID"
+	if [[ "$hsm_backed" == true ]]; then
+		if ! ucm_hsm_provider_resolve "$UCM_URL"; then
+			return
+		fi
+		if ! ucm_hsm_key_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" "$key_label" "$key_algorithm"; then
+			return
+		fi
+		key_reference="$UCM_HSM_KEY_ID"
+	else
+		key_reference="$key_algorithm"
+	fi
 
 	if ! ucm_ca_find "$UCM_URL" "$common_name" root; then
 		return
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
-		if ! ucm_ca_create_root "$UCM_URL" "$common_name" "$hsm_key_id" \
+		if ! ucm_ca_create_root "$UCM_URL" "$common_name" "$hsm_backed" "$key_reference" \
 			"$validity_years" "${subject_args[@]}" "$named_urls"; then
 			return
 		fi
 	else
 		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
 	fi
-	ucm_ca_verify_root "$UCM_URL" "$UCM_CA_ID" "$common_name" "$hsm_key_id"
+	ucm_ca_verify "$UCM_URL" "$UCM_CA_ID" "$common_name" root "$hsm_backed" "$key_reference"
 }
 # ------------------------------------------------------------------------------
 # CSR operations
