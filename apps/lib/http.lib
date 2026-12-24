@@ -60,7 +60,7 @@ http_session_cookie_jar() {
     http_session_init || return 1
     session_hash="$(printf '%s' "$session_key" | sha256sum)"
     session_hash="${session_hash%% *}"
-    printf '%s/%s.cookies\\n' "$HTTP_SESSION_DIR" "$session_hash"
+    printf '%s/%s.cookies\n' "$HTTP_SESSION_DIR" "$session_hash"
 }
 export -f http_session_cookie_jar
 
