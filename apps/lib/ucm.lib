@@ -841,7 +841,7 @@ ucm_ca_external_issue() {
 # to the original intermediate on the subject instance.
 ucm_ca_cross_sign() {
 	local subject_url="$1" subject_id="$2" issuer_url="$3" issuer_name="$4"
-	local validity_days="${5:-1825}" path_length="${6:-}" subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_certificate
+	local validity_days="${5:-1825}" path_length="${6:-}" subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_id cross_certificate
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
 	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then return; fi
 	certificate="$(jq -r '.data.pem // empty' <<< "$subject_detail")"
@@ -858,8 +858,10 @@ ucm_ca_cross_sign() {
 	if [[ -z "$issuer_id" ]]; then msg_error "Cross-signing root was not found on $issuer_url: $issuer_name"; return; fi
 	payload="$(jq -cn --argjson subject_ca_id "$issuer_subject_id" --argjson validity_days "$validity_days" --arg path_length "$path_length" '{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
 	if ! cross_sign="$(ucm_ca_cross_sign_api "$issuer_url" "$issuer_id" "$payload")"; then return; fi
-	cross_certificate="$(jq -r '.data.certificate // empty' <<< "$cross_sign")"
-	if [[ "$cross_certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then msg_error "UCM did not return the cross-signed certificate for $issuer_name"; return; fi
+	cross_id="$(jq -r '.data.id // empty' <<< "$cross_sign")"
+	if [[ -z "$cross_id" ]]; then msg_error "UCM did not return the cross-certificate ID for $issuer_name"; return; fi
+	if ! cross_certificate="$(ucm_ca_cross_certificate_export "$issuer_url" "$issuer_subject_id" "$cross_id" pem)"; then return; fi
+	if [[ "$cross_certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then msg_error "UCM did not return the exported cross-certificate for $issuer_name"; return; fi
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
 	ucm_ca_attach_cross_certificate "$subject_url" "$subject_id" "$cross_certificate" false
 	msg_ok "Attached cross-certificate for CA ID $subject_id, signed by $issuer_name"
