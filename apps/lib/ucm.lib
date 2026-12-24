@@ -219,3 +219,60 @@ ucm_root_ca_ensure() {
 	fi
 	ucm_ca_verify_root "$base_url" "$cookie_jar" "$UCM_CA_ID" "$common_name"
 }
+
+# ------------------------------------------------------------------------------
+# CSR operations
+# ------------------------------------------------------------------------------
+
+ucm_csr_upload() {
+	local base_url="$1" cookie_jar="$2" pem="$3" name="$4"
+	local payload
+
+	payload="$(jq -cn --arg pem "$pem" --arg name "$name" '{pem:$pem,name:$name}')"
+	ucm_api_post "$base_url" "/csrs/upload" "$cookie_jar" "$payload"
+}
+
+ucm_csr_sign() {
+	local base_url="$1" cookie_jar="$2" csr_id="$3" ca_id="$4" validity_days="$5"
+	local template_id="${6:-}" payload
+
+	payload="$(jq -cn --argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
+		--arg template_id "$template_id" \
+		'{ca_id:$ca_id,validity_days:$validity_days} + (if $template_id == "" then {} else {template_id:($template_id|tonumber)} end)')"
+	ucm_api_post "$base_url" "/csrs/$csr_id/sign" "$cookie_jar" "$payload"
+}
+
+# ------------------------------------------------------------------------------
+# External CA certificate and cross-sign operations
+# ------------------------------------------------------------------------------
+
+ucm_ca_install_certificate() {
+	local base_url="$1" cookie_jar="$2" ca_id="$3" pem="$4"
+	local payload
+
+	payload="$(jq -cn --arg pem "$pem" '{pem_content:$pem}')"
+	ucm_api_post "$base_url" "/cas/$ca_id/certificate" "$cookie_jar" "$payload"
+}
+
+ucm_ca_cross_sign() {
+	local base_url="$1" cookie_jar="$2" issuer_ca_id="$3" subject_ca_id="$4"
+	local validity_days="${5:-1825}" path_length="${6:-}" payload
+
+	payload="$(jq -cn --argjson subject_ca_id "$subject_ca_id" \
+		--argjson validity_days "$validity_days" --arg path_length "$path_length" \
+		'{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
+	ucm_api_post "$base_url" "/cas/$issuer_ca_id/cross-sign" "$cookie_jar" "$payload"
+}
+
+ucm_ca_attach_cross_certificate() {
+	local base_url="$1" cookie_jar="$2" subject_ca_id="$3" pem="$4"
+	local served="${5:-false}" payload
+
+	[[ "$served" == true || "$served" == false ]] || {
+		msg_error "Cross-certificate served value must be true or false"
+		return 2
+	}
+	payload="$(jq -cn --arg certificate "$pem" --argjson served "$served" \
+		'{certificate:$certificate,served:$served}')"
+	ucm_api_post "$base_url" "/cas/$subject_ca_id/cross-certificates" "$cookie_jar" "$payload"
+}
