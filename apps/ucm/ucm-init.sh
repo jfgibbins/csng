@@ -76,5 +76,10 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 	msg_info "Configuring PicoHSM provider and synchronizing token keys"
 	ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
 
+	if [[ "${app:-}" == "ucm01" ]]; then
+		source /root/ucm/ucm01-config.sh
+		ucm01_root_ca_init "$UCM_URL" "$COOKIE_JAR"
+	fi
+
 	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
 done
