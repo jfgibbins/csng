@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Initialize the PicoHSM provider and synchronize its keys into one UCM instance.
+# Initialize the PicoHSM provider and synchronize its keys into UCM instances.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,21 +75,4 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 	ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
 
 	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
-done
-
-# Per-instance temporary credentials are removed by the EXIT trap.
-#
-	COOKIE_JAR="$WORK_DIR/cookies"
-	LOGIN_RESPONSE="$WORK_DIR/login.json"
-	: > "$COOKIE_JAR"
-	chmod 0600 "$COOKIE_JAR"
-
-	msg_info "Authenticating to UCM at $UCM_URL"
-	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD" "$COOKIE_JAR" "$LOGIN_RESPONSE"
-
-	msg_info "Configuring PicoHSM provider and synchronizing token keys"
-	ucm_picohsm_provider_init "$UCM_URL" "$COOKIE_JAR" "$PROXY_MODULE" "$TOKEN_LABEL" "$HSM_USER_PIN"
-
-	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
-	rm -rf "$WORK_DIR"
 done
