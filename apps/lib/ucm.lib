@@ -499,7 +499,7 @@ ucm_ocsp_configure() {
 ucm_root_ca_ensure() {
 	local base_url="$1" provider_id="$2"
 	local common_name="$3" key_label="$4" create_key="$5" key_algorithm="$6"
-	local validity_years="$7" organization="$8" country="$9" state="${10}" locality="${11}" named_urls="${12:-false}"
+	local validity_years="$7" named_urls="${8:-false}"
 
 	if ! ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
 		"$create_key" "$key_algorithm"; then
@@ -512,7 +512,7 @@ ucm_root_ca_ensure() {
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
 		if ! ucm_ca_create_root "$base_url" "$common_name" "$hsm_key_id" \
-			"$validity_years" "$organization" "$country" "$state" "$locality" "$named_urls"; then
+			"$validity_years" "${UCM_SUBJECT_ARGS[@]}" "$named_urls"; then
 			return
 		fi
 	else
