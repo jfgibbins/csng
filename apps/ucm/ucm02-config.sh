@@ -47,33 +47,33 @@ UCM_INTERMEDIATE_X2=(
 UCM_INTERMEDIATE_ISSUER_URL="https://ucm01.greywolfe.gw"
 
 # Import UCM01's public root certificates into UCM02.
-ucm_ca_import_from_instance "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
-ucm_ca_import_from_instance "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
+ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
+ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
 
 # Greywolfe Intermediate CA X1 — issued by R1, cross-signed by R2.
 ucm_ca_ensure UCM_INTERMEDIATE_X1 "$UCM_URL"
 ca_id="$UCM_CA_ID"
-ucm_ca_csr_prepare "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1
-ucm_ca_external_issue "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
-ucm_ca_cross_sign "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
-ucm_ca_cdp_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_publish "$UCM_URL" "$ca_id"
-ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
-ucm_ca_aia_configure "$UCM_URL" "$ca_id"
+ucm_ca_csr_prepare_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1
+ucm_ca_external_issue_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
+ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
+ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1
 
 # Greywolfe Intermediate CA X2 — issued by R2, cross-signed by R1.
 ucm_ca_ensure UCM_INTERMEDIATE_X2 "$UCM_URL"
 ca_id="$UCM_CA_ID"
-ucm_ca_csr_prepare "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2
-ucm_ca_external_issue "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
-ucm_ca_cross_sign "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
-ucm_ca_cdp_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_configure "$UCM_URL" "$ca_id"
-ucm_ca_crl_publish "$UCM_URL" "$ca_id"
-ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
-ucm_ca_aia_configure "$UCM_URL" "$ca_id"
+ucm_ca_csr_prepare_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2
+ucm_ca_external_issue_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
+ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
+ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
 ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2
 
 # Configure UCM02's local ACME server after its issuing intermediates exist.
