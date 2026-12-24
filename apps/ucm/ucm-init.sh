@@ -2,20 +2,21 @@
 # Initialize the PicoHSM provider and synchronize its keys into UCM instances.
 set -euo pipefail
 
-# ==============================================================================
-# region DEFAULT CONFIGURATION
-# ==============================================================================
-
-: "${UCM_URL:="${app}.greywolfe.gw"}"
-
-# endregion
-# ==============================================================================
 
 if [[ -f /etc/ucm/ucm.env ]]; then
 	set -a
 	source /etc/ucm/ucm.env
 	set +a
 fi
+
+# ==============================================================================
+# region DEFAULT CONFIGURATION
+# ==============================================================================
+
+: "${UCM_URL:="https://${app}.greywolfe.gw"}"
+
+# endregion
+# ==============================================================================
 
 UCM_URLS=("$@")
 if (("${#UCM_URLS[@]}" == 0)) && [[ -n "${UCM_URL:-}" ]]; then
