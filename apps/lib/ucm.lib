@@ -154,6 +154,106 @@ ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$2/sign" "$3"; }
 # Certificate Authority API operations
 ucm_cas_list()                       { ucm_api_get "$1" "/cas${2:-}"; }
 ucm_ca_create_api()                  { ucm_api_post "$1" "/cas" "$2"; }
+
+# Certificate and HTTPS API operations.
+ucm_certificates_list()                { ucm_api_get "$1" "/certificates${2:-}"; }
+ucm_certificate_get()                  { ucm_api_get "$1" "/certificates/$2"; }
+ucm_certificate_issue_api()             { ucm_api_post "$1" "/certificates" "$2"; }
+ucm_https_certificate_info()            { ucm_api_get "$1" "/system/https/cert-info"; }
+ucm_https_certificate_apply()           { ucm_api_post "$1" "/system/https/apply" "$2"; }
+
+# Issue and bind a locally managed HTTPS certificate.
+# Config fields: domain, issuing_ca, optional issuing_ca_type, key_type,
+# validity_days and description. UCM generates and retains the private key.
+ucm_https_certificate_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local domain="${config[domain]}" ca_name="${config[issuing_ca]}"
+	local ca_type="${config[issuing_ca_type]:-intermediate}"
+	local key_type="${config[key_type]:-EC-P256}"
+	local validity_days="${config[validity_days]:-365}"
+	local description="${config[description]:-}"
+	local ca_id certificates certificate_id response detail cert_refid https_info bound_refid payload request_status
+
+	if [[ -z "$domain" || -z "$ca_name" ]]; then
+		msg_error "HTTPS certificate configuration requires domain and issuing_ca"
+		error_handler 1 "Invalid HTTPS certificate configuration"
+	fi
+	if ! ucm_instance_prepare "$base_url"; then
+		local prepare_status=$?
+		error_handler "$prepare_status" "Could not prepare UCM instance for HTTPS certificate issuance"
+	fi
+	if ! ucm_ca_find "$base_url" "$ca_name" "$ca_type"; then
+		local find_status=$?
+		error_handler "$find_status" "Could not find HTTPS issuing CA '$ca_name'"
+	fi
+	ca_id="$UCM_CA_ID"
+	if [[ -z "$ca_id" ]]; then
+		msg_error "HTTPS issuing CA '$ca_name' was not found on $base_url"
+		error_handler 1 "HTTPS issuing CA not found: $ca_name"
+	fi
+
+	if ! certificates="$(ucm_certificates_list "$base_url" "?search=$domain&ca_id=$ca_id&status=valid&source=manual&per_page=100")"; then
+		request_status=$?
+		error_handler "$request_status" "Could not list managed HTTPS certificates for $domain"
+	fi
+	certificate_id="$(jq -r --arg domain "$domain" '
+		first(.data[]? |
+			select(.common_name == $domain and
+			       (.san_dns // [] | index($domain)) != null and
+			       .has_private_key == true) | .id) // empty
+	' <<< "$certificates")"
+
+	if [[ -z "$certificate_id" ]]; then
+		payload="$(jq -cn --arg domain "$domain" --arg description "$description" \
+			--arg key_type "$key_type" --argjson ca_id "$ca_id" \
+			--argjson validity_days "$validity_days" \
+			'{ca_id:$ca_id,cert_type:"server",cn:$domain,san_dns:[$domain],
+			  key_type:$key_type,validity_days:$validity_days} +
+			 (if $description == "" then {} else {descr:$description} end)')"
+		if response="$(ucm_certificate_issue_api "$base_url" "$payload")"; then
+			certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
+		else
+			request_status=$?
+			msg_error "UCM rejected HTTPS certificate issuance for $domain: $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+			error_handler "$request_status" "HTTPS certificate issuance failed: $domain"
+		fi
+		if [[ -z "$certificate_id" ]]; then
+			msg_error "UCM did not return the issued HTTPS certificate ID for $domain"
+			error_handler 1 "HTTPS certificate ID missing: $domain"
+		fi
+		msg_ok "Issued UCM-managed HTTPS certificate: $domain (ID $certificate_id)"
+	else
+		msg_info "UCM-managed HTTPS certificate already exists: $domain (ID $certificate_id)"
+	fi
+
+	if ! detail="$(ucm_certificate_get "$base_url" "$certificate_id")"; then
+		request_status=$?
+		error_handler "$request_status" "Could not retrieve HTTPS certificate $certificate_id"
+	fi
+	cert_refid="$(jq -r '.data.refid // empty' <<< "$detail")"
+	if [[ -z "$cert_refid" ]]; then
+		msg_error "UCM did not return the reference for HTTPS certificate $certificate_id"
+		error_handler 1 "HTTPS certificate reference missing: $certificate_id"
+	fi
+	if ! https_info="$(ucm_https_certificate_info "$base_url")"; then
+		request_status=$?
+		error_handler "$request_status" "Could not read the HTTPS certificate binding"
+	fi
+	bound_refid="$(jq -r '.data.bound_certificate.refid // empty' <<< "$https_info")"
+	if [[ "$bound_refid" != "$cert_refid" ]]; then
+		payload="$(jq -cn --argjson cert_id "$certificate_id" '{cert_id:$cert_id}')"
+		if ! ucm_https_certificate_apply "$base_url" "$payload" >/dev/null; then
+			request_status=$?
+			msg_error "Could not bind HTTPS certificate $certificate_id to $domain"
+			error_handler "$request_status" "HTTPS certificate binding failed: $domain"
+		fi
+		msg_ok "Applied HTTPS certificate: $domain"
+	else
+		msg_info "HTTPS certificate is already bound: $domain"
+	fi
+	UCM_HTTPS_CERTIFICATE_ID="$certificate_id"
+}
 ucm_ca_get_api()                     { ucm_api_get "$1" "/cas/$2"; }
 ucm_ca_prefill()                     { ucm_api_post "$1" "/cas/prefill" "$2"; }
 ucm_ca_update_api()                  { ucm_api_patch "$1" "/cas/$2" "$3"; }
