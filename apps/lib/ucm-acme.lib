@@ -2,7 +2,7 @@
 # Requires apps/lib/ucm.lib to be loaded first.
 
 # Shared ACME issuer and readiness defaults. Instance configs may override these.
-# Internal UCM API/ACME endpoint; public certificate identities remain in the .org zone.
+# Internal UCM ACME issuer endpoint and internal .gw certificate identities.
 : "${UCM_ACME_ISSUER_URL:=https://ucm02.greywolfe.gw}"
 : "${UCM_ACME_WAIT_TIMEOUT:=300}"
 : "${UCM_ACME_WAIT_INTERVAL:=15}"
@@ -608,7 +608,7 @@ ucm_acme_client_account_ensure() {
 			local register_detail
 			register_detail="$(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
 			msg_error "Could not register ACME client account '$label' (HTTP response): ${register_detail:-empty response}"
-			return "$register_status"
+			error_handler "$register_status" "ACME client account registration failed: $label"
 		fi
 	fi
 
