@@ -12,6 +12,18 @@ UCM_INTERMEDIATE_STATE="${UCM_INTERMEDIATE_STATE:-}"
 UCM_INTERMEDIATE_LOCALITY="${UCM_INTERMEDIATE_LOCALITY:-}"
 UCM_INTERMEDIATE_CSR_FILE="/root/ucm/requests/ucm02-intermediate.csr.pem"
 
+: "${UCM01_URL:?UCM01_URL must identify the root CA UCM instance}"
+: "${UCM02_URL:=${UCM_URL:-}}"
+: "${UCM02_URL:?UCM02_URL must identify the intermediate CA UCM instance}"
+
+# Keep both authenticated sessions available throughout this configuration.
+if [[ -z "${UCM_CSRF_TOKENS[$UCM01_URL]:-}" ]]; then
+	ucm_api_login "$UCM01_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
+fi
+if [[ -z "${UCM_CSRF_TOKENS[$UCM02_URL]:-}" ]]; then
+	ucm_api_login "$UCM02_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
+fi
+
 ucm02_config() {
 	local base_url="$1" provider_id="$2"
 	local hsm_key_id ca_detail csr
@@ -62,4 +74,4 @@ ucm02_config() {
 	msg_ok "Intermediate CA CSR prepared: $UCM_INTERMEDIATE_CSR_FILE"
 }
 
-ucm02_config "$UCM_URL" "$UCM_HSM_PROVIDER_ID"
+ucm02_config "$UCM02_URL" "$UCM_HSM_PROVIDER_ID"
