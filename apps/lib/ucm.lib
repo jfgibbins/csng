@@ -399,8 +399,9 @@ ucm_ca_crl_configure() {
 }
 
 ucm_ca_crl_publish() {
-	local base_url="$1" cookie_jar="$2" ca_id="$3"
-	ucm_crl_regenerate "$base_url" "$cookie_jar" "$ca_id"
+	local base_url="$1" cookie_jar="$2" ca_id="$3" delta_enabled="${4:-false}"
+	ucm_crl_regenerate "$base_url" "$cookie_jar" "$ca_id" || return 1
+	[[ "$delta_enabled" == true ]] && ucm_crl_delta_regenerate "$base_url" "$cookie_jar" "$ca_id"
 }
 
 ucm_ca_ocsp_configure() {
