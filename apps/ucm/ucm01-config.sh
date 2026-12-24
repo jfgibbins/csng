@@ -13,8 +13,7 @@ ucm_ocsp_configure "$UCM_URL" "${UCM_CA_OCSP_ARGS[0]}"
 
 for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 7)); do
 	ucm_root_ca_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" \
-		"${UCM_ROOT_CA_ARGS[@]:i:5}" "${UCM_SUBJECT_ARGS[@]}" \
-		"${UCM_ROOT_CA_ARGS[i + 5]}"
+		"${UCM_ROOT_CA_ARGS[@]:i:5}" "${UCM_ROOT_CA_ARGS[i + 5]}"
 	ca_id="$UCM_CA_ID"
 
 	cdp_urls_json="$(printf '%s\\n' "${UCM_CA_CDP_URLS[@]}" | jq -Rsc 'split("\\n") | map(select(length > 0))')"
