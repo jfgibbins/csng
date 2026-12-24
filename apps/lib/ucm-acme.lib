@@ -276,6 +276,60 @@ ucm_acme_client_account_settings_ensure() {
 	msg_ok "Reconciled ACME client account settings: $account_id"
 }
 
+# Reconcile optional ACME server issuance policy independently of the
+# listener/default-CA settings. profiles_json is a JSON object string.
+ucm_acme_server_policy_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n config="$config_name"
+	local current current_data desired patch
+	local profiles_json="${config[profiles_json]:-}"
+	local default_profile_set=false default_digest_set=false
+	local caa_enforce_set=false caa_identifiers_set=false allow_private_ips_set=false
+	local revoke_on_renewal_set=false
+
+	[[ -n "${config[default_profile]+x}" ]] && default_profile_set=true
+	[[ -n "${config[default_digest]+x}" ]] && default_digest_set=true
+	[[ -n "${config[caa_enforce]+x}" ]] && caa_enforce_set=true
+	[[ -n "${config[caa_identifiers]+x}" ]] && caa_identifiers_set=true
+	[[ -n "${config[allow_private_ips]+x}" ]] && allow_private_ips_set=true
+	[[ -n "${config[revoke_on_renewal]+x}" ]] && revoke_on_renewal_set=true
+
+	if [[ -n "$profiles_json" ]] && ! jq -e 'type == "object"' <<< "$profiles_json" >/dev/null; then
+		msg_error "ACME profiles_json must be a JSON object"
+		return
+	fi
+	if ! current="$(ucm_acme_server_settings_get "$base_url")"; then return; fi
+	desired="$(jq -cn \
+		--arg profiles "$profiles_json" \
+		--arg default_profile "${config[default_profile]:-}" --arg default_profile_set "$default_profile_set" \
+		--arg default_digest "${config[default_digest]:-}" --arg default_digest_set "$default_digest_set" \
+		--arg caa_enforce "${config[caa_enforce]:-}" --arg caa_enforce_set "$caa_enforce_set" \
+		--arg caa_identifiers "${config[caa_identifiers]:-}" --arg caa_identifiers_set "$caa_identifiers_set" \
+		--arg allow_private_ips "${config[allow_private_ips]:-}" --arg allow_private_ips_set "$allow_private_ips_set" \
+		--arg revoke_on_renewal "${config[revoke_on_renewal]:-}" --arg revoke_on_renewal_set "$revoke_on_renewal_set" \
+		'{} +
+		 (if $profiles == "" then {} else {profiles:($profiles|fromjson)} end) +
+		 (if $default_profile_set == "true" then {default_profile:$default_profile} else {} end) +
+		 (if $default_digest_set == "true" then {default_digest:$default_digest} else {} end) +
+		 (if $caa_enforce_set == "true" then {caa_enforce:($caa_enforce == "true")} else {} end) +
+		 (if $caa_identifiers_set == "true" then {caa_identifiers:$caa_identifiers} else {} end) +
+		 (if $allow_private_ips_set == "true" then {allow_private_ips:($allow_private_ips == "true")} else {} end) +
+		 (if $revoke_on_renewal_set == "true" then {revoke_on_renewal:($revoke_on_renewal == "true")} else {} end)')"
+	if [[ "$desired" == '{}' ]]; then return 0; fi
+	current_data="$(jq -c '.data // {}' <<< "$current")"
+	patch="$(jq -cn --argjson current "$current_data" --argjson desired "$desired" \
+		'$desired | with_entries(select($current[.key] != .value))')"
+	if [[ "$patch" == '{}' ]]; then
+		msg_info "ACME server issuance policy already matches configuration"
+		return 0
+	fi
+	if ! ucm_acme_server_settings_update "$base_url" "$patch" >/dev/null; then
+		msg_error "Could not reconcile ACME server issuance policy"
+		return
+	fi
+	msg_ok "Reconciled ACME server issuance policy"
+}
+
 # ---------------------------------------------------------------------------
 # ACME client account reconciliation
 # ---------------------------------------------------------------------------
