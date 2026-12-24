@@ -177,10 +177,6 @@ ucm_ca_export() {
 	local base_url="$1" ca_id="$2" format="$3"
 	ucm_api_get "$base_url" "/cas/$ca_id/export?format=$format"
 }
-ucm_ca_export_options() {
-	ucm_api_post "$1" "/cas/$2/export" "$3"
-}
-
 # Additional CA management and cross-certificate API operations
 ucm_ca_export_options()              { ucm_api_post "$1" "/cas/$2/export" "$3"; }
 ucm_ca_cabf_preflight()              { ucm_api_get "$1" "/cas/$2/cabf-preflight"; }
@@ -408,7 +404,7 @@ ucm_ca_crl_publish() {
 }
 
 ucm_ca_ocsp_configure() {
-	local base_url="$1" ca_id="$2" urls_json="${4:-[]}"
+	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
 	local payload
 
 	payload="$(jq -cn --argjson urls "$urls_json" \
