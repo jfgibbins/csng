@@ -8,8 +8,6 @@ UCM_ROOT_CA=(
 	"Greywolfe Root CA R2" "Greywolfe Root CA R2" false "EC-P521" 30 true "ocsp-r2.greywolfe.gw"
 )
 
-ucm_ocsp_configure "$UCM_URL"
-
 for ((i = 0; i < ${#UCM_ROOT_CA[@]}; i += 7)); do
 	ucm_root_ca_ensure UCM_ROOT_CA "$i"
 	ca_id="$UCM_CA_ID"
