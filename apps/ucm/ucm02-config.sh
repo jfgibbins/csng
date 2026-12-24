@@ -74,4 +74,12 @@ ucm02_config() {
 	msg_ok "Intermediate CA CSR prepared: $UCM_INTERMEDIATE_CSR_FILE"
 }
 
+providers="$(ucm_hsm_providers_list "$UCM02_URL")" || return 1
+UCM_HSM_PROVIDER_ID="$(jq -r --arg name "$UCM_HSM_PROVIDER_NAME" \
+	'first(.data[]? | select(.name == $name and .type == "pkcs11") | .id) // empty' <<< "$providers")"
+[[ -n "$UCM_HSM_PROVIDER_ID" ]] || {
+	msg_error "PicoHSM provider was not found on UCM02"
+	return 1
+}
+
 ucm02_config "$UCM02_URL" "$UCM_HSM_PROVIDER_ID"
