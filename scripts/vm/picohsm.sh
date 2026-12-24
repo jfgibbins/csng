@@ -144,7 +144,29 @@ virt-customize -q -a "$FILE" \
 		[Install]
 		WantedBy=multi-user.target
 		EOF
-		systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service'
+		cat > /etc/systemd/system/stunnel-pkcs11-proxy-restart.service <<-EOF
+		[Unit]
+		Description=Restart PKCS#11 Stunnel after configuration or PSK changes
+
+		[Service]
+		Type=oneshot
+		ExecStart=/usr/bin/systemctl restart stunnel@pkcs11-proxy.service
+		EOF
+		cat > /etc/systemd/system/stunnel-pkcs11-proxy.path <<-EOF
+		[Unit]
+		Description=Watch PKCS#11 Stunnel configuration and PSK
+
+		[Path]
+		PathChanged=/etc/stunnel/pkcs11-proxy.conf
+		PathChanged=/etc/stunnel/pkcs11-proxy.psk
+		Unit=stunnel-pkcs11-proxy-restart.service
+
+		[Install]
+		WantedBy=multi-user.target
+		EOF
+		systemctl daemon-reload
+		systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service
+		systemctl enable --now stunnel-pkcs11-proxy.path'
 
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
