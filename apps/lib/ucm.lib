@@ -201,7 +201,7 @@ ucm_https_certificate_ensure() {
 
 	# API-created certificates use source=api; ensure that source is
 	# selected in UCM's native automatic renewal scheduler.
-	if certificates="$(ucm_certificates_list "$base_url" "?search=$domain&ca_id=$ca_id&source=api&per_page=100")"; then
+	if certificates="$(ucm_certificates_list "$base_url" "?search=$domain&ca_id=$ca_id&per_page=100")"; then
 		:
 	else
 		request_status=$?
