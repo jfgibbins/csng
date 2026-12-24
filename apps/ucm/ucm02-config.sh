@@ -19,13 +19,13 @@ for ((i = 0; i < ${#UCM_INTERMEDIATE_CA[@]}; i += 10)); do
 	ucm_ca_ensure UCM_INTERMEDIATE_CA "$UCM_URL" "$i" UCM_INTERMEDIATE_SUBJECT_ARGS
 	ca_id="$UCM_CA_ID"
 
+	ucm_ca_csr_prepare "$UCM_URL" "$ca_id" "${UCM_INTERMEDIATE_CA[i]}" "${UCM_INTERMEDIATE_CA[i + 9]}"
+	ucm_ca_external_issue UCM_INTERMEDIATE_CA "$i" "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL"
+
 	ucm_ca_cdp_configure "$UCM_URL" "$ca_id"
 	ucm_ca_crl_configure "$UCM_URL" "$ca_id"
 	ucm_ca_crl_publish "$UCM_URL" "$ca_id"
 	ucm_ca_ocsp_configure "$UCM_URL" "$ca_id"
 	ucm_ca_aia_configure "$UCM_URL" "$ca_id"
 	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" "${UCM_INTERMEDIATE_CA[i + 6]}"
-
-	ucm_ca_csr_prepare "$UCM_URL" "$ca_id" "${UCM_INTERMEDIATE_CA[i]}" "${UCM_INTERMEDIATE_CA[i + 9]}"
-	ucm_ca_external_issue UCM_INTERMEDIATE_CA "$i" "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL"
 done
