@@ -757,6 +757,13 @@ ucm_ca_external_issue() {
 	if ! ucm_instance_prepare "$subject_url"; then
 		return
 	fi
+	if ! ucm_ca_find "$subject_url" "$common_name" external; then
+		return
+	fi
+	if [[ -z "$UCM_CA_ID" ]]; then
+		msg_error "Pending external CA was not found on $subject_url: $common_name"
+		return
+	fi
 	if ! detail="$(ucm_ca_install_certificate "$subject_url" "$UCM_CA_ID" "$certificate")"; then
 		return
 	fi
