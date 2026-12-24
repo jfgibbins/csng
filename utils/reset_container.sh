@@ -7,4 +7,4 @@ for id in "$@"; do
 	done
 done
 
-deploy -d "$@"
+deploy "$@"
