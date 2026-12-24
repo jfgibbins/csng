@@ -7,7 +7,7 @@ declare -gA UCM_HTTPS_CERTIFICATE_UCM01=(
 	[issuing_ca]="Greywolfe Root CA R1"
 	[issuing_ca_type]="root"
 	[key_type]="EC"
-	[key_size]="521"
+	[key_size]="384"
 	[validity_days]=365
 )
 
