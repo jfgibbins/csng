@@ -62,4 +62,4 @@ ucm02_config() {
 	msg_ok "Intermediate CA CSR prepared: $UCM_INTERMEDIATE_CSR_FILE"
 }
 
-ucm02_config "$UCM_URL" "$COOKIE_JAR" "$UCM_PICOHSM_PROVIDER_ID"
+ucm02_config "$UCM_URL" "$COOKIE_JAR" "$UCM_HSM_PROVIDER_ID"
