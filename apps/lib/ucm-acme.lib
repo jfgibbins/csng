@@ -19,6 +19,21 @@ ucm_acme_server_orders_list()          { ucm_api_get "$1" "/acme/orders${2:-}"; 
 ucm_acme_server_order_get()            { ucm_api_get "$1" "/acme/orders/$2"; }
 ucm_acme_server_order_delete()         { ucm_api_delete "$1" "/acme/orders/$2"; }
 ucm_acme_server_orders_purge()         { ucm_api_post "$1" "/acme/orders/purge" '{}'; }
+
+# Set UCM_ACME_SERVER_ACCOUNT_EXISTS after checking every page of the local account list.
+ucm_acme_server_account_exists() {
+	local base_url="$1" account_id="$2" page=1 total=1 accounts
+	UCM_ACME_SERVER_ACCOUNT_EXISTS=false
+	while (( (page - 1) * 100 < total )); do
+		if ! accounts="$(ucm_acme_server_accounts_list "$base_url" "?page=$page&per_page=100")"; then return; fi
+		if jq -e --arg id "$account_id" '.data[]? | select(.account_id == $id)' <<< "$accounts" >/dev/null; then
+			UCM_ACME_SERVER_ACCOUNT_EXISTS=true
+			return 0
+		fi
+		total="$(jq -r '.meta.total // 0' <<< "$accounts")"
+		((page += 1))
+	done
+}
 ucm_acme_eab_required_get()            { ucm_api_get "$1" "/acme/eab-required"; }
 ucm_acme_eab_required_set()            { ucm_api_put "$1" "/acme/eab-required" "$2"; }
 ucm_acme_eab_credentials_list()        { ucm_api_get "$1" "/acme/eab-credentials${2:-}"; }
@@ -46,7 +61,11 @@ ucm_acme_client_order_get()            { ucm_api_get "$1" "/acme/client/orders/$
 ucm_acme_client_order_request()        { ucm_api_post "$1" "/acme/client/request" "$2"; }
 ucm_acme_client_order_preflight()      { ucm_api_post "$1" "/acme/client/preflight" "$2"; }
 ucm_acme_client_order_update()         { ucm_api_patch "$1" "/acme/client/orders/$2" "$3"; }
-ucm_acme_client_order_verify()         { ucm_api_post "$1" "/acme/client/orders/$2/verify" "${3:-{}}"; }
+ucm_acme_client_order_verify() {
+	local payload="${3:-}"
+	[[ -n "$payload" ]] || payload='{}'
+	ucm_api_post "$1" "/acme/client/orders/$2/verify" "$payload"
+}
 ucm_acme_client_order_status()         { ucm_api_get "$1" "/acme/client/orders/$2/status"; }
 ucm_acme_client_order_finalize()       { ucm_api_post "$1" "/acme/client/orders/$2/finalize" '{}'; }
 ucm_acme_client_order_delete()         { ucm_api_delete "$1" "/acme/client/orders/$2"; }
@@ -165,9 +184,8 @@ ucm_acme_client_account_ensure() {
 	local directory_url="${config[directory_url]:-}"
 	local email="${config[email]}" account_algorithm="${config[account_key_algorithm]:-ES256}"
 	local default_account="${config[default]:-false}" domain="${domain_config[domain]}"
-	local accounts account_id account_detail account_url server_accounts server_account_id
+	local accounts account_id account_detail account_url server_account_id existing_email
 	local eab_payload eab_response eab_id eab_kid eab_hmac payload response register_needed=true
-	local directory_status
 
 	[[ -n "$directory_url" ]] || directory_url="${issuer_url%/}/acme/directory"
 	if [[ -z "$label" || -z "$email" || -z "$domain" ]]; then
@@ -179,8 +197,7 @@ ucm_acme_client_account_ensure() {
 		return
 	fi
 	if ! ucm_instance_prepare "$client_url"; then return; fi
-	if ! ucm_acme_client_accounts_list "$client_url" > /dev/null; then return; fi
-	accounts="$(ucm_acme_client_accounts_list "$client_url")" || return
+	if ! accounts="$(ucm_acme_client_accounts_list "$client_url")"; then return; fi
 	account_id="$(jq -r --arg label "$label" 		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$accounts")"
 
 	if [[ -n "$account_id" ]]; then
@@ -189,12 +206,20 @@ ucm_acme_client_account_ensure() {
 			msg_error "ACME account '$label' already exists with a different directory URL"
 			return
 		fi
+		existing_email="$(jq -r '.data.email // empty' <<< "$account_detail")"
+		if [[ "$existing_email" != "$email" ]]; then
+			payload="$(jq -cn --arg email "$email" '{email:$email}')"
+			if ! ucm_acme_client_account_update "$client_url" "$account_id" "$payload" >/dev/null; then
+				msg_error "Could not update contact email for ACME client account: $label"
+				return
+			fi
+		fi
 		account_url="$(jq -r '.data.account_url // empty' <<< "$account_detail")"
 		if [[ -n "$account_url" ]]; then
 			server_account_id="${account_url##*/}"
 			if ! ucm_instance_prepare "$issuer_url"; then return; fi
-			if ! server_accounts="$(ucm_acme_server_accounts_list "$issuer_url" "?page=1&per_page=100")"; then return; fi
-			if jq -e --arg id "$server_account_id" 				'.data[]? | select(.account_id == $id)' <<< "$server_accounts" >/dev/null; then
+			if ! ucm_acme_server_account_exists "$issuer_url" "$server_account_id"; then return; fi
+			if [[ "$UCM_ACME_SERVER_ACCOUNT_EXISTS" == true ]]; then
 				register_needed=false
 			fi
 		fi
@@ -317,7 +342,12 @@ ucm_acme_https_certificate_ensure() {
 		order_id="$(jq -r '.id' <<< "$found")"
 		order_status="$(jq -r '.status // empty' <<< "$found")"
 		cert_id="$(jq -r '.certificate_id // empty' <<< "$found")"
-	else
+		if [[ "$order_status" == invalid || "$order_status" == expired ]]; then
+			found=""
+			cert_id=""
+		fi
+	fi
+	if [[ -z "$found" ]]; then
 		request_payload="$(jq -cn --argjson domains "$domains_json" --arg email "$email" 			--arg challenge "$challenge_type" --argjson account_id "$account_id" 			--arg key_type "$key_type" 			'{domains:$domains,email:$email,challenge_type:$challenge,
 			  acme_account_id:$account_id,key_type:$key_type,key_source:"generate"}')"
 		if ! response="$(ucm_acme_client_order_request "$base_url" "$request_payload")"; then
