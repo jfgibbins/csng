@@ -64,8 +64,8 @@ ucm_api_post() {
 
 # Generic authenticated API transport. Mutating calls carry the session CSRF token.
 ucm_api_request() {
-	local method="$1" base_url="$2" path="$3" cookie_jar="$4" payload="\${5:-}"
-	local url="\${base_url%/}\${UCM_API_PREFIX}\${path}"
+	local method="$1" base_url="$2" path="$3" cookie_jar="$4" payload="${5:-}"
+	local url="${base_url%/}${UCM_API_PREFIX}${path}"
 	local -a args=(--cookie "$cookie_jar")
 	if [[ "$method" != GET && "$method" != HEAD ]]; then
 		args+=(-H "X-CSRF-Token: $UCM_CSRF_TOKEN")
@@ -73,7 +73,7 @@ ucm_api_request() {
 	if [[ -n "$payload" ]]; then
 		args+=(-H 'Content-Type: application/json' --data "$payload")
 	fi
-	_http_request "$method" "$url" "\${args[@]}"
+	_http_request "$method" "$url" "${args[@]}"
 }
 ucm_api_put()    { ucm_api_request PUT    "$@"; }
 ucm_api_patch()  { ucm_api_request PATCH  "$@"; }
@@ -152,7 +152,7 @@ ucm_csr_import_file() {
 	local base_url="$1" cookie_jar="$2" file="$3" name="$4"
 	local -a args=(--cookie "$cookie_jar" -H "X-CSRF-Token: $UCM_CSRF_TOKEN" -F "file=@$file")
 	[[ -n "$name" ]] && args+=(-F "name=$name")
-	_http_request POST "\${base_url%/}\${UCM_API_PREFIX}/csrs/import" "\${args[@]}"
+	_http_request POST "${base_url%/}${UCM_API_PREFIX}/csrs/import" "${args[@]}"
 }
 
 ucm_ca_export() {
