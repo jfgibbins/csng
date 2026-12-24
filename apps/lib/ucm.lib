@@ -14,9 +14,9 @@ UCM_SUBJECT_ARGS=("" "GW" "" "")
 # HSM key algorithm, validity years, named URLs, delegated responder name.
 UCM_CA_ARGS=("" false "" "" 0 false "")
 
-# External CA signing fields, in order: parent CA common name,
-# issued certificate validity days, CSR file, alternate parent CA for cross-signing.
-UCM_CA_SIGNING_ARGS=("" 3650 "" "")
+# External CA signing fields, in order: primary issuer CA common name,
+# issued certificate validity days, CSR file.
+UCM_CA_SIGNING_ARGS=("" 3650 "")
 
 # CA CRL fields, in order: validity days, publish interval hours, digest,
 # delta CRL enabled, delta CRL regeneration interval.
@@ -474,7 +474,7 @@ ucm_ca_get_csr() {
 ucm_ca_csr_prepare() {
 	local base_url="$1" ca_id="$2" ca_name="$3" signing_name="$4" i="${5:-0}"
 	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 4))"
+	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 3))"
 	local csr_file="${signing_args[signing_index + 2]}"
 	local detail csr
 
@@ -767,7 +767,7 @@ ucm_ca_external_issue() {
 	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
 	local i="${5:-0}" issuer_url="$6"
 	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 4))"
+	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 3))"
 	local issuer_name="${signing_args[signing_index]}" validity_days="${signing_args[signing_index + 1]}"
 	local csr_file="${signing_args[signing_index + 2]}"
 	local subject_detail csr upload csr_id issuer_id signed certificate detail
@@ -835,14 +835,34 @@ ucm_ca_external_issue() {
 	msg_ok "Installed parent-signed intermediate CA certificate: $common_name"
 }
 
+# Cross-sign an intermediate held on one UCM instance with a root held on another.
+# The intermediate certificate is imported keyless on the issuer instance; only
+# the root private key is used there. The resulting cross-certificate is attached
+# to the original intermediate on the subject instance.
 ucm_ca_cross_sign() {
-	local base_url="$1" issuer_ca_id="$2" subject_ca_id="$3"
-	local validity_days="${4:-1825}" path_length="${5:-}" payload
-
-	payload="$(jq -cn --argjson subject_ca_id "$subject_ca_id" \
-		--argjson validity_days "$validity_days" --arg path_length "$path_length" \
-		'{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
-	ucm_api_post "$base_url" "/cas/$issuer_ca_id/cross-sign" "$payload"
+	local subject_url="$1" subject_id="$2" issuer_url="$3" issuer_name="$4"
+	local validity_days="${5:-1825}" path_length="${6:-}" subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_certificate
+	if ! ucm_instance_prepare "$subject_url"; then return; fi
+	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then return; fi
+	certificate="$(jq -r '.data.pem // empty' <<< "$subject_detail")"
+	if [[ "$certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then
+		msg_error "UCM did not return the intermediate certificate for cross-signing (CA ID $subject_id)"
+		return
+	fi
+	if ! ucm_instance_prepare "$issuer_url"; then return; fi
+	if ! ucm_ca_import "$issuer_url" "$certificate" >/dev/null; then return; fi
+	issuer_subject_id="$UCM_CA_ID"
+	if [[ -z "$issuer_subject_id" ]]; then msg_error "Could not import the intermediate certificate on $issuer_url"; return; fi
+	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then return; fi
+	issuer_id="$UCM_CA_ID"
+	if [[ -z "$issuer_id" ]]; then msg_error "Cross-signing root was not found on $issuer_url: $issuer_name"; return; fi
+	payload="$(jq -cn --argjson subject_ca_id "$issuer_subject_id" --argjson validity_days "$validity_days" --arg path_length "$path_length" '{subject_ca_id:$subject_ca_id,validity_days:$validity_days} + (if $path_length == "" then {} else {path_length:($path_length|tonumber)} end)')"
+	if ! cross_sign="$(ucm_ca_cross_sign_api "$issuer_url" "$issuer_id" "$payload")"; then return; fi
+	cross_certificate="$(jq -r '.data.certificate // empty' <<< "$cross_sign")"
+	if [[ "$cross_certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then msg_error "UCM did not return the cross-signed certificate for $issuer_name"; return; fi
+	if ! ucm_instance_prepare "$subject_url"; then return; fi
+	ucm_ca_attach_cross_certificate "$subject_url" "$subject_id" "$cross_certificate" false
+	msg_ok "Attached cross-certificate for CA ID $subject_id, signed by $issuer_name"
 }
 
 # Attach the matching HSM signing key to an imported, keyless CA.
