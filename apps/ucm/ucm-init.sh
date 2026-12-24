@@ -88,8 +88,7 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 			return 1
 		fi
 	else
-		msg_error "UCM instance configuration not found: $config_file"
-		return 1
+		msg_info "No instance-specific configuration found for $app; common UCM initialization is complete"
 	fi
 
 	msg_ok "UCM PicoHSM initialization completed for $UCM_URL"
