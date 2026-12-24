@@ -508,69 +508,33 @@ ucm_csr_upload() {
 	ucm_api_post "$base_url" "/csrs/upload" "$payload"
 }
 
-ucm_csr_create() {
-	local base_url="$1" common_name="$2" key_type="$3" payload response
-	payload="$(jq -cn --arg cn "$common_name" --arg key_type "$key_type" \
-		'{cn:$cn,key_type:$key_type}')"
-	response="$(ucm_api_post "$base_url" "/csrs" "$payload")" || {
-		msg_error "Could not create OCSP responder CSR: $common_name"
-		return 1
-	}
-	UCM_CSR_ID="$(jq -r '.data.id // empty' <<< "$response")"
-	[[ -n "$UCM_CSR_ID" ]] || {
-		msg_error "UCM did not return the OCSP responder CSR ID"
-		return 1
-	}
-}
-
-ucm_csr_sign_ocsp() {
-	local base_url="$1" csr_id="$2" ca_id="$3" template_id="$4" validity_days="$5" payload response
-	payload="$(jq -cn --argjson ca_id "$ca_id" --argjson template_id "$template_id" \
-		--argjson validity "$validity_days" \
-		'{ca_id:$ca_id,template_id:$template_id,validity_days:$validity}')"
-	response="$(ucm_api_post "$base_url" "/csrs/$csr_id/sign" "$payload")" || {
-		msg_error "Could not issue delegated OCSP responder certificate"
-		return 1
-	}
-	UCM_CERTIFICATE_ID="$(jq -r '.data.id // empty' <<< "$response")"
-	[[ -n "$UCM_CERTIFICATE_ID" ]] || {
-		msg_error "UCM did not return the delegated OCSP responder certificate ID"
-		return 1
-	}
-}
-
 ucm_ca_ocsp_delegator_ensure() {
 	local base_url="$1" ca_id="$2" common_name="$3" key_type="$4" validity_days="$5"
-	local templates template_id csr_id certificate_id responder
-	if ! responder="$(ucm_ca_ocsp_responder_get "$base_url" "$ca_id")"; then
-		return 1
-	fi
+	local responder eligible certificate_id refusal_reason payload response
+
+	responder="$(ucm_ca_ocsp_responder_get "$base_url" "$ca_id")"
 	certificate_id="$(jq -r '.data.responder.id // empty' <<< "$responder")"
-	if [[ -n "$certificate_id" ]]; then
-		msg_ok "Delegated OCSP responder already assigned to CA ID $ca_id (certificate ID $certificate_id)"
+	refusal_reason="$(jq -r '.data.responder.refusal_reason // empty' <<< "$responder")"
+	if [[ -n "$certificate_id" && -z "$refusal_reason" ]]; then
+		msg_ok "Delegated OCSP responder already configured for CA ID $ca_id"
 		return 0
 	fi
-	if ! templates="$(ucm_api_get "$base_url" "/templates")"; then
-		return 1
+
+	eligible="$(ucm_ca_ocsp_responders_eligible "$base_url" "$ca_id")"
+	certificate_id="$(jq -r --arg cn "$common_name" \
+		'first(.data[]? | select(.common_name == $cn) | .id) // empty' <<< "$eligible")"
+
+	if [[ -z "$certificate_id" ]]; then
+		payload="$(jq -cn --arg cn "$common_name" --argjson ca_id "$ca_id" \
+			--arg key_type "$key_type" --argjson validity "$validity_days" \
+			'{cn:$cn,ca_id:$ca_id,validity_days:$validity,key_type:$key_type,cert_type:"server",extra_ekus:["1.3.6.1.5.5.7.3.9"]}')"
+		response="$(ucm_api_post "$base_url" "/certificates" "$payload")"
+		certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
+		msg_ok "Created OCSP signing certificate: $common_name (ID $certificate_id)"
 	fi
-	template_id="$(jq -r 'first(.data[]? | select(.template_type == "ocsp_signing" or .name == "OCSP Signing") | .id) // empty' <<< "$templates")"
-	[[ -n "$template_id" ]] || {
-		msg_error "UCM OCSP Signing certificate template was not found"
-		return 1
-	}
-	if ! ucm_csr_create "$base_url" "$common_name" "$key_type"; then
-		return 1
-	fi
-	csr_id="$UCM_CSR_ID"
-	if ! ucm_csr_sign_ocsp "$base_url" "$csr_id" "$ca_id" "$template_id" "$validity_days"; then
-		return 1
-	fi
-	certificate_id="$UCM_CERTIFICATE_ID"
-	if ! ucm_ca_ocsp_delegator_assign "$base_url" "$ca_id" "$certificate_id"; then
-		msg_error "Could not assign delegated OCSP responder certificate $certificate_id to CA ID $ca_id"
-		return 1
-	fi
-	msg_ok "Created and assigned delegated OCSP responder (certificate ID $certificate_id) to CA ID $ca_id"
+
+	ucm_ca_ocsp_delegator_assign "$base_url" "$ca_id" "$certificate_id"
+	msg_ok "Configured delegated OCSP responder for CA ID $ca_id (certificate ID $certificate_id)"
 }
 
 ucm_csr_sign() {
