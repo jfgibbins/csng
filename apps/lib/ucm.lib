@@ -123,6 +123,18 @@ ucm_hsm_key_find() {
 	}
 }
 
+
+ucm_hsm_key_ensure() {
+	local base_url="$1" cookie_jar="$2" provider_id="$3" label="$4"
+	local create_key="$5" algorithm="$6"
+
+	if ucm_hsm_key_find "$base_url" "$cookie_jar" "$provider_id" "$label"; then
+		return 0
+	fi
+	[[ "$create_key" == true ]] || return 1
+	ucm_hsm_key_create "$base_url" "$cookie_jar" "$provider_id" "$label" "$algorithm"
+}
+
 ucm_hsm_key_create() {
 	local base_url="$1" cookie_jar="$2" provider_id="$3"
 	local label="$4" algorithm="$5" payload response
@@ -227,10 +239,11 @@ ucm_ca_verify_root() {
 
 ucm_root_ca_ensure() {
 	local base_url="$1" cookie_jar="$2" provider_id="$3"
-	local common_name="$4" key_label="$5" validity_years="$6"
-	local organization="$7" country="$8" state="$9" locality="${10}"
+	local common_name="$4" key_label="$5" create_key="$6" key_algorithm="$7"
+	local validity_years="$8" organization="$9" country="${10}" state="${11}" locality="${12}"
 
-	ucm_hsm_key_find "$base_url" "$cookie_jar" "$provider_id" "$key_label" || return 1
+	ucm_hsm_key_ensure "$base_url" "$cookie_jar" "$provider_id" "$key_label" \
+		"$create_key" "$key_algorithm" || return 1
 	local hsm_key_id="$UCM_HSM_KEY_ID"
 
 	ucm_ca_find "$base_url" "$cookie_jar" "$common_name" root || return 1
