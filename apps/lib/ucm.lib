@@ -335,13 +335,13 @@ ucm_ca_get() {
 ucm_ca_create_root() {
 	local base_url="$1" common_name="$2" hsm_key_id="$3"
 	local validity_years="$4" organization="$5" country="$6" state="$7" locality="$8"
-	local payload
+	local named_urls="${9:-false}" payload
 
 	payload="$(jq -cn \
 		--arg cn "$common_name" --arg org "$organization" --arg country "$country" \
-		--arg state "$state" --arg locality "$locality" \
+		--arg state "$state" --arg locality "$locality" --argjson named_urls "$named_urls" \
 		--argjson key_id "$hsm_key_id" --argjson years "$validity_years" \
-		'{commonName:$cn,country:$country,hsm_key_id:$key_id,validityYears:$years,type:"root"} +
+		'{commonName:$cn,country:$country,hsm_key_id:$key_id,validityYears:$years,type:"root",namedUrls:$named_urls} +
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
@@ -474,7 +474,7 @@ ucm_ocsp_configure() {
 ucm_root_ca_ensure() {
 	local base_url="$1" provider_id="$2"
 	local common_name="$3" key_label="$4" create_key="$5" key_algorithm="$6"
-	local validity_years="$7" organization="$8" country="$9" state="${10}" locality="${11}"
+	local validity_years="$7" organization="$8" country="$9" state="${10}" locality="${11}" named_urls="${12:-false}"
 
 	if ! ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
 		"$create_key" "$key_algorithm"; then
@@ -487,7 +487,7 @@ ucm_root_ca_ensure() {
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
 		if ! ucm_ca_create_root "$base_url" "$common_name" "$hsm_key_id" \
-			"$validity_years" "$organization" "$country" "$state" "$locality"; then
+			"$validity_years" "$organization" "$country" "$state" "$locality" "$named_urls"; then
 			return 1
 		fi
 	else
