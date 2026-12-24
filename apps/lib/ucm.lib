@@ -376,7 +376,7 @@ ucm_ca_verify_root() {
 # ------------------------------------------------------------------------------
 
 ucm_ca_cdp_configure() {
-	local base_url="$1" ca_id="$2" urls_json="${4:-[]}"
+	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
 	local payload
 
 	payload="$(jq -cn --argjson urls "$urls_json" \
@@ -400,7 +400,7 @@ ucm_ca_crl_configure() {
 }
 
 ucm_ca_crl_publish() {
-	local base_url="$1" ca_id="$2" delta_enabled="${4:-false}"
+	local base_url="$1" ca_id="$2" delta_enabled="${3:-false}"
 	ucm_crl_regenerate "$base_url" "$ca_id" || return 1
 	if [[ "$delta_enabled" == true ]]; then
 		ucm_crl_delta_regenerate "$base_url" "$ca_id"
@@ -449,7 +449,7 @@ ucm_ocsp_configure() {
 ucm_root_ca_ensure() {
 	local base_url="$1" provider_id="$2"
 	local common_name="$3" key_label="$4" create_key="$5" key_algorithm="$6"
-	local validity_years="$7" organization="$8" country="${10}" state="${11}" locality="${12}"
+	local validity_years="$7" organization="$8" country="$9" state="${10}" locality="${11}"
 
 	ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
 		"$create_key" "$key_algorithm" || return 1
@@ -479,7 +479,7 @@ ucm_csr_upload() {
 
 ucm_csr_sign() {
 	local base_url="$1" csr_id="$2" ca_id="$3" validity_days="$4"
-	local template_id="${6:-}" payload
+	local template_id="${5:-}" payload
 
 	payload="$(jq -cn --argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
 		--arg template_id "$template_id" \
@@ -501,7 +501,7 @@ ucm_ca_install_certificate() {
 
 ucm_ca_cross_sign() {
 	local base_url="$1" issuer_ca_id="$2" subject_ca_id="$3"
-	local validity_days="${5:-1825}" path_length="${6:-}" payload
+	local validity_days="${4:-1825}" path_length="${5:-}" payload
 
 	payload="$(jq -cn --argjson subject_ca_id "$subject_ca_id" \
 		--argjson validity_days "$validity_days" --arg path_length "$path_length" \
@@ -511,7 +511,7 @@ ucm_ca_cross_sign() {
 
 ucm_ca_attach_cross_certificate() {
 	local base_url="$1" subject_ca_id="$2" pem="$3"
-	local served="${5:-false}" payload
+	local served="${4:-false}" payload
 
 	[[ "$served" == true || "$served" == false ]] || {
 		msg_error "Cross-certificate served value must be true or false"
