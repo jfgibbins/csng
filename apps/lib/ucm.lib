@@ -17,7 +17,7 @@ UCM_CA_CRL_ARGS=("7" "24" "" "true" "4")
 
 # OCSP fields, in order: response validity hours, responder key type,
 # delegated responder certificate validity days.
-UCM_OCSP_ARGS=("24" "EC-P521" "365")
+UCM_CA_OCSP_ARGS=("24" "EC-P521" "365")
 
 # Optional additional publication URL arrays; empty uses UCM's configured base URL.
 declare -ag UCM_CA_CDP_URLS
