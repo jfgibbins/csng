@@ -219,7 +219,7 @@ ucm_csr_import_file() {
 # Import fields default to UCM_CA_IMPORT_ARGS; the source is a file path.
 ucm_ca_import() {
 	local base_url="$1" source="$2" args_name="${3:-UCM_CA_IMPORT_ARGS}"
-	local display_name="${4:-}" 
+	local display_name="${4:-}"
 	local -n args="$args_name"
 	local name="${display_name:-${args[0]:-CA certificate}}" password="${args[1]}" import_key="${args[2]}"
 	local update_existing="${args[3]}" cross_mode="${args[4]}" description="${args[5]}"
@@ -1065,7 +1065,7 @@ ucm_ca_cross_sign_ensure() {
 
 ucm_ca_attach_cross_certificate() {
 	local base_url="$1" subject_ca_id="$2" pem="$3"
-	local served="${4:-false}" payload
+	local served="${4:-false}" payload response
 
 	[[ "$served" == true || "$served" == false ]] || {
 		msg_error "Cross-certificate served value must be true or false"
@@ -1073,7 +1073,6 @@ ucm_ca_attach_cross_certificate() {
 	}
 	payload="$(jq -cn --arg certificate "$pem" --argjson served "$served" \
 		'{certificate:$certificate,served:$served}')"
-	local response
 	if ! response="$(ucm_api_post "$base_url" "/cas/$subject_ca_id/cross-certificates" "$payload")"; then
 		return
 	fi
