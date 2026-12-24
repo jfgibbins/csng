@@ -79,6 +79,7 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 	config_file="/root/ucm/${app}-config.sh"
 	config_function="${app}_config"
 	if [[ -f "$config_file" ]]; then
+		source "$config_file"
 		if declare -F "$config_function" >/dev/null; then
 			msg_info "Applying ${app} instance configuration"
 			"$config_function" "$UCM_URL" "$COOKIE_JAR" "$UCM_PICOHSM_PROVIDER_ID"
