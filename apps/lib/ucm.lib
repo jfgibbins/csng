@@ -180,7 +180,6 @@ ucm_ca_restore()                     { ucm_api_post "$1" "/cas/$3/restore" "$2" 
 # Additional CSR API operations
 ucm_csr_export()                     { ucm_api_get "$1" "/csrs/$3/export" "$2"; }
 ucm_csr_export_options()             { ucm_api_post "$1" "/csrs/$3/export" "$2" "$4"; }
-ucm_csr_resubmit_api()               { ucm_api_post "$1" "/csrs/$3/resubmit" "$2" "$4"; }
 
 ucm_hsm_provider_ensure() {
 	local base_url="$1" cookie_jar="$2" name="$3" type="$4" config="$5"
