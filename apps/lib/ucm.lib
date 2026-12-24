@@ -359,7 +359,9 @@ ucm_ca_create_external() {
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
-	ucm_ca_create "$base_url" "$payload" || return 1
+	if ! ucm_ca_create "$base_url" "$payload"; then
+		return 1
+	fi
 	msg_ok "Created external CA request: $common_name (ID $UCM_CA_ID)"
 }
 
