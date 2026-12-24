@@ -22,20 +22,6 @@ UCM_HSM_PROVIDER_ID="$(jq -r --arg name "$UCM_HSM_PROVIDER_NAME" \
 	return
 }
 
-ucm_external_ca_ensure UCM_INTERMEDIATE_CA "$UCM02_URL"
+ucm_ca_ensure UCM_INTERMEDIATE_CA "$UCM02_URL"
 
-ca_detail="$(ucm_ca_get "$UCM02_URL" "$UCM_CA_ID")"
-if jq -e '.data.pending == true' <<< "$ca_detail" >/dev/null; then
-	csr="$(ucm_ca_get_csr "$UCM02_URL" "$UCM_CA_ID")"
-	[[ "$csr" == *"BEGIN CERTIFICATE REQUEST"* ]] || {
-		msg_error "UCM did not return a PEM CSR for Greywolfe Intermediate CA U1"
-		return
-	}
-
-	install -d -m 0700 "$(dirname "$UCM_INTERMEDIATE_CSR_FILE")"
-	(umask 077; printf '%s\n' "$csr" > "$UCM_INTERMEDIATE_CSR_FILE")
-	chmod 0600 "$UCM_INTERMEDIATE_CSR_FILE"
-	msg_ok "Intermediate CA CSR prepared: $UCM_INTERMEDIATE_CSR_FILE"
-else
-	msg_info "Greywolfe Intermediate CA U1 already has its certificate installed"
-fi
+ucm_ca_csr_prepare "$UCM02_URL" "$UCM_CA_ID" "${UCM_INTERMEDIATE_CA[0]}" "$UCM_INTERMEDIATE_CSR_FILE"
