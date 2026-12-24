@@ -1,5 +1,180 @@
+#!/usr/bin/env bash
+# Deploy and configure the Greywolfe PKI stack.
+#
+# PicoHSM is completed first so both UCM instances can discover its keys during
+# their initial provider synchronization. UCM01 is then configured before
+# UCM02, because UCM02's intermediate CAs are issued by UCM01's root CAs.
+
+set -euo pipefail
+
+source "${CSNG_APP_LIB_DIR}/http.lib"
 source "${CSNG_APP_LIB_DIR}/ucm.lib"
 source "${CSNG_APP_LIB_DIR}/ucm-acme.lib"
 
-# deploy picohsm
-# deploy ucm01 ucm02
+HTTP_TLS_MODE=insecure
+
+pki_configure_ucm01() {
+	local UCM_URL="https://ucm01.greywolfe.gw"
+	local ca_id
+
+	msg_info "Configuring UCM01 root CAs"
+	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
+
+	# UCM01 owns the two self-signed root CAs.
+	declare -gA UCM_HTTPS_CERTIFICATE_UCM01=(
+		[domain]="ucm01.greywolfe.gw"
+		[issuing_ca]="Greywolfe Root CA R1"
+		[issuing_ca_type]="root"
+		[key_type]="EC"
+		[key_size]="521"
+		[validity_days]=365
+	)
+
+	# CA fields: common name, HSM-backed, HSM key label, key algorithm,
+	# validity years, named URLs, delegated responder name.
+	UCM_ROOT_CA_R1=(
+		"Greywolfe Root CA R1" true "Greywolfe Root CA R1" "EC-P521" 30 true "r1.ocsp.greywolfe.gw"
+	)
+	UCM_ROOT_CA_R2=(
+		"Greywolfe Root CA R2" true "Greywolfe Root CA R2" "EC-P521" 30 true "r2.ocsp.greywolfe.gw"
+	)
+
+	# Greywolfe Root CA R1.
+	ucm_root_ca_ensure UCM_ROOT_CA_R1
+	ca_id="$UCM_CA_ID"
+	ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_ROOT_CA_R1
+
+	# Greywolfe Root CA R2.
+	ucm_root_ca_ensure UCM_ROOT_CA_R2
+	ca_id="$UCM_CA_ID"
+	ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_ROOT_CA_R2
+
+	# UCM manages this API-issued certificate and its automatic renewal.
+	ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM01
+	msg_ok "UCM01 PKI configuration completed"
+}
+
+pki_configure_ucm02() {
+	local UCM_URL="https://ucm02.greywolfe.gw"
+	local ca_id
+
+	msg_info "Configuring UCM02 intermediate CAs and ACME"
+	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
+
+	# ACME server defaults to X1; domain entries independently select issuer.
+	declare -gA UCM_ACME_SERVER=(
+		[issuing_ca]="Greywolfe Intermediate CA X1"
+		[enabled]=true
+		[require_eab]=true
+	)
+
+	# Local ACME domains are explicitly authorized and mapped to an issuer.
+	declare -gA UCM_ACME_DOMAIN_UCM01=(
+		[domain]="ucm01.greywolfe.gw"
+		[issuing_ca]="Greywolfe Intermediate CA X1"
+		[auto_approve]=true
+	)
+
+	declare -gA UCM_ACME_DOMAIN_UCM02=(
+		[domain]="ucm02.greywolfe.gw"
+		[issuing_ca]="Greywolfe Intermediate CA X1"
+		[auto_approve]=true
+	)
+
+	# UCM02 issues its own HTTPS certificate from its local X1 intermediate.
+	declare -gA UCM_HTTPS_CERTIFICATE_UCM02=(
+		[domain]="ucm02.greywolfe.gw"
+		[issuing_ca]="Greywolfe Intermediate CA X1"
+		[issuing_ca_type]="intermediate"
+		[key_type]="EC"
+		[key_size]="521"
+		[validity_days]=365
+	)
+
+	# CA fields: common name, HSM-backed, HSM key label, key algorithm,
+	# validity years, named URLs, delegated responder name.
+	UCM_INTERMEDIATE_X1=(
+		"Greywolfe Intermediate CA X1" true "Greywolfe Intermediate CA X1" "EC-P521" 10 true "x1.ocsp.greywolfe.gw"
+	)
+	UCM_INTERMEDIATE_X2=(
+		"Greywolfe Intermediate CA X2" true "Greywolfe Intermediate CA X2" "EC-P521" 10 true "x2.ocsp.greywolfe.gw"
+	)
+
+	# UCM01 holds the parent root CAs; UCM_URL is the UCM02 target instance.
+	local UCM_INTERMEDIATE_ISSUER_URL="https://ucm01.greywolfe.gw"
+
+	# Prepare both intermediate keys and CSRs locally before issuing either.
+	ucm_ca_ensure UCM_INTERMEDIATE_X1 "$UCM_URL"
+	ucm_ca_csr_prepare_ensure "$UCM_URL" "$UCM_CA_ID" UCM_INTERMEDIATE_X1
+
+	ucm_ca_ensure UCM_INTERMEDIATE_X2 "$UCM_URL"
+	ucm_ca_csr_prepare_ensure "$UCM_URL" "$UCM_CA_ID" UCM_INTERMEDIATE_X2
+
+	# Issue X1 from R1.
+	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X1" intermediate
+	ca_id="$UCM_CA_ID"
+	ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
+	ucm_ca_external_issue_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
+	ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1
+
+	# Issue X2 from R2.
+	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X2" intermediate
+	ca_id="$UCM_CA_ID"
+	ucm_ca_import_from_instance_ensure "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
+	ucm_ca_external_issue_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
+	ucm_ca_cdp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_crl_publish_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_aia_ensure "$UCM_URL" "$ca_id"
+	ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2
+
+	# Cross-sign only after both primary intermediate certificates are installed.
+	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X1" intermediate
+	ca_id="$UCM_CA_ID"
+	ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X1 "Greywolfe Root CA R2" "$UCM_INTERMEDIATE_ISSUER_URL"
+
+	ucm_ca_find "$UCM_URL" "Greywolfe Intermediate CA X2" intermediate
+	ca_id="$UCM_CA_ID"
+	ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
+
+	# Configure UCM02's ACME server after its issuing intermediates exist.
+	ucm_acme_server_ensure "$UCM_URL" UCM_ACME_SERVER
+	ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM01
+	ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM02
+
+	# UCM manages this API-issued certificate and its automatic renewal.
+	ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM02
+	msg_ok "UCM02 PKI configuration completed"
+}
+
+# Deploy in dependency order. PicoHSM's VM script waits for Cloud-Init and
+# token key generation to finish before returning.
+msg_info "Deploying PicoHSM"
+"${CSNG_ROOT}/deploy" picohsm
+
+# UCM01 must establish the root CAs before UCM02 requests its intermediates.
+msg_info "Deploying UCM01"
+"${CSNG_ROOT}/deploy" ucm01
+pki_configure_ucm01
+
+msg_info "Deploying UCM02"
+"${CSNG_ROOT}/deploy" ucm02
+pki_configure_ucm02
+
+msg_ok "Greywolfe PKI stack deployment completed"
