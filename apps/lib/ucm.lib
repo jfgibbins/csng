@@ -480,11 +480,11 @@ ucm_ca_csr_path() {
 }
 
 # Export the pending parent-signed CA request, or report that its certificate is installed.
-# Arguments: instance URL, CA ID, CA array name, CA record offset.
+# Arguments: instance URL, CA ID, named CA definition.
 ucm_ca_csr_prepare() {
-	local base_url="$1" ca_id="$2" ca_name="$3" i="${4:-0}"
+	local base_url="$1" ca_id="$2" ca_name="$3"
 	local -n ca_args="$ca_name"
-	local common_name="${ca_args[i]}" csr_file
+	local common_name="${ca_args[0]}" csr_file
 	local detail csr
 
 	csr_file="$(ucm_ca_csr_path "$common_name")"
@@ -627,10 +627,10 @@ ucm_ca_aia_configure() {
 # For database-backed CAs, key algorithm is sent to UCM as keyAlgo.
 # Subject fields default to UCM_SUBJECT_ARGS: organization, country, state, locality.
 ucm_ca_ensure() {
-	local ca_name="$1" base_url="${2:-$UCM_URL}" i="${3:-0}" subject_name="${4:-UCM_SUBJECT_ARGS}"
+	local ca_name="$1" base_url="${2:-$UCM_URL}" subject_name="${3:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
-	local common_name="${ca_args[i]}" hsm_backed="${ca_args[i + 1]}"
-	local key_label="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
+	local common_name="${ca_args[0]}" hsm_backed="${ca_args[1]}"
+	local key_label="${ca_args[2]}" key_algorithm="${ca_args[3]}"
 	local key_reference
 
 	if ! ucm_instance_prepare "$base_url"; then
@@ -662,11 +662,11 @@ ucm_ca_ensure() {
 }
 
 ucm_root_ca_ensure() {
-	local ca_name="$1" i="${2:-0}" subject_name="${3:-UCM_SUBJECT_ARGS}"
+	local ca_name="$1" subject_name="${2:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
-	local common_name="${ca_args[i]}" hsm_backed="${ca_args[i + 1]}"
-	local key_label="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
-	local validity_years="${ca_args[i + 4]}" named_urls="${ca_args[i + 5]}"
+	local common_name="${ca_args[0]}" hsm_backed="${ca_args[1]}"
+	local key_label="${ca_args[2]}" key_algorithm="${ca_args[3]}"
+	local validity_years="${ca_args[4]}" named_urls="${ca_args[5]}"
 	local key_reference
 
 	if ! ucm_instance_prepare "$UCM_URL"; then
@@ -710,9 +710,9 @@ ucm_csr_upload() {
 }
 
 ucm_ca_ocsp_delegator_ensure() {
-	local base_url="$1" ca_id="$2" ca_name="$3" i="${4:-0}" args_name="${5:-UCM_CA_OCSP_ARGS}"
+	local base_url="$1" ca_id="$2" ca_name="$3" args_name="${4:-UCM_CA_OCSP_ARGS}"
 	local -n ca_args="$ca_name" args="$args_name"
-	local common_name="${ca_args[i + 6]}"
+	local common_name="${ca_args[6]}"
 	local key_type="${args[1]}" key_size="${args[2]}" validity_days="${args[3]}"
 	local responder eligible certificate_id refusal_reason payload response
 
@@ -772,14 +772,12 @@ ucm_ca_install_certificate() {
 # Sign a pending intermediate CSR on its parent UCM instance, then install the
 # resulting certificate back on the instance holding the intermediate's key.
 # Validity is owned by the CA definition and converted from years to days here.
-# Arguments: subject URL, subject CA ID, CA array name, signing array name,
-# CA record offset, issuer URL.
+# Arguments: subject URL, subject CA ID, named CA definition, issuer name, issuer URL.
 ucm_ca_external_issue() {
-	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
-	local i="${5:-0}" issuer_url="$6"
-	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" issuer_name="${signing_args[0]}"
-	local validity_years="${ca_args[i + 4]}"
+	local subject_url="$1" subject_id="$2" ca_name="$3" issuer_name="$4" issuer_url="$5"
+	local -n ca_args="$ca_name"
+	local common_name="${ca_args[0]}"
+	local validity_years="${ca_args[4]}"
 	local validity_days csr_file
 	local subject_detail csr upload csr_id issuer_id signed signed_ca_id signed_detail certificate detail
 	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
@@ -863,14 +861,12 @@ ucm_ca_external_issue() {
 # Cross-sign an intermediate held on one UCM instance with a root held on another.
 # The intermediate CA definition supplies validity; the cross-certificate is
 # attached to the original intermediate on the subject instance.
-# Arguments: subject URL, subject CA ID, CA array name, cross-signing array
-# name, CA record offset, issuer URL.
+# Arguments: subject URL, subject CA ID, named CA definition, issuer name, issuer URL.
 ucm_ca_cross_sign() {
-	local subject_url="$1" subject_id="$2" ca_name="$3" signing_name="$4"
-	local i="$5" issuer_url="$6"
-	local -n ca_args="$ca_name" signing_args="$signing_name"
-	local common_name="${ca_args[i]}" issuer_name="${signing_args[0]}"
-	local validity_years="${ca_args[i + 4]}"
+	local subject_url="$1" subject_id="$2" ca_name="$3" issuer_name="$4" issuer_url="$5"
+	local -n ca_args="$ca_name"
+	local common_name="${ca_args[0]}"
+	local validity_years="${ca_args[4]}"
 	local validity_days subject_detail certificate issuer_subject_id issuer_id payload cross_sign cross_id cross_certificate
 	if [[ ! "$validity_years" =~ ^[1-9][0-9]*$ ]]; then
 		msg_error "Invalid validity years for intermediate CA $common_name: $validity_years"
