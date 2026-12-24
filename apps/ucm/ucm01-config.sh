@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UCM01 root CA publication, revocation, and ACME client configuration.
+# UCM01 root CA publication, revocation, and HTTPS certificate configuration.
 
 # UCM01 issues its own HTTPS certificate from its local root CA.
 declare -gA UCM_HTTPS_CERTIFICATE_UCM01=(
@@ -8,7 +8,6 @@ declare -gA UCM_HTTPS_CERTIFICATE_UCM01=(
 	[issuing_ca_type]="root"
 	[key_type]="EC-P256"
 	[validity_days]=365
-	[description]="UCM01 HTTPS"
 )
 
 # CA fields: common name, HSM-backed, HSM key label, key algorithm,
