@@ -770,7 +770,7 @@ ucm_ca_external_issue() {
 	local common_name="${ca_args[i]}" signing_index="$((i / 7 * 3))"
 	local issuer_name="${signing_args[signing_index]}" validity_days="${signing_args[signing_index + 1]}"
 	local csr_file="${signing_args[signing_index + 2]}"
-	local subject_detail csr upload csr_id issuer_id signed certificate detail
+	local subject_detail csr upload csr_id issuer_id signed signed_ca_id signed_detail certificate detail
 
 	if ! ucm_instance_prepare "$subject_url"; then
 		return
@@ -821,9 +821,17 @@ ucm_ca_external_issue() {
 		msg_info "Intermediate CA signing is awaiting approval: $common_name"
 		return 0
 	fi
-	certificate="$(jq -r '.data.pem // empty' <<< "$signed")"
-	if [[ "$certificate" != *"BEGIN CERTIFICATE"* ]]; then
-		msg_error "UCM did not return the signed intermediate certificate for $common_name"
+	signed_ca_id="$(jq -r '.data.id // empty' <<< "$signed")"
+	if [[ -z "$signed_ca_id" ]]; then
+		msg_error "UCM did not return the issued intermediate CA ID for $common_name"
+		return
+	fi
+	if ! signed_detail="$(ucm_ca_get "$issuer_url" "$signed_ca_id")"; then
+		return
+	fi
+	certificate="$(jq -r '.data.pem // empty' <<< "$signed_detail")"
+	if [[ "$certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then
+		msg_error "UCM did not return the retrieved intermediate certificate for $common_name"
 		return
 	fi
 	if ! ucm_instance_prepare "$subject_url"; then
