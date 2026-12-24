@@ -9,7 +9,7 @@ ucm_api_login() {
 
 	payload="$(jq -cn --arg username "$username" --arg password "$password" '{username:$username,password:$password}')"
 	http_post "${base_url%/}${UCM_API_PREFIX}/auth/login" \
-		-k --cookie-jar "$cookie_jar" --cookie "$cookie_jar" \
+		--cookie-jar "$cookie_jar" --cookie "$cookie_jar" \
 		-H 'Content-Type: application/json' --data "$payload" > "$response_file" || {
 		msg_error "UCM login failed for ${base_url}"
 		return 1
@@ -37,13 +37,13 @@ ucm_api_login() {
 
 ucm_api_get() {
 	local base_url="$1" path="$2" cookie_jar="$3"
-	http_get "${base_url%/}${UCM_API_PREFIX}${path}" -k --cookie "$cookie_jar"
+	http_get "${base_url%/}${UCM_API_PREFIX}${path}" --cookie "$cookie_jar"
 }
 
 ucm_api_post() {
 	local base_url="$1" path="$2" cookie_jar="$3" payload="$4"
 	http_post "${base_url%/}${UCM_API_PREFIX}${path}" \
-		-k --cookie "$cookie_jar" -H "X-CSRF-Token: $UCM_CSRF_TOKEN" \
+		--cookie "$cookie_jar" -H "X-CSRF-Token: $UCM_CSRF_TOKEN" \
 		-H 'Content-Type: application/json' --data "$payload"
 }
 
