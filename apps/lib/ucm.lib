@@ -1,6 +1,6 @@
 # UCM API helpers. Requires apps/lib/http.lib, curl and jq.
 
-# Default CA subject, CRL, and OCSP configuration
+# Default CA subject, CRL, and OCSP configuration.
 : "${UCM_CA_ORGANIZATION:=}"
 : "${UCM_CA_COUNTRY:=GW}"
 : "${UCM_CA_STATE:=}"
@@ -16,6 +16,16 @@
 : "${UCM_OCSP_RESPONDER_KEY_TYPE:=EC-P521}"
 : "${UCM_OCSP_RESPONDER_VALIDITY_DAYS:=365}"
 
+# Optional additional publication URLs.
+declare -ag UCM_ROOT_CA_CDP_URLS
+declare -ag UCM_ROOT_CA_OCSP_URLS
+declare -ag UCM_ROOT_CA_AIA_URLS
+
+ucm_config_requirements() {
+	: "${UCM_URL:?UCM_URL is required}"
+	: "${UCM_HSM_PROVIDER_ID:?UCM_HSM_PROVIDER_ID is required}"
+}
+
 : "${UCM_API_PREFIX:=/api/v2}"
 
 # UCM authentication is tracked independently for each target instance.
@@ -26,15 +36,15 @@ ucm_api_login() {
 	local payload response_file cookie_jar curl_status http_status response_detail
 
 	if ! response_file="$(mktemp)"; then
-		return 1
+		return
 	fi
 	if ! http_session_init; then
 		rm -f "$response_file"
-		return 1
+		return
 	fi
 	if ! cookie_jar="$(http_session_cookie_jar "$base_url")"; then
 		rm -f "$response_file"
-		return 1
+		return
 	fi
 	payload="$(jq -cn --arg username "$username" --arg password "$password" '{username:$username,password:$password}')"
 	if http_session_request POST "${base_url%/}${UCM_API_PREFIX}/auth/login/password" "$base_url" \
@@ -55,7 +65,7 @@ ucm_api_login() {
 		response_detail="$(jq -c . "$response_file" 2>/dev/null || head -c 512 "$response_file")"
 		msg_error "UCM login failed for ${base_url} (HTTP ${http_status}, curl exit ${curl_status}): ${response_detail:-no response body}"
 		rm -f "$response_file"
-		return 1
+		return
 	fi
 	if ! jq -e '.data.user.id and (.data.force_password_change != true)' "$response_file" >/dev/null; then
 		if jq -e '.data.force_password_change == true' "$response_file" >/dev/null; then
@@ -65,7 +75,7 @@ ucm_api_login() {
 			msg_error "UCM login response was not valid: ${response_detail:-empty response}"
 		fi
 		rm -f "$response_file"
-		return 1
+		return
 	fi
 	UCM_CSRF_TOKENS["$base_url"]="$(jq -r '.data.csrf_token // .csrf_token // .data.csrfToken // empty' "$response_file")"
 	if [[ -z "${UCM_CSRF_TOKENS[$base_url]}" ]]; then
@@ -74,7 +84,7 @@ ucm_api_login() {
 	rm -f "$response_file"
 	[[ -n "${UCM_CSRF_TOKENS[$base_url]}" ]] || {
 		msg_error "UCM login succeeded but no CSRF token was returned"
-		return 1
+		return
 	}
 }
 
@@ -225,14 +235,14 @@ ucm_hsm_provider_ensure() {
 	local providers provider_id payload response
 
 	if ! providers="$(ucm_api_get "$base_url" "/hsm/providers")"; then
-		return 1
+		return
 	fi
 	provider_id="$(jq -r --arg name "$name" --arg type "$type" \
 		'first(.data[]? | select(.name == $name and .type == $type) | .id) // empty' <<< "$providers")"
 	if jq -e --arg name "$name" --arg type "$type" \
 		'.data[]? | select(.name == $name and .type != $type)' <<< "$providers" >/dev/null; then
 		msg_error "An HSM provider named $name already exists with a different type"
-		return 1
+		return
 	fi
 
 	if [[ -z "$provider_id" ]]; then
@@ -240,12 +250,12 @@ ucm_hsm_provider_ensure() {
 			'{name:$name,type:$type,config:$config}')"
 		response="$(ucm_hsm_provider_create "$base_url" "$payload")" || {
 			msg_error "Could not create UCM HSM provider: $name"
-			return 1
+			return
 		}
 		provider_id="$(jq -r '.data.id // empty' <<< "$response")"
 		[[ -n "$provider_id" ]] || {
 			msg_error "UCM did not return the new HSM provider ID"
-			return 1
+			return
 		}
 		msg_ok "Created UCM HSM provider: $name"
 	else
@@ -255,11 +265,11 @@ ucm_hsm_provider_ensure() {
 	UCM_HSM_PROVIDER_ID="$provider_id"
 	ucm_hsm_provider_test "$base_url" "$provider_id" '{}' >/dev/null || {
 		msg_error "UCM HSM provider test failed: $name"
-		return 1
+		return
 	}
 	ucm_hsm_provider_sync "$base_url" "$provider_id" '{}' >/dev/null || {
 		msg_error "UCM HSM provider synchronization failed: $name"
-		return 1
+		return
 	}
 	msg_ok "UCM HSM provider tested and synchronized: $name"
 }
@@ -272,13 +282,13 @@ ucm_hsm_key_find() {
 	local keys
 
 	if ! keys="$(ucm_api_get "$base_url" "/hsm/keys?provider_id=$provider_id")"; then
-		return 1
+		return
 	fi
 	UCM_HSM_KEY_ID="$(jq -r --arg label "$label" \
 		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$keys")"
 	[[ -n "$UCM_HSM_KEY_ID" ]] || {
 		msg_error "HSM key not found: $label"
-		return 1
+		return
 	}
 }
 
@@ -291,7 +301,7 @@ ucm_hsm_key_ensure() {
 		return 0
 	fi
 	if [[ "$create_key" != true ]]; then
-		return 1
+		return
 	fi
 	ucm_hsm_key_create "$base_url" "$provider_id" "$label" "$algorithm"
 }
@@ -304,12 +314,12 @@ ucm_hsm_key_create() {
 		'{label:$label,algorithm:$algorithm,purpose:"signing",extractable:false}')"
 	response="$(ucm_api_post "$base_url" "/hsm/providers/$provider_id/keys" "$payload")" || {
 		msg_error "Could not create HSM signing key: $label"
-		return 1
+		return
 	}
 	UCM_HSM_KEY_ID="$(jq -r '.data.id // empty' <<< "$response")"
 	[[ -n "$UCM_HSM_KEY_ID" ]] || {
 		msg_error "UCM did not return the ID for HSM key: $label"
-		return 1
+		return
 	}
 	msg_ok "Created HSM signing key: $label (ID $UCM_HSM_KEY_ID)"
 }
@@ -323,7 +333,7 @@ ucm_ca_find() {
 	local cas
 
 	if ! cas="$(ucm_api_get "$base_url" "/cas")"; then
-		return 1
+		return
 	fi
 	UCM_CA_ID="$(jq -r --arg cn "$common_name" --arg type "$ca_type" \
 		'first(.data[]? | select(.common_name == $cn and .type == $type) | .id) // empty' <<< "$cas")"
@@ -334,12 +344,12 @@ ucm_ca_create() {
 
 	response="$(ucm_api_post "$base_url" "/cas" "$payload")" || {
 		msg_error "UCM CA creation request failed"
-		return 1
+		return
 	}
 	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
 	[[ -n "$UCM_CA_ID" ]] || {
 		msg_error "UCM did not return the new CA ID"
-		return 1
+		return
 	}
 }
 
@@ -362,7 +372,7 @@ ucm_ca_create_root() {
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
 	if ! ucm_ca_create "$base_url" "$payload"; then
-		return 1
+		return
 	fi
 	msg_ok "Created root CA: $common_name (ID $UCM_CA_ID)"
 }
@@ -380,7 +390,7 @@ ucm_ca_create_external() {
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
 	if ! ucm_ca_create "$base_url" "$payload"; then
-		return 1
+		return
 	fi
 	msg_ok "Created external CA request: $common_name (ID $UCM_CA_ID)"
 }
@@ -395,13 +405,13 @@ ucm_ca_verify_root() {
 	local detail
 
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
-		return 1
+		return
 	fi
 	jq -e --arg cn "$common_name" --argjson key_id "$hsm_key_id" \
 		'.data.type == "root" and .data.common_name == $cn and .data.uses_hsm == true and .data.has_private_key == true and .data.hsm_key_id == $key_id' \
 		<<< "$detail" >/dev/null || {
 		msg_error "Root CA verification failed for '$common_name' (ID $ca_id)"
-		return 1
+		return
 	}
 	msg_ok "Verified HSM-backed root CA: $common_name (ID $ca_id)"
 }
@@ -428,10 +438,10 @@ ucm_ca_crl_configure() {
 		'{validity_days:$validity,publish_interval_hours:$interval} +
 		 (if $digest == "" then {} else {digest:$digest} end)')"
 	if ! response="$(ucm_crl_config_set "$base_url" "$ca_id" "$payload")"; then
-		return 1
+		return
 	fi
 	if ! response="$(ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}')"; then
-		return 1
+		return
 	fi
 	payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
 		'{enabled:$enabled,interval:$interval}')"
@@ -441,7 +451,7 @@ ucm_ca_crl_configure() {
 ucm_ca_crl_publish() {
 	local base_url="$1" ca_id="$2" delta_enabled="${3:-false}" response
 	if ! response="$(ucm_crl_regenerate "$base_url" "$ca_id")"; then
-		return 1
+		return
 	fi
 	if [[ "$delta_enabled" == true ]]; then
 		response="$(ucm_crl_delta_regenerate "$base_url" "$ca_id")"
@@ -494,17 +504,17 @@ ucm_root_ca_ensure() {
 
 	if ! ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
 		"$create_key" "$key_algorithm"; then
-		return 1
+		return
 	fi
 	local hsm_key_id="$UCM_HSM_KEY_ID"
 
 	if ! ucm_ca_find "$base_url" "$common_name" root; then
-		return 1
+		return
 	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
 		if ! ucm_ca_create_root "$base_url" "$common_name" "$hsm_key_id" \
 			"$validity_years" "$organization" "$country" "$state" "$locality" "$named_urls"; then
-			return 1
+			return
 		fi
 	else
 		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
