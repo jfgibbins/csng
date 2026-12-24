@@ -16,14 +16,15 @@ ucm02_config() {
 	local base_url="$1" cookie_jar="$2" provider_id="$3"
 	local hsm_key_id ca_detail csr
 
-	if [[ "$UCM_INTERMEDIATE_CREATE_HSM_KEY" == true ]]; then
+	if ucm_hsm_key_find "$base_url" "$cookie_jar" "$provider_id" \
+		"$UCM_INTERMEDIATE_HSM_KEY_LABEL"; then
+		hsm_key_id="$UCM_HSM_KEY_ID"
+	elif [[ "$UCM_INTERMEDIATE_CREATE_HSM_KEY" == true ]]; then
 		ucm_hsm_key_create "$base_url" "$cookie_jar" "$provider_id" \
 			"$UCM_INTERMEDIATE_HSM_KEY_LABEL" "$UCM_INTERMEDIATE_HSM_KEY_ALGORITHM" || return 1
 		hsm_key_id="$UCM_HSM_KEY_ID"
 	else
-		ucm_hsm_key_find "$base_url" "$cookie_jar" "$provider_id" \
-			"$UCM_INTERMEDIATE_HSM_KEY_LABEL" || return 1
-		hsm_key_id="$UCM_HSM_KEY_ID"
+		return 1
 	fi
 
 	ucm_ca_find "$base_url" "$cookie_jar" "$UCM_INTERMEDIATE_CA_COMMON_NAME" external || return 1
