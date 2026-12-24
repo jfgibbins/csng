@@ -284,19 +284,19 @@ case "$type" in
 		;;
 esac
 
-if pkcs11-tool --module "$module" \
+if (set +o pipefail; pkcs11-tool --module "$module" \
 	--login --pin "$pin" \
 	--list-objects --type privkey 2>/dev/null |
-	sed -n 's/^  label:[[:space:]]*//p' | grep -Fx "$label" > /dev/null; then
+	sed -n 's/^  label:[[:space:]]*//p' | grep -Fxq "$label"); then
 	echo "Already exists: $label"
 	return 0
 fi
 
 if [[ "$type" == AES ]] &&
-	pkcs11-tool --module "$module" \
+	(set +o pipefail; pkcs11-tool --module "$module" \
 		--login --pin "$pin" \
 		--list-objects --type secrkey 2>/dev/null |
-		sed -n 's/^  label:[[:space:]]*//p' | grep -Fx "$label" > /dev/null; then
+		sed -n 's/^  label:[[:space:]]*//p' | grep -Fxq "$label"); then
 	echo "Already exists: $label"
 	return 0
 fi
