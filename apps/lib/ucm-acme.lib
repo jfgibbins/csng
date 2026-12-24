@@ -240,6 +240,42 @@ ucm_acme_client_settings_ensure() {
 	msg_ok "Reconciled UCM ACME client settings"
 }
 
+# Reconcile account-specific ACME client controls independently of registration.
+ucm_acme_client_account_settings_ensure() {
+	local base_url="$1" account_id="$2" config_name="$3"
+	local -n config="$config_name"
+	local detail current desired patch
+
+	desired="$(jq -cn \
+		--arg preferred_chain "${config[preferred_chain]:-}" \
+		--arg poll_timeout "${config[order_poll_timeout_sec]:-}" \
+		--arg poll_interval "${config[order_poll_interval_sec]:-}" \
+		--arg http_timeout "${config[http_timeout_sec]:-}" \
+		--arg proxy_enabled "${config[proxy_enabled]:-}" \
+		--arg proxy_slug "${config[proxy_slug]:-}" \
+		'{} +
+		 (if $preferred_chain == "" then {} else {preferred_chain:$preferred_chain} end) +
+		 (if $poll_timeout == "" then {} else {order_poll_timeout_sec:($poll_timeout|tonumber)} end) +
+		 (if $poll_interval == "" then {} else {order_poll_interval_sec:($poll_interval|tonumber)} end) +
+		 (if $http_timeout == "" then {} else {http_timeout_sec:($http_timeout|tonumber)} end) +
+		 (if $proxy_enabled == "" then {} else {proxy_enabled:($proxy_enabled == "true")} end) +
+		 (if $proxy_slug == "" then {} else {proxy_slug:$proxy_slug} end)')"
+	if [[ "$desired" == '{}' ]]; then return 0; fi
+	if ! detail="$(ucm_acme_client_account_get "$base_url" "$account_id")"; then return; fi
+	current="$(jq -c '.data // {}' <<< "$detail")"
+	patch="$(jq -cn --argjson current "$current" --argjson desired "$desired" \
+		'$desired | with_entries(select($current[.key] != .value))')"
+	if [[ "$patch" == '{}' ]]; then
+		msg_info "ACME client account settings already match configuration"
+		return 0
+	fi
+	if ! ucm_acme_client_account_update "$base_url" "$account_id" "$patch" >/dev/null; then
+		msg_error "Could not reconcile settings for ACME client account ID $account_id"
+		return
+	fi
+	msg_ok "Reconciled ACME client account settings: $account_id"
+}
+
 # ---------------------------------------------------------------------------
 # ACME client account reconciliation
 # ---------------------------------------------------------------------------
@@ -257,7 +293,8 @@ ucm_acme_client_account_ensure() {
 	local default_account="${config[default]:-false}" domain="${domain_config[domain]}"
 	local accounts account_id account_detail account_url server_account_id existing_email
 	local eab_payload eab_response eab_id eab_kid eab_hmac payload response register_needed=true
-	local is_default
+	local is_default existing_algorithm allowed_domains_json allowed_types_json allowed_profiles_json quotas_json
+	local expires_in_days eab_notes
 
 	[[ -n "$directory_url" ]] || directory_url="${issuer_url%/}/acme/directory"
 	if [[ -z "$label" || -z "$email" || -z "$domain" ]]; then
@@ -276,6 +313,11 @@ ucm_acme_client_account_ensure() {
 		if ! account_detail="$(ucm_acme_client_account_get "$client_url" "$account_id")"; then return; fi
 		if [[ "$(jq -r '.data.directory_url // empty' <<< "$account_detail")" != "$directory_url" ]]; then
 			msg_error "ACME account '$label' already exists with a different directory URL"
+			return
+		fi
+		existing_algorithm="$(jq -r '.data.account_key_algorithm // empty' <<< "$account_detail")"
+		if [[ -n "$existing_algorithm" && "$existing_algorithm" != "$account_algorithm" ]]; then
+			msg_error "ACME account '$label' already holds account key algorithm $existing_algorithm, not $account_algorithm"
 			return
 		fi
 		existing_email="$(jq -r '.data.email // empty' <<< "$account_detail")"
@@ -303,7 +345,22 @@ ucm_acme_client_account_ensure() {
 		# EAB credentials are single-use. Create one only when the issuer does
 		# not already know this client's account key.
 		if ! ucm_instance_prepare "$issuer_url"; then return; fi
-		eab_payload="$(jq -cn --arg label "$label" --arg domain "$domain" 			'{label:$label,allowed_domains:[$domain]}')"
+		allowed_domains_json="${config[eab_allowed_domains_json]:-}"
+		[[ -n "$allowed_domains_json" ]] || allowed_domains_json="$(jq -cn --arg domain "$domain" '[$domain]')"
+		allowed_types_json="${config[eab_allowed_validation_types_json]:-}"
+		allowed_profiles_json="${config[eab_allowed_profiles_json]:-}"
+		quotas_json="${config[eab_quotas_json]:-}"
+		expires_in_days="${config[eab_expires_in_days]:-}"
+		eab_notes="${config[eab_notes]:-}"
+		eab_payload="$(jq -cn --arg label "$label" --argjson domains "$allowed_domains_json" \
+			--arg types "$allowed_types_json" --arg profiles "$allowed_profiles_json" \
+			--arg quotas "$quotas_json" --arg expires "$expires_in_days" --arg notes "$eab_notes" \
+			'{label:$label,allowed_domains:$domains} +
+			 (if $types == "" then {} else {allowed_validation_types:($types|fromjson)} end) +
+			 (if $profiles == "" then {} else {allowed_profiles:($profiles|fromjson)} end) +
+			 (if $quotas == "" then {} else {quotas:($quotas|fromjson)} end) +
+			 (if $expires == "" then {} else {expires_in_days:($expires|tonumber)} end) +
+			 (if $notes == "" then {} else {notes:$notes} end)')"
 		if ! eab_response="$(ucm_acme_eab_credential_create "$issuer_url" "$eab_payload")"; then
 			msg_error "Could not create the EAB credential for ACME account '$label'"
 			return
@@ -343,6 +400,7 @@ ucm_acme_client_account_ensure() {
 		msg_ok "Registered ACME client account: $label"
 	fi
 
+	if ! ucm_acme_client_account_settings_ensure "$client_url" "$account_id" "$config_name"; then return; fi
 	if [[ "$default_account" == true ]]; then
 		is_default="$(ucm_acme_client_account_get "$client_url" "$account_id" | jq -r '.data.is_default // false')"
 		if [[ "$is_default" != true ]]; then
