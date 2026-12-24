@@ -1074,3 +1074,6 @@ ucm_ca_attach_cross_certificate() {
 		'{certificate:$certificate,served:$served}')"
 	ucm_api_post "$base_url" "/cas/$subject_ca_id/cross-certificates" "$payload"
 }
+
+# ACME protocol subsystem.
+source "${BASH_SOURCE[0]%/*}/ucm-acme.lib"
