@@ -13,6 +13,10 @@ UCM_INTERMEDIATE_X2=(
 # UCM01 holds the parent root CAs; UCM_URL is the UCM02 target instance.
 UCM_INTERMEDIATE_ISSUER_URL="https://ucm01.greywolfe.gw"
 
+# Import UCM01's public root certificates into UCM02.
+ucm_ca_import_from_instance "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R1"
+ucm_ca_import_from_instance "$UCM_URL" "$UCM_INTERMEDIATE_ISSUER_URL" "Greywolfe Root CA R2"
+
 # Greywolfe Intermediate CA X1 — issued by R1, cross-signed by R2.
 ucm_ca_ensure UCM_INTERMEDIATE_X1 "$UCM_URL"
 ca_id="$UCM_CA_ID"
