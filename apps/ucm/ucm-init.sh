@@ -66,7 +66,7 @@ for UCM_URL in "${UCM_URLS[@]}"; do
 
 	msg_info "Configuring PicoHSM provider and synchronizing token keys"
 	PROVIDER_CONFIG="$(jq -cn --arg module "$PROXY_MODULE" --arg token "$TOKEN_LABEL" --arg pin "$HSM_USER_PIN" '{module_path:$module,token_label:$token,user_pin:$pin}')"
-	ucm_hsm_provider_ensure "$UCM_URL" "$UCM_URL" "$UCM_HSM_PROVIDER_NAME" pkcs11 "$PROVIDER_CONFIG"
+	ucm_hsm_provider_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_NAME" pkcs11 "$PROVIDER_CONFIG"
 
 	msg_ok "UCM HSM initialization completed for $UCM_URL"
 done
