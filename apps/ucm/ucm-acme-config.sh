@@ -7,8 +7,8 @@
 : "${UCM_ACME_WAIT_INTERVAL:=5}"
 : "${UCM_ACME_EMAIL:=}"
 
-# Local ACME server defaults to X1. Per-domain entries below select the
-# issuing CA explicitly, allowing HA members to be split across X1 and X2.
+# Local ACME server defaults to X1. Per-domain entries select the issuer;
+# separate DNS identifiers can be assigned to X1 and X2 for HA separation.
 declare -gA UCM_ACME_SERVER=(
 	[issuing_ca]="Greywolfe Intermediate CA X1"
 	[enabled]=true
