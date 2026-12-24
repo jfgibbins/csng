@@ -2,15 +2,19 @@
 
 : "${UCM_API_PREFIX:=/api/v2}"
 
-ucm_api_login() {
-	local base_url="$1" username="$2" password="$3" cookie_jar="$4" response_file="$5"
-	local payload curl_status http_status response_detail
+# UCM authentication is tracked independently for each target instance.
+declare -gA UCM_CSRF_TOKENS=()
 
+ucm_api_login() {
+	local base_url="$1" username="$2" password="$3"
+	local payload response_file cookie_jar curl_status http_status response_detail
+
+	response_file="$(mktemp)" || return 1
+	cookie_jar="$(http_session_cookie_jar "$base_url")" || { rm -f "$response_file"; return 1; }
 	payload="$(jq -cn --arg username "$username" --arg password "$password" '{username:$username,password:$password}')"
-	if http_post "${base_url%/}${UCM_API_PREFIX}/auth/login/password" \
-		--cookie-jar "$cookie_jar" --cookie "$cookie_jar" \
+	if http_session_request POST "${base_url%/}${UCM_API_PREFIX}/auth/login/password" "$base_url" \
 		-H 'Content-Type: application/json' --data "$payload" \
-		--write-out '\n%{http_code}' > "$response_file"; then
+		--write-out '\\n%{http_code}' > "$response_file"; then
 		curl_status=0
 	else
 		curl_status=$?
@@ -25,29 +29,30 @@ ucm_api_login() {
 	if ((curl_status != 0)); then
 		response_detail="$(jq -c . "$response_file" 2>/dev/null || head -c 512 "$response_file")"
 		msg_error "UCM login failed for ${base_url} (HTTP ${http_status}, curl exit ${curl_status}): ${response_detail:-no response body}"
+		rm -f "$response_file"
 		return 1
 	fi
-
-	jq -e '.data.user.id and (.data.force_password_change != true)' "$response_file" >/dev/null || {
+	if ! jq -e '.data.user.id and (.data.force_password_change != true)' "$response_file" >/dev/null; then
 		if jq -e '.data.force_password_change == true' "$response_file" >/dev/null; then
 			msg_error "UCM administrator must change the initial password before API configuration"
 		else
 			response_detail="$(jq -c . "$response_file" 2>/dev/null || head -c 512 "$response_file")"
 			msg_error "UCM login response was not valid: ${response_detail:-empty response}"
 		fi
+		rm -f "$response_file"
 		return 1
-	}
-
-	UCM_CSRF_TOKEN="$(jq -r '.data.csrf_token // .csrf_token // .data.csrfToken // empty' "$response_file")"
-	if [[ -z "$UCM_CSRF_TOKEN" ]]; then
-		UCM_CSRF_TOKEN="$(awk 'BEGIN{FS="\t"} $6=="csrf_token" {v=$7} END{print v}' "$cookie_jar")"
 	fi
-	[[ -n "$UCM_CSRF_TOKEN" ]] || {
+	UCM_CSRF_TOKENS["$base_url"]="$(jq -r '.data.csrf_token // .csrf_token // .data.csrfToken // empty' "$response_file")"
+	if [[ -z "${UCM_CSRF_TOKENS[$base_url]}" ]]; then
+		UCM_CSRF_TOKENS["$base_url"]="$(awk 'BEGIN{FS="\\t"} $6=="csrf_token" {v=$7} END{print v}' "$cookie_jar")"
+	fi
+	rm -f "$response_file"
+	[[ -n "${UCM_CSRF_TOKENS[$base_url]}" ]] || {
 		msg_error "UCM login succeeded but no CSRF token was returned"
 		return 1
 	}
-	export UCM_CSRF_TOKEN
 }
+
 ucm_api_get() {
 	local base_url="$1" path="$2" cookie_jar="$3"
 	http_get "${base_url%/}${UCM_API_PREFIX}${path}" --cookie "$cookie_jar"
