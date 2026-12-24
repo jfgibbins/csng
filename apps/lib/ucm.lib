@@ -496,6 +496,45 @@ ucm_ca_aia_configure() {
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
+# Ensure an externally signed CA request and its non-extractable HSM key.
+# CA fields, in order: common name, HSM key label, create key, key algorithm.
+# Subject fields default to UCM_SUBJECT_ARGS: organization, country, state, locality.
+ucm_external_ca_ensure() {
+	local ca_name="$1" base_url="$2" i="${3:-0}" subject_name="${4:-UCM_SUBJECT_ARGS}"
+	local -n ca_args="$ca_name" subject_args="$subject_name"
+	local common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
+	local create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
+	local hsm_key_id detail
+
+	if ! ucm_hsm_key_ensure "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label" \
+		"$create_key" "$key_algorithm"; then
+		return
+	fi
+	hsm_key_id="$UCM_HSM_KEY_ID"
+
+	if ! ucm_ca_find "$base_url" "$common_name" external; then
+		return
+	fi
+	if [[ -z "$UCM_CA_ID" ]]; then
+		if ! ucm_ca_create_external "$base_url" "$common_name" "$hsm_key_id" "${subject_args[@]}"; then
+			return
+		fi
+	else
+		msg_info "Found existing external CA request: $common_name (ID $UCM_CA_ID)"
+	fi
+
+	if ! detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")"; then
+		return
+	fi
+	jq -e --arg cn "$common_name" --argjson key_id "$hsm_key_id" \
+		'.data.type == "external" and .data.common_name == $cn and .data.uses_hsm == true and .data.hsm_key_id == $key_id' \
+		<<< "$detail" >/dev/null || {
+		msg_error "External CA verification failed for '$common_name' (ID $UCM_CA_ID)"
+		return
+	}
+	msg_ok "Verified HSM-backed external CA request: $common_name (ID $UCM_CA_ID)"
+}
+
 ucm_root_ca_ensure() {
 	local ca_name="$1" i="${2:-0}" subject_name="${3:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
