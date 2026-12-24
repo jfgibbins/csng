@@ -2,8 +2,6 @@
 # UCM02 intermediate CA request configuration.
 
 # CA fields, in order: common name, HSM key label, create key, key algorithm.
-# Subject fields, in order: organization, country, state, locality.
-UCM_INTERMEDIATE_SUBJECT_ARGS=("" "GW" "" "")
 UCM_INTERMEDIATE_CA=(
 	"Greywolfe Intermediate CA U1" "ca-intermediate-signing-key-u1" true "EC-P521"
 )
@@ -24,7 +22,7 @@ UCM_HSM_PROVIDER_ID="$(jq -r --arg name "$UCM_HSM_PROVIDER_NAME" \
 	return
 }
 
-ucm_external_ca_ensure UCM_INTERMEDIATE_CA "$UCM02_URL" 0 UCM_INTERMEDIATE_SUBJECT_ARGS
+ucm_external_ca_ensure UCM_INTERMEDIATE_CA "$UCM02_URL"
 
 ca_detail="$(ucm_ca_get "$UCM02_URL" "$UCM_CA_ID")"
 if jq -e '.data.pending == true' <<< "$ca_detail" >/dev/null; then
