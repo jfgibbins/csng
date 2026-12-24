@@ -98,6 +98,22 @@ fi
 systemctl enable --now -q ucm
 systemctl restart ucm
 
+# systemd Type=exec only confirms Gunicorn was executed. Keep the bootstrap
+# password available until UCM has finished app/database initialization.
+UCM_READY=
+for attempt in {1..60}; do
+	if timeout 3 /opt/ucm/venv/bin/python -c 'import ssl, urllib.request; urllib.request.urlopen("https://127.0.0.1/health/ready", context=ssl._create_unverified_context(), timeout=2).close()' >/dev/null 2>&1; then
+		UCM_READY=1
+		break
+	fi
+	sleep 1
+done
+
+if [[ -z "$UCM_READY" ]]; then
+	msg_error "UCM did not become ready; retaining the initial administrator password file for the next start"
+	exit 1
+fi
+
 msg_ok "Configured UCM with PicoHSM SUNET PKCS#11 proxy module"
 
 sed -i '\|^INITIAL_ADMIN_PASSWORD_FILE=/etc/ucm/initial-admin-password$|d' /etc/ucm/ucm.env
