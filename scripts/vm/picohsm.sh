@@ -8,6 +8,21 @@ source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent
 load_functions
 VM_UNATTENDED=1
 
+VMID=490
+if [[ -f "/etc/pve/qemu-server/${VMID}.conf" ]]; then
+	if [[ "$(qm status "$VMID")" == "status: running" ]]; then
+		qm shutdown "$VMID" --timeout 60 --forceStop 1 || {
+			msg_error "Could not stop VM ${VMID}."
+			return 1
+		}
+	fi
+
+	qm destroy "$VMID" --purge 1 || {
+		msg_error "Could not remove VM ${VMID}."
+		return 1
+	}
+fi
+
 APP="picohsm"
 APP_TYPE="vm"
 NSAPP="ubuntu-vm"
