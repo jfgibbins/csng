@@ -54,30 +54,29 @@ ucm_api_login() {
 }
 
 ucm_api_get() {
-	local base_url="$1" path="$2" cookie_jar="$3"
-	http_get "${base_url%/}${UCM_API_PREFIX}${path}" --cookie "$cookie_jar"
+	local base_url="$1" path="$2"
+	http_session_request GET "${base_url%/}${UCM_API_PREFIX}${path}" "$base_url"
 }
 
 ucm_api_post() {
 	local base_url="$1" path="$2" cookie_jar="$3" payload="$4"
-	http_post "${base_url%/}${UCM_API_PREFIX}${path}" \
-		--cookie "$cookie_jar" -H "X-CSRF-Token: $UCM_CSRF_TOKEN" \
+	http_session_request POST "${base_url%/}${UCM_API_PREFIX}${path}" "$base_url" \
+		-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}" \
 		-H 'Content-Type: application/json' --data "$payload"
 }
 
-
-# Generic authenticated API transport. Mutating calls carry the session CSRF token.
+# Generic authenticated API transport. Cookie and CSRF state are selected by target URL.
 ucm_api_request() {
 	local method="$1" base_url="$2" path="$3" cookie_jar="$4" payload="${5:-}"
 	local url="${base_url%/}${UCM_API_PREFIX}${path}"
-	local -a args=(--cookie "$cookie_jar")
+	local -a args=()
 	if [[ "$method" != GET && "$method" != HEAD ]]; then
-		args+=(-H "X-CSRF-Token: $UCM_CSRF_TOKEN")
+		args+=(-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}")
 	fi
 	if [[ -n "$payload" ]]; then
 		args+=(-H 'Content-Type: application/json' --data "$payload")
 	fi
-	_http_request "$method" "$url" "${args[@]}"
+	http_session_request "$method" "$url" "$base_url" "${args[@]}"
 }
 ucm_api_put()    { ucm_api_request PUT    "$@"; }
 ucm_api_patch()  { ucm_api_request PATCH  "$@"; }
