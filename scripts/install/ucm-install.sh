@@ -2,7 +2,7 @@
 STUNNEL_ROLE="client"
 STUNNEL_PSK_IDENTITY="${app}"
 STUNNEL_HOST="picohsm.greywolfe.gw"
-
+printf '%s\n' "$BOOTSTRAP_PAYLOAD" | nl -ba | sed -n '748,764p'
 cs_container_header
 
 pkcs11_reference
