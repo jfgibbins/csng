@@ -5,4 +5,6 @@ for id in "$@"; do
 		path="/prox/$storage/appdata/$id"
 		[[ -d "$path" ]] && rm -rf -- "$path"
 	done
+
+	deploy -d "$id"
 done
