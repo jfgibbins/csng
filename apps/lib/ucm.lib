@@ -419,18 +419,27 @@ ucm_ca_verify_root() {
 # CA publication and revocation configuration
 # ------------------------------------------------------------------------------
 
-ucm_ca_cdp_configure() {
-	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
-	local payload response
+ucm_ca_urls_json() {
+	local -n urls="$1"
+	printf '%s\\n' "${urls[@]}" | jq -Rsc 'split("\\n") | map(select(length > 0))'
+}
 
+ucm_ca_cdp_configure() {
+	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_CDP_URLS}"
+	local -n urls="$urls_name"
+	local urls_json payload response
+
+	urls_json="$(ucm_ca_urls_json "$urls_name")"
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{cdp_enabled:true} + (if ($urls|length) == 0 then {} else {cdp_urls:$urls} end)')"
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
+
 ucm_ca_crl_configure() {
-	local base_url="$1" ca_id="$2"
-	local validity_days="$3" publish_interval_hours="$4" digest="$5"
-	local delta_enabled="$6" delta_interval="$7" payload response
+	local base_url="$1" ca_id="$2" args_name="${3:-UCM_CA_CRL_ARGS}"
+	local -n args="$args_name"
+	local validity_days="${args[0]}" publish_interval_hours="${args[1]}" digest="${args[2]}"
+	local delta_enabled="${args[3]}" delta_interval="${args[4]}" payload response
 
 	payload="$(jq -cn --argjson validity "$validity_days" \
 		--argjson interval "$publish_interval_hours" --arg digest "$digest" \
@@ -448,19 +457,22 @@ ucm_ca_crl_configure() {
 }
 
 ucm_ca_crl_publish() {
-	local base_url="$1" ca_id="$2" delta_enabled="${3:-false}" response
+	local base_url="$1" ca_id="$2" args_name="${3:-UCM_CA_CRL_ARGS}"
+	local -n args="$args_name"
+	local response
 	if ! response="$(ucm_crl_regenerate "$base_url" "$ca_id")"; then
 		return
 	fi
-	if [[ "$delta_enabled" == true ]]; then
+	if [[ "${args[3]}" == true ]]; then
 		response="$(ucm_crl_delta_regenerate "$base_url" "$ca_id")"
 	fi
 }
 
 ucm_ca_ocsp_configure() {
-	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
-	local payload response
+	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_OCSP_URLS}"
+	local urls_json payload response
 
+	urls_json="$(ucm_ca_urls_json "$urls_name")"
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{ocsp_enabled:true} + (if ($urls|length) == 0 then {} else {ocsp_urls:$urls} end)')"
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
@@ -479,17 +491,19 @@ ucm_ca_ocsp_delegator_clear() {
 }
 
 ucm_ca_aia_configure() {
-	local base_url="$1" ca_id="$2" urls_json="${3:-[]}"
-	local payload response
+	local base_url="$1" ca_id="$2" urls_name="${3:-UCM_CA_AIA_URLS}"
+	local urls_json payload response
 
+	urls_json="$(ucm_ca_urls_json "$urls_name")"
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{aia_ca_issuers_enabled:true} + (if ($urls|length) == 0 then {} else {aia_ca_issuers_urls:$urls} end)')"
 	response="$(ucm_ca_update_api "$base_url" "$ca_id" "$payload")"
 }
 
 ucm_ocsp_configure() {
-	local base_url="$1" validity_hours="$2"
-	local payload response
+	local base_url="$1" args_name="${2:-UCM_CA_OCSP_ARGS}"
+	local -n args="$args_name"
+	local validity_hours="${args[0]}" payload response
 
 	payload="$(jq -cn --argjson validity "$validity_hours" \
 		'{ocsp_response_validity_hours:$validity}')"
@@ -497,28 +511,50 @@ ucm_ocsp_configure() {
 }
 
 ucm_root_ca_ensure() {
-	local base_url="$1" provider_id="$2"
-	local common_name="$3" key_label="$4" create_key="$5" key_algorithm="$6"
-	local validity_years="$7" named_urls="${8:-false}"
+	local ca_name="$1" subject_name="${2:-UCM_SUBJECT_ARGS}"
+	local crl_name="${3:-UCM_CA_CRL_ARGS}" ocsp_name="${4:-UCM_CA_OCSP_ARGS}"
+	local cdp_name="${5:-UCM_CA_CDP_URLS}" ocsp_urls_name="${6:-UCM_CA_OCSP_URLS}"
+	local aia_name="${7:-UCM_CA_AIA_URLS}"
+	local -n ca_args="$ca_name" subject_args="$subject_name"
+	local -n crl_args="$crl_name" ocsp_args="$ocsp_name"
+	local -n cdp_urls="$cdp_name" ocsp_urls="$ocsp_urls_name" aia_urls="$aia_name"
+	local i common_name key_label create_key key_algorithm validity_years named_urls responder_name
+	local hsm_key_id
 
-	if ! ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
-		"$create_key" "$key_algorithm"; then
-		return
-	fi
-	local hsm_key_id="$UCM_HSM_KEY_ID"
+	for ((i = 0; i < ${#ca_args[@]}; i += 7)); do
+		common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
+		create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
+		validity_years="${ca_args[i + 4]}" named_urls="${ca_args[i + 5]}"
+		responder_name="${ca_args[i + 6]}"
 
-	if ! ucm_ca_find "$base_url" "$common_name" root; then
-		return
-	fi
-	if [[ -z "$UCM_CA_ID" ]]; then
-		if ! ucm_ca_create_root "$base_url" "$common_name" "$hsm_key_id" \
-			"$validity_years" "${UCM_SUBJECT_ARGS[@]}" "$named_urls"; then
+		if ! ucm_hsm_key_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" "$key_label" \
+			"$create_key" "$key_algorithm"; then
 			return
 		fi
-	else
-		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
-	fi
-	ucm_ca_verify_root "$base_url" "$UCM_CA_ID" "$common_name" "$hsm_key_id"
+		hsm_key_id="$UCM_HSM_KEY_ID"
+
+		if ! ucm_ca_find "$UCM_URL" "$common_name" root; then
+			return
+		fi
+		if [[ -z "$UCM_CA_ID" ]]; then
+			if ! ucm_ca_create_root "$UCM_URL" "$common_name" "$hsm_key_id" \
+				"$validity_years" "${subject_args[@]}" "$named_urls"; then
+				return
+			fi
+		else
+			msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
+		fi
+		if ! ucm_ca_verify_root "$UCM_URL" "$UCM_CA_ID" "$common_name" "$hsm_key_id"; then
+			return
+		fi
+
+		ucm_ca_cdp_configure "$UCM_URL" "$UCM_CA_ID" "$cdp_name"
+		ucm_ca_crl_configure "$UCM_URL" "$UCM_CA_ID" "$crl_name"
+		ucm_ca_crl_publish "$UCM_URL" "$UCM_CA_ID" "$crl_name"
+		ucm_ca_ocsp_configure "$UCM_URL" "$UCM_CA_ID" "$ocsp_urls_name"
+		ucm_ca_aia_configure "$UCM_URL" "$UCM_CA_ID" "$aia_name"
+		ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$UCM_CA_ID" "$responder_name" "$ocsp_name"
+	done
 }
 
 # ------------------------------------------------------------------------------
@@ -534,7 +570,9 @@ ucm_csr_upload() {
 }
 
 ucm_ca_ocsp_delegator_ensure() {
-	local base_url="$1" ca_id="$2" common_name="$3" key_type="$4" validity_days="$5"
+	local base_url="$1" ca_id="$2" common_name="$3" args_name="${4:-UCM_CA_OCSP_ARGS}"
+	local -n args="$args_name"
+	local key_type="${args[1]}" validity_days="${args[2]}"
 	local responder eligible certificate_id refusal_reason payload response
 
 	responder="$(ucm_ca_ocsp_responder_get "$base_url" "$ca_id")"
