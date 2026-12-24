@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # UCM02 intermediate CA request configuration.
 
-# CA fields, in order: common name, HSM key label, create key, key algorithm.
+# CA fields, in order: common name, HSM-backed, HSM key label, key algorithm.
 UCM_INTERMEDIATE_CA=(
-	"Greywolfe Intermediate CA X1" "ca-intermediate-signing-key-x1" true "EC-P521"
+	"Greywolfe Intermediate CA X1" true "Greywolfe Intermediate CA X1" "EC-P521"
 )
 UCM_INTERMEDIATE_CSR_FILE="/root/ucm/requests/ucm02-intermediate.csr.pem"
 
