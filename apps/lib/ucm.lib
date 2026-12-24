@@ -510,50 +510,32 @@ ucm_ocsp_configure() {
 }
 
 ucm_root_ca_ensure() {
-	local ca_name="$1" subject_name="${2:-UCM_SUBJECT_ARGS}"
-	local crl_name="${3:-UCM_CA_CRL_ARGS}" ocsp_name="${4:-UCM_CA_OCSP_ARGS}"
-	local cdp_name="${5:-UCM_CA_CDP_URLS}" ocsp_urls_name="${6:-UCM_CA_OCSP_URLS}"
-	local aia_name="${7:-UCM_CA_AIA_URLS}"
+	local ca_name="$1" i="${2:-0}" subject_name="${3:-UCM_SUBJECT_ARGS}"
 	local -n ca_args="$ca_name" subject_args="$subject_name"
-	local i common_name key_label create_key key_algorithm validity_years named_urls responder_name
+	local common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
+	local create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
+	local validity_years="${ca_args[i + 4]}" named_urls="${ca_args[i + 5]}"
 	local hsm_key_id
 
-	for ((i = 0; i < ${#ca_args[@]}; i += 7)); do
-		common_name="${ca_args[i]}" key_label="${ca_args[i + 1]}"
-		create_key="${ca_args[i + 2]}" key_algorithm="${ca_args[i + 3]}"
-		validity_years="${ca_args[i + 4]}" named_urls="${ca_args[i + 5]}"
-		responder_name="${ca_args[i + 6]}"
+	if ! ucm_hsm_key_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" "$key_label" \
+		"$create_key" "$key_algorithm"; then
+		return
+	fi
+	hsm_key_id="$UCM_HSM_KEY_ID"
 
-		if ! ucm_hsm_key_ensure "$UCM_URL" "$UCM_HSM_PROVIDER_ID" "$key_label" \
-			"$create_key" "$key_algorithm"; then
+	if ! ucm_ca_find "$UCM_URL" "$common_name" root; then
+		return
+	fi
+	if [[ -z "$UCM_CA_ID" ]]; then
+		if ! ucm_ca_create_root "$UCM_URL" "$common_name" "$hsm_key_id" \
+			"$validity_years" "${subject_args[@]}" "$named_urls"; then
 			return
 		fi
-		hsm_key_id="$UCM_HSM_KEY_ID"
-
-		if ! ucm_ca_find "$UCM_URL" "$common_name" root; then
-			return
-		fi
-		if [[ -z "$UCM_CA_ID" ]]; then
-			if ! ucm_ca_create_root "$UCM_URL" "$common_name" "$hsm_key_id" \
-				"$validity_years" "${subject_args[@]}" "$named_urls"; then
-				return
-			fi
-		else
-			msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
-		fi
-		if ! ucm_ca_verify_root "$UCM_URL" "$UCM_CA_ID" "$common_name" "$hsm_key_id"; then
-			return
-		fi
-
-		ucm_ca_cdp_configure "$UCM_URL" "$UCM_CA_ID" "$cdp_name"
-		ucm_ca_crl_configure "$UCM_URL" "$UCM_CA_ID" "$crl_name"
-		ucm_ca_crl_publish "$UCM_URL" "$UCM_CA_ID" "$crl_name"
-		ucm_ca_ocsp_configure "$UCM_URL" "$UCM_CA_ID" "$ocsp_urls_name"
-		ucm_ca_aia_configure "$UCM_URL" "$UCM_CA_ID" "$aia_name"
-		ucm_ca_ocsp_delegator_ensure "$UCM_URL" "$UCM_CA_ID" "$responder_name" "$ocsp_name"
-	done
+	else
+		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
+	fi
+	ucm_ca_verify_root "$UCM_URL" "$UCM_CA_ID" "$common_name" "$hsm_key_id"
 }
-
 # ------------------------------------------------------------------------------
 # CSR operations
 # ------------------------------------------------------------------------------
