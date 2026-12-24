@@ -18,4 +18,3 @@ for ((i = 0; i < ${#UCM_ROOT_CA_ARGS[@]}; i += 5)); do
 		"${UCM_ROOT_CA_ARGS[i + 4]}" "$UCM_CA_ORGANIZATION" \
 		"$UCM_CA_COUNTRY" "$UCM_CA_STATE" "$UCM_CA_LOCALITY"
 done
-bash -n app
