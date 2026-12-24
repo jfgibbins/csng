@@ -9,8 +9,13 @@ ucm_api_login() {
 	local base_url="$1" username="$2" password="$3"
 	local payload response_file cookie_jar curl_status http_status response_detail
 
-	response_file="$(mktemp)" || return 1
-	cookie_jar="$(http_session_cookie_jar "$base_url")" || { rm -f "$response_file"; return 1; }
+	if ! response_file="$(mktemp)"; then
+		return 1
+	fi
+	if ! cookie_jar="$(http_session_cookie_jar "$base_url")"; then
+		rm -f "$response_file"
+		return 1
+	fi
 	payload="$(jq -cn --arg username "$username" --arg password "$password" '{username:$username,password:$password}')"
 	if http_session_request POST "${base_url%/}${UCM_API_PREFIX}/auth/login/password" "$base_url" \
 		-H 'Content-Type: application/json' --data "$payload" \
@@ -199,7 +204,9 @@ ucm_hsm_provider_ensure() {
 	local base_url="$1" name="$2" type="$3" config="$4"
 	local providers provider_id payload response
 
-	providers="$(ucm_api_get "$base_url" "/hsm/providers")" || return 1
+	if ! providers="$(ucm_api_get "$base_url" "/hsm/providers")"; then
+		return 1
+	fi
 	provider_id="$(jq -r --arg name "$name" --arg type "$type" \
 		'first(.data[]? | select(.name == $name and .type == $type) | .id) // empty' <<< "$providers")"
 	if jq -e --arg name "$name" --arg type "$type" \
@@ -244,7 +251,9 @@ ucm_hsm_key_find() {
 	local base_url="$1" provider_id="$2" label="$3"
 	local keys
 
-	keys="$(ucm_api_get "$base_url" "/hsm/keys?provider_id=$provider_id")" || return 1
+	if ! keys="$(ucm_api_get "$base_url" "/hsm/keys?provider_id=$provider_id")"; then
+		return 1
+	fi
 	UCM_HSM_KEY_ID="$(jq -r --arg label "$label" \
 		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$keys")"
 	[[ -n "$UCM_HSM_KEY_ID" ]] || {
@@ -261,7 +270,9 @@ ucm_hsm_key_ensure() {
 	if ucm_hsm_key_find "$base_url" "$provider_id" "$label"; then
 		return 0
 	fi
-	[[ "$create_key" == true ]] || return 1
+	if [[ "$create_key" != true ]]; then
+		return 1
+	fi
 	ucm_hsm_key_create "$base_url" "$provider_id" "$label" "$algorithm"
 }
 
@@ -291,7 +302,9 @@ ucm_ca_find() {
 	local base_url="$1" common_name="$2" ca_type="$3"
 	local cas
 
-	cas="$(ucm_api_get "$base_url" "/cas")" || return 1
+	if ! cas="$(ucm_api_get "$base_url" "/cas")"; then
+		return 1
+	fi
 	UCM_CA_ID="$(jq -r --arg cn "$common_name" --arg type "$ca_type" \
 		'first(.data[]? | select(.common_name == $cn and .type == $type) | .id) // empty' <<< "$cas")"
 }
@@ -328,7 +341,9 @@ ucm_ca_create_root() {
 		 (if $org == "" then {} else {organization:$org} end) +
 		 (if $state == "" then {} else {state:$state} end) +
 		 (if $locality == "" then {} else {locality:$locality} end)')"
-	ucm_ca_create "$base_url" "$payload" || return 1
+	if ! ucm_ca_create "$base_url" "$payload"; then
+		return 1
+	fi
 	msg_ok "Created root CA: $common_name (ID $UCM_CA_ID)"
 }
 
@@ -357,7 +372,9 @@ ucm_ca_verify_root() {
 	local base_url="$1" ca_id="$2" common_name="$3" hsm_key_id="$4"
 	local detail
 
-	detail="$(ucm_ca_get "$base_url" "$ca_id")" || return 1
+	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
+		return 1
+	fi
 	jq -e --arg cn "$common_name" --argjson key_id "$hsm_key_id" \
 		'.data.type == "root" and .data.common_name == $cn and .data.uses_hsm == true and .data.has_private_key == true and .data.hsm_key_id == $key_id' \
 		<<< "$detail" >/dev/null || {
@@ -388,8 +405,12 @@ ucm_ca_crl_configure() {
 		--argjson interval "$publish_interval_hours" --arg digest "$digest" \
 		'{validity_days:$validity,publish_interval_hours:$interval} +
 		 (if $digest == "" then {} else {digest:$digest} end)')"
-	ucm_crl_config_set "$base_url" "$ca_id" "$payload" || return 1
-	ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}' || return 1
+	if ! ucm_crl_config_set "$base_url" "$ca_id" "$payload"; then
+		return 1
+	fi
+	if ! ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}'; then
+		return 1
+	fi
 	payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
 		'{enabled:$enabled,interval:$interval}')"
 	ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload"
@@ -397,7 +418,9 @@ ucm_ca_crl_configure() {
 
 ucm_ca_crl_publish() {
 	local base_url="$1" ca_id="$2" delta_enabled="${3:-false}"
-	ucm_crl_regenerate "$base_url" "$ca_id" || return 1
+	if ! ucm_crl_regenerate "$base_url" "$ca_id"; then
+		return 1
+	fi
 	if [[ "$delta_enabled" == true ]]; then
 		ucm_crl_delta_regenerate "$base_url" "$ca_id"
 	fi
@@ -447,14 +470,20 @@ ucm_root_ca_ensure() {
 	local common_name="$3" key_label="$4" create_key="$5" key_algorithm="$6"
 	local validity_years="$7" organization="$8" country="$9" state="${10}" locality="${11}"
 
-	ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
-		"$create_key" "$key_algorithm" || return 1
+	if ! ucm_hsm_key_ensure "$base_url" "$provider_id" "$key_label" \
+		"$create_key" "$key_algorithm"; then
+		return 1
+	fi
 	local hsm_key_id="$UCM_HSM_KEY_ID"
 
-	ucm_ca_find "$base_url" "$common_name" root || return 1
+	if ! ucm_ca_find "$base_url" "$common_name" root; then
+		return 1
+	fi
 	if [[ -z "$UCM_CA_ID" ]]; then
-		ucm_ca_create_root "$base_url" "$common_name" "$hsm_key_id" \
-			"$validity_years" "$organization" "$country" "$state" "$locality" || return 1
+		if ! ucm_ca_create_root "$base_url" "$common_name" "$hsm_key_id" \
+			"$validity_years" "$organization" "$country" "$state" "$locality"; then
+			return 1
+		fi
 	else
 		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
 	fi
