@@ -192,7 +192,7 @@ ucm_acme_local_domain_ensure() {
 	UCM_ACME_LOCAL_DOMAIN_ID="$domain_id"
 	existing="$(jq -c --argjson id "$domain_id" 		'first(.data[]? | select(.id == $id))' <<< "$domains")"
 	if jq -e --argjson ca_id "$ca_id" --argjson auto_approve "$auto_approve" 		'(.issuing_ca_id == $ca_id) and (.auto_approve == $auto_approve)' 		<<< "$existing" >/dev/null; then
-		msg_info "ACME local domain already matches configuration: $domain"
+		msg_ok "ACME local domain already matches configuration: $domain"
 		return 0
 	fi
 	payload="$(jq -cn --argjson ca_id "$ca_id" --argjson auto_approve "$auto_approve" 		'{issuing_ca_id:$ca_id,auto_approve:$auto_approve}')"
@@ -244,7 +244,7 @@ ucm_acme_client_settings_ensure() {
 	patch="$(jq -cn --argjson current "$current_data" --argjson desired "$desired" \
 		'$desired | with_entries(select($current[.key] != .value))')"
 	if [[ "$patch" == '{}' ]]; then
-		msg_info "UCM ACME client settings already match configuration"
+		msg_ok "UCM ACME client settings already match configuration"
 		return 0
 	fi
 	if ! ucm_acme_client_settings_update "$base_url" "$patch" >/dev/null; then
@@ -280,7 +280,7 @@ ucm_acme_client_account_settings_ensure() {
 	patch="$(jq -cn --argjson current "$current" --argjson desired "$desired" \
 		'$desired | with_entries(select($current[.key] != .value))')"
 	if [[ "$patch" == '{}' ]]; then
-		msg_info "ACME client account settings already match configuration"
+		msg_ok "ACME client account settings already match configuration"
 		return 0
 	fi
 	if ! ucm_acme_client_account_update "$base_url" "$account_id" "$patch" >/dev/null; then
@@ -334,7 +334,7 @@ ucm_acme_server_policy_ensure() {
 	patch="$(jq -cn --argjson current "$current_data" --argjson desired "$desired" \
 		'$desired | with_entries(select($current[.key] != .value))')"
 	if [[ "$patch" == '{}' ]]; then
-		msg_info "ACME server issuance policy already matches configuration"
+		msg_ok "ACME server issuance policy already matches configuration"
 		return 0
 	fi
 	if ! ucm_acme_server_settings_update "$base_url" "$patch" >/dev/null; then
@@ -756,7 +756,7 @@ ucm_acme_https_certificate_ensure() {
 		fi
 		msg_ok "Applied ACME certificate to HTTPS: $domain"
 	else
-		msg_info "ACME certificate is already bound to HTTPS: $domain"
+		msg_ok "ACME certificate is already bound to HTTPS: $domain"
 	fi
 
 	UCM_ACME_ORDER_ID="$order_id"
