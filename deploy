@@ -53,99 +53,132 @@ for arg in "$@"; do
 	fi
 
 	case "$arg" in
-	--)
-		options_end=1
-		continue
-		;;
-	--clone) set_method clone "$arg"; continue ;;
-	--repo) set_method repo "$arg"; continue ;;
-	--template) set_method template "$arg"; continue ;;
-	--update) set_method update "$arg"; continue ;;
-	--stack) set_method stack "$arg"; continue ;;
-	--debug) set_debug_mode keep "$arg"; continue ;;
-	--debug-trace) set_debug_mode keep,trace "$arg"; continue ;;
-	--debug-menu) set_debug_mode "" "$arg"; continue ;;
-	--*)
-		printf 'Unknown option: %s\n' "$arg" >&2
-		exit 1
-		;;
-	-*)
-		if [[ "$arg" == "-" ]]; then
+		--)
+			options_end=1
+			continue
+			;;
+		--clone)
+			set_method clone "$arg"
+			continue
+			;;
+		--repo)
+			set_method repo "$arg"
+			continue
+			;;
+		--template)
+			set_method template "$arg"
+			continue
+			;;
+		--update)
+			set_method update "$arg"
+			continue
+			;;
+		--stack)
+			set_method stack "$arg"
+			continue
+			;;
+		--debug)
+			set_debug_mode keep "$arg"
+			continue
+			;;
+		--debug-trace)
+			set_debug_mode keep,trace "$arg"
+			continue
+			;;
+		--debug-menu)
+			set_debug_mode "" "$arg"
+			continue
+			;;
+		--*)
 			printf 'Unknown option: %s\n' "$arg" >&2
 			exit 1
-		fi
-
-		arg_method=""
-		arg_debug=0
-		arg_stack=0
-		var_modifier=""
-		for ((i = 1; i < ${#arg}; i++)); do
-			option="${arg:i:1}"
-			case "$option" in
-				D | R)
-					var_modifier="$option"
-					;;
-				c | r | t | u | s)
-					case "$option" in
-						c) selected_method=clone ;;
-						r) selected_method=repo ;;
-						t) selected_method=template ;;
-						u) selected_method=update ;;
-						s) selected_method=stack; arg_stack=1 ;;
-					esac
-					if [[ -n "$arg_method" ]]; then
-						printf 'Conflicting operation options in %s\n' "$arg" >&2
-						exit 1
-					fi
-					arg_method="$selected_method"
-					;;
-				d)
-					arg_debug=1
-					debug_mode=keep
-					if ((i + 1 < ${#arg})); then
-						next_option="${arg:i+1:1}"
-						case "$next_option" in
-							T) debug_mode=keep,trace; ((i++)) ;;
-							M) debug_mode=; ((i++)) ;;
-						esac
-					fi
-					set_debug_mode "$debug_mode" "$arg"
-					;;
-				*)
-					printf 'Unknown option: -%s\n' "$option" >&2
-					exit 1
-					;;
-			esac
-		done
-		if [[ "$var_modifier" == "R" && "$arg_debug" == "1" ]]; then
-			printf 'Reset modifier -R cannot be combined with debug option -d: %s\n' "$arg" >&2
-			exit 1
-		fi
-		if [[ "$var_modifier" == "D" ]]; then
-			if [[ "$arg_method" != "stack" && "$method" != "stack" ]] && (( !arg_stack )); then
-				printf 'Stack option requires -s: %s\n' "$arg" >&2
+			;;
+		-*)
+			if [[ "$arg" == "-" ]]; then
+				printf 'Unknown option: %s\n' "$arg" >&2
 				exit 1
 			fi
-			var_stack_deploy=true
-			var_stack_reset=false
-		elif [[ "$var_modifier" == "R" ]]; then
-			if ((arg_stack)) || [[ "$arg_method" == "stack" || "$method" == "stack" ]]; then
-				var_stack_deploy=true
-				var_stack_reset=true
-			else
-				var_reset=true
+
+			arg_method=""
+			arg_debug=0
+			arg_stack=0
+			var_modifier=""
+			for ((i = 1; i < ${#arg}; i++)); do
+				option="${arg:i:1}"
+				case "$option" in
+					D | R)
+						var_modifier="$option"
+						;;
+					c | r | t | u | s)
+						case "$option" in
+							c) selected_method=clone ;;
+							r) selected_method=repo ;;
+							t) selected_method=template ;;
+							u) selected_method=update ;;
+							s)
+								selected_method=stack
+								arg_stack=1
+								;;
+						esac
+						if [[ -n "$arg_method" ]]; then
+							printf 'Conflicting operation options in %s\n' "$arg" >&2
+							exit 1
+						fi
+						arg_method="$selected_method"
+						;;
+					d)
+						arg_debug=1
+						debug_mode=keep
+						if ((i + 1 < ${#arg})); then
+							next_option="${arg:i+1:1}"
+							case "$next_option" in
+								T)
+									debug_mode=keep,trace
+									((i++))
+									;;
+								M)
+									debug_mode=
+									((i++))
+									;;
+							esac
+						fi
+						set_debug_mode "$debug_mode" "$arg"
+						;;
+					*)
+						printf 'Unknown option: -%s\n' "$option" >&2
+						exit 1
+						;;
+				esac
+			done
+			if [[ "$var_modifier" == "R" && "$arg_debug" == "1" ]]; then
+				printf 'Reset modifier -R cannot be combined with debug option -d: %s\n' "$arg" >&2
+				exit 1
 			fi
-		fi
-		[[ -n "$arg_method" ]] && set_method "$arg_method" "$arg"
-		;;
-	*)
-		apps+=("$arg")
-		methods+=("$method")
-		stack_deploys+=("$var_stack_deploy")
-		stack_resets+=("$var_stack_reset")
-		resets+=("$var_reset")
-		method_set_pending=0
-		;;
+			if [[ "$var_modifier" == "D" ]]; then
+				if [[ "$arg_method" != "stack" && "$method" != "stack" ]] && ((!arg_stack)); then
+					printf 'Stack option requires -s: %s\n' "$arg" >&2
+					exit 1
+				fi
+				var_stack_deploy=true
+				var_stack_reset=false
+			elif [[ "$var_modifier" == "R" ]]; then
+				if ((arg_stack)) || [[ "$arg_method" == "stack" || "$method" == "stack" ]]; then
+					var_stack_deploy=true
+					var_stack_reset=true
+				else
+					var_reset=true
+				fi
+			fi
+			[[ -n "$arg_method" ]] && set_method "$arg_method" "$arg"
+			;;
+		*)
+			apps+=("$arg")
+			methods+=("$method")
+			stack_deploys+=("$var_stack_deploy")
+			stack_resets+=("$var_stack_reset")
+			resets+=("$var_reset")
+			method_set_pending=0
+			;;
 	esac
 done
 
@@ -154,17 +187,17 @@ if (("${#apps[@]}" == 0)); then
 	printf '%s\n' \
 		"Usage: ${0##*/} [OPTIONS] app ..." \
 		"" \
+		"Deployment operations (deploy and configure):" \
+		"  deploy app        Deploy resources, then configure (default)" \
+		"  -r, --repo        Deploy and configure from the Community Scripts repository" \
+		"  -s, --stack       Configure an existing stack" \
+		"      D             Deploy stack resources before configuration (-sD)" \
+		"      R             Reset appdata and deploy (-R / -sR)" \
+		"" \
 		"Template operations (choose one per app):" \
 		"  -t, --template    Create a template" \
 		"  -c, --clone       Clone an existing container template" \
 		"  -u, --update      Update an existing container template" \
-		"" \
-		"Deployment operations (deploy and configure):" \
-		"      deploy app    Deploy resources, then configure (default)" \
-		"  -r, --repo        Deploy and configure from the Community Scripts repository" \
-		"  -s, --stack       Configure an existing stack" \
-		"      D             Deploy stack resources before configuration (-sD)" \
-		"      R             Reset appdata, deploy, then configure (-R / -sR)" \
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
@@ -211,11 +244,11 @@ run_bootstrap() {
 
 	# Pattern-based fallback for explicit template operations
 	if [[ -z "$script" && "$var_method" =~ ^(update|clone|template)$ ]]; then
-		IFS=- read -r var_os var_build var_version <<<"$app"
+		IFS=- read -r var_os var_build var_version <<< "$app"
 
 		case "${var_build,,}" in
-		"" | gold | dotnet | nodejs | go | uv) install="template" ;;
-		*) install="${var_os}-${var_build}" ;;
+			"" | gold | dotnet | nodejs | go | uv) install="template" ;;
+			*) install="${var_os}-${var_build}" ;;
 		esac
 
 		script="${CSNG_SCRIPTS_DIR}/ct/${install}.sh"
@@ -270,7 +303,7 @@ if [[ "${CSNG_BACKGROUND:-0}" == "1" || "${1:-}" == "--background" ]]; then
 		[[ "${1:-}" == "--background" ]] && shift
 		CSNG_BACKGROUND=running
 		export CSNG_BACKGROUND
-		nohup "$0" "$@" >/dev/null 2>&1 &
+		nohup "$0" "$@" > /dev/null 2>&1 &
 		exit 0
 	fi
 fi
@@ -293,7 +326,7 @@ _main() {
 
 	# Run all requested apps in parallel, retaining each app's method
 	for ((i = 0; i < ${#apps[@]}; i++)); do
-		(run_bootstrap "${apps[i]}" "${methods[i]}" "${stack_deploys[i]}" "${stack_resets[i]}" "${resets[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
+		(run_bootstrap "${apps[i]}" "${methods[i]}" "${stack_deploys[i]}" "${stack_resets[i]}" "${resets[i]}" > "${tmpdir}/$BASHPID.log" 2>&1) &
 		pids+=("$!")
 	done
 
@@ -306,7 +339,7 @@ _main() {
 		fi
 
 		((result == 0)) || status=1
-		tail -n 8 "${tmpdir}/${pid}.log" 2>/dev/null || true
+		tail -n 8 "${tmpdir}/${pid}.log" 2> /dev/null || true
 	done
 
 	rm -rf "$tmpdir"
