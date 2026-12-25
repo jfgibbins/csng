@@ -23,7 +23,7 @@ create_bind_mount ucm \
 	secure logs /var/log/ucm
 
 # Install the existing host bootstrap PSK before the UCM installer runs.
-add_file_mount "${CSNG_ROOT}/secret/picohsm/${NSAPP}.psk" "/etc/stunnel/${NSAPP}.psk" ro
+add_file_mount "${CSNG_SECRET_DIR}/pki/${NSAPP}.psk" "/etc/stunnel/${NSAPP}.psk" ro
 
 cs_script_footer
 
