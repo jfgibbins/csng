@@ -90,7 +90,7 @@ mkdir -p "$CACHE_DIR"
 
 if [[ "$MODE" == "template" && -s "$CACHE_FILE" ]]; then
   msg_ok "Ubuntu ${var_version} template already exists: ${CACHE_FILE}"
-  exit 0
+  return 0
 fi
 
 TEMP_DIR="$(mktemp -d "${CACHE_DIR}/.template-update.XXXXXX")"
