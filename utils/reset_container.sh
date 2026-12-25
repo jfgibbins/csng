@@ -6,5 +6,3 @@ for id in "$@"; do
 		[[ -d "$path" ]] && rm -rf -- "$path"
 	done
 done
-
-deploy "$@"
