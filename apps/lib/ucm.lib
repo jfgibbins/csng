@@ -878,11 +878,30 @@ ucm_ca_aia_configure() {
 }
 # Enable named protocol URLs on a CA. UCM makes this opt-in irreversible.
 ucm_ca_named_urls_ensure() {
-	local base_url="$1" ca_id="$2" named_urls="$3" detail
+	local base_url="$1" ca_id="$2" named_urls="$3" detail response slug
 	[[ "$named_urls" == true ]] || return 0
-	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then return; fi
-	[[ -n "$(jq -r '.data.url_slug // empty' <<< "$detail")" ]] && return 0
-	ucm_ca_update_api "$base_url" "$ca_id" '{"namedUrls":true}' >/dev/null
+
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then
+		return 1
+	fi
+	slug="$(jq -r '.data.url_slug // empty' <<< "$detail")"
+	[[ -n "$slug" ]] && return 0
+
+	if ! response="$(ucm_ca_update_api "$base_url" "$ca_id" '{"namedUrls":true}')"; then
+		msg_error "Failed to enable named URLs for CA ID $ca_id: $(jq -c . <<< "$response" 2>/dev/null || head -c 512 <<< "$response")"
+		return 1
+	fi
+
+	if ! detail="$(ucm_ca_get_api "$base_url" "$ca_id")"; then
+		return 1
+	fi
+	slug="$(jq -r '.data.url_slug // empty' <<< "$detail")"
+	if [[ -z "$slug" ]]; then
+		msg_error "UCM did not assign a named URL slug to CA ID $ca_id"
+		return 1
+	fi
+
+	msg_ok "Named URL enabled for CA ID $ca_id: $slug"
 }
 
 # Ensure a parent-signed CA and its signing key.
