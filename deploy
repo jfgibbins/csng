@@ -11,6 +11,16 @@ methods=()
 options_end=0
 debug_mode_set=0
 
+set_debug_mode() {
+	local requested="$1" source_arg="$2"
+	if ((debug_mode_set)) && [[ "$dev_mode" != "$requested" ]]; then
+		printf 'Conflicting debug modes in %s\\n' "$source_arg" >&2
+		exit 1
+	fi
+	dev_mode="$requested"
+	debug_mode_set=1
+}
+
 # Parse each app with the method active at its position.
 # Short options may be clustered; d consumes an immediately following t or m
 # as its debug mode, leaving standalone t available as the template selector.
@@ -31,9 +41,9 @@ for arg in "$@"; do
 	--template) method=template; continue ;;
 	--update) method=update; continue ;;
 	--stack) method=stack; continue ;;
-	--debug) dev_mode=keep; continue ;;
-	--debug-trace) dev_mode=keep,trace; continue ;;
-	--debug-menu) dev_mode=; continue ;;
+	--debug) set_debug_mode keep "$arg"; continue ;;
+	--debug-trace) set_debug_mode keep,trace "$arg"; continue ;;
+	--debug-menu) set_debug_mode "" "$arg"; continue ;;
 	--*)
 		printf 'Unknown option: %s\\n' "$arg" >&2
 		exit 1
