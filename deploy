@@ -125,14 +125,11 @@ for arg in "$@"; do
 			var_stack_deploy=true
 			var_stack_reset=false
 		elif [[ "$var_modifier" == "R" ]]; then
-			if ((arg_debug)); then
-				var_reset=true
-			elif ((arg_stack)) || [[ "$arg_method" == "stack" || "$method" == "stack" ]]; then
+			if ((arg_stack)) || [[ "$arg_method" == "stack" || "$method" == "stack" ]]; then
 				var_stack_deploy=true
 				var_stack_reset=true
 			else
-				printf 'Reset modifier requires -d or -s: %s\n' "$arg" >&2
-				exit 1
+				var_reset=true
 			fi
 		fi
 		[[ -n "$arg_method" ]] && set_method "$arg_method" "$arg"
@@ -164,7 +161,7 @@ if (("${#apps[@]}" == 0)); then
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
-		"      R             Reset appdata before deployment (-dR)" \
+		"      R             Reset appdata before deployment (-R)" \
 		"      T             Keep container and enable tracing (-dT)" \
 		"      M             Open the development menu (-dM)" \
 		"" \
