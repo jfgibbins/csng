@@ -117,6 +117,10 @@ for arg in "$@"; do
 					;;
 			esac
 		done
+		if [[ "$var_modifier" == "R" && "$arg_debug" == "1" ]]; then
+			printf 'Reset modifier -R cannot be combined with debug option -d: %s\n' "$arg" >&2
+			exit 1
+		fi
 		if [[ "$var_modifier" == "D" ]]; then
 			if [[ "$arg_method" != "stack" && "$method" != "stack" ]] && (( !arg_stack )); then
 				printf 'Stack option requires -s: %s\n' "$arg" >&2
@@ -159,13 +163,14 @@ if (("${#apps[@]}" == 0)); then
 		"      D             Deploy stack resources before configuration (-sD)" \
 		"      R             Reset, deploy, then configure (-sR)" \
 		"" \
+"Normal deployment modifier:" \
+		"      R             Reset appdata before deployment (-R)" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
-		"      R             Reset appdata before deployment (-R)" \
 		"      T             Keep container and enable tracing (-dT)" \
 		"      M             Open the development menu (-dM)" \
 		"" \
-		"Short options may be combined in any order (for example, -cd, -dc, -tdM, -sD, -sR, -dR)." \
+		"Short options may be combined in any order (for example, -cd, -dc, -tdM, -sD, -sR, -R)." \
 		"Separate options are also supported (for example, -c -dt app)." \
 		"Conflicting operations in one option group are rejected; -- ends option parsing." >&2
 	exit 0
