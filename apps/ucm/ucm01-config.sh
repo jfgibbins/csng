@@ -8,7 +8,7 @@ declare -gA UCM_HTTPS_CERTIFICATE_UCM01=(
 	[issuing_ca_type]="root"
 	[key_type]="EC"
 	[key_size]="384"
-	[validity_days]=365
+	[validity_seconds]=172800
 )
 
 # CA fields: common name, HSM-backed, HSM key label, key algorithm,
