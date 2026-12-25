@@ -88,9 +88,11 @@ WORK_FILE="${TEMP_DIR}/${CACHE_NAME}"
 
 template_msg_info "Downloading fresh Ubuntu ${var_version} cloud image"
 vm_fetch_image "$URL" "$WORK_FILE" --min-bytes 100000000
+template_msg_ok "Downloaded Ubuntu ${var_version} cloud image"
 
 template_msg_info "Expanding image to ${DISK_SIZE}"
 vm_expand_image "$WORK_FILE" "$DISK_SIZE"
+template_msg_ok "Expanded image to ${DISK_SIZE}"
 
 template_msg_info "Updating Ubuntu packages and cleaning generic image state"
 virt-customize -q -a "$WORK_FILE" \
@@ -106,10 +108,12 @@ virt-customize -q -a "$WORK_FILE" \
     rm -f /etc/ssh/ssh_host_*
     truncate -s 0 /etc/machine-id
     rm -f /var/lib/dbus/machine-id'
+template_msg_ok "Updated Ubuntu packages and cleaned generic image state"
 
 template_msg_info "Validating updated image"
 qemu-img check "$WORK_FILE" >/dev/null
 virt-filesystems --filesystems --long --csv -a "$WORK_FILE" >/dev/null
+template_msg_ok "Validated updated image"
 
 # Replace the shared cache only after download, expansion, upgrade, and checks pass.
 mv -f "$WORK_FILE" "$CACHE_FILE"
