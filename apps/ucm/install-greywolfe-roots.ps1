@@ -10,6 +10,7 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$script:ExitCode = 0
 
 # Self-elevate for the Local Computer certificate store.
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -202,6 +203,7 @@ try {
     Write-Host 'Greywolfe R1 and R2 are installed in Local Computer > Trusted Root Certification Authorities.' -ForegroundColor Green
 }
 catch {
+    $script:ExitCode = 1
     Write-Host ''
     Write-Host "Greywolfe root installation failed: $($_.Exception.Message)" -ForegroundColor Red
 }
@@ -212,3 +214,5 @@ finally {
     Write-Host ''
     Read-Host 'Press Enter to close'
 }
+
+exit $script:ExitCode
