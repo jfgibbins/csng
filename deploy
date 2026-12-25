@@ -143,9 +143,9 @@ if (("${#apps[@]}" == 0)); then
 		"  -r, --repo        Create from Community Scripts Repo" \
 		"  -t, --template    Create a template" \
 		"  -u, --update      Update an existing container" \
-		"  -s, --stack       Run a stack orchestrator" \\
-		"  -D, --deploy      Deploy stack resources before configuration" \\
-		"  -R, --reset       Reset, deploy, then configure" \\
+		"  -s, --stack       Run a stack orchestrator" \
+		"  -D, --deploy      Deploy stack resources before configuration" \
+		"  -R, --reset       Reset, deploy, then configure" \
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
