@@ -4,9 +4,8 @@
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CSNG_ROOT="${CSNG_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)}"
 
-if [[ -z "${_CSNG_ENV_LOADED:-}" ]]; then
+if [[ -z "${CSNG_SCRIPTS_VM_DIR:-}" ]]; then
   source "${CSNG_ROOT}/vars/csng.env"
-  _CSNG_ENV_LOADED=1
 fi
 
 COMMUNITY_SCRIPTS_CORE_URL="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
@@ -34,12 +33,16 @@ UBUNTU_CODENAME="${OS_CODENAME[${var_os}:${var_version}]:-}"
 }
 
 set -e
+_TEMPLATE_PREVIOUS_EXIT_TRAP="$(trap -p EXIT || true)"
 trap 'template_update_cleanup' EXIT
 
 template_update_cleanup() {
   local rc=$?
   if [[ -n "${TEMP_DIR:-}" && -d "$TEMP_DIR" ]]; then
     rm -rf "$TEMP_DIR"
+  fi
+  if [[ -n "$_TEMPLATE_PREVIOUS_EXIT_TRAP" ]]; then
+    eval "$_TEMPLATE_PREVIOUS_EXIT_TRAP"
   fi
   return "$rc"
 }
