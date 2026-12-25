@@ -1091,7 +1091,7 @@ ucm_ca_external_issue() {
 		return
 	fi
 	if jq -e '.data.approval_required == true' <<< "$signed" >/dev/null; then
-		msg_ok "Intermediate CA signing is awaiting approval: $common_name"
+		msg_ok "Intermediate CA signing request submitted; awaiting approval: $common_name"
 		return 0
 	fi
 	signed_ca_id="$(jq -r '.data.id // empty' <<< "$signed")"
