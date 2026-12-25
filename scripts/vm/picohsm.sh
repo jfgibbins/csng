@@ -153,8 +153,13 @@ vm_define_disk_references 2
 
 URL="https://cloud-images.ubuntu.com/releases/server/${UBUNTU_CODENAME}/release/ubuntu-${var_version}-server-cloudimg-$(vm_arch_resolve amd64 arm64).img"
 CACHE_FILE="$(vm_image_cache_path "$URL")"
-timer_mark "Download cloud image"
-vm_fetch_image "$URL" "$CACHE_FILE" --cache --min-bytes 100000000
+timer_mark "Use updated cloud image"
+[[ -s "$CACHE_FILE" ]] || {
+	msg_error "Updated Ubuntu ${var_version} image is missing: ${CACHE_FILE}"
+	msg_error "Run deploy update-template before deploying picohsm."
+	exit 1
+}
+msg_ok "Using updated Ubuntu ${var_version} image: $(basename "$CACHE_FILE")"
 
 FILE="$(basename "$CACHE_FILE")"
 cp -f "$CACHE_FILE" "$FILE"
