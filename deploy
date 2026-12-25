@@ -126,6 +126,8 @@ for arg in "$@"; do
 	*)
 		apps+=("$arg")
 		methods+=("$method")
+		stack_deploys+=("$var_stack_deploy")
+		stack_resets+=("$var_stack_reset")
 		method_set_pending=0
 		;;
 	esac
