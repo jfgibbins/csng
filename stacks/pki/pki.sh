@@ -9,7 +9,6 @@ set -euo pipefail
 
 source "${CSNG_APP_LIB_DIR}/http.lib"
 source "${CSNG_APP_LIB_DIR}/ucm.lib"
-source "${CSNG_APP_LIB_DIR}/ucm-acme.lib"
 
 HTTP_TLS_MODE=insecure
 UCM_CA_WAIT_TIMEOUT=300
@@ -73,26 +72,6 @@ pki_configure_ucm02() {
 	msg_info "UCM02: authenticate API session"
 	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
 	msg_ok "UCM02 API session authenticated"
-
-	# ACME server defaults to X1; domain entries independently select issuer.
-	declare -gA UCM_ACME_SERVER=(
-		[issuing_ca]="Greywolfe Intermediate CA X1"
-		[enabled]=true
-		[require_eab]=true
-	)
-
-	# Local ACME domains are explicitly authorized and mapped to an issuer.
-	declare -gA UCM_ACME_DOMAIN_UCM01=(
-		[domain]="ucm01.greywolfe.gw"
-		[issuing_ca]="Greywolfe Intermediate CA X1"
-		[auto_approve]=true
-	)
-
-	declare -gA UCM_ACME_DOMAIN_UCM02=(
-		[domain]="ucm02.greywolfe.gw"
-		[issuing_ca]="Greywolfe Intermediate CA X1"
-		[auto_approve]=true
-	)
 
 	# UCM02 issues its own HTTPS certificate from its local X1 intermediate.
 	declare -gA UCM_HTTPS_CERTIFICATE_UCM02=(
@@ -175,17 +154,6 @@ pki_configure_ucm02() {
 	msg_info "UCM02: cross-sign intermediate X2 with Root R1"
 	ucm_ca_cross_sign_between_instances_ensure "$UCM_URL" "$ca_id" UCM_INTERMEDIATE_X2 "Greywolfe Root CA R1" "$UCM_INTERMEDIATE_ISSUER_URL"
 	msg_ok "UCM02: intermediate X2 cross-signature ready"
-
-	# Configure UCM02's ACME server after its issuing intermediates exist.
-	msg_info "UCM02: reconcile ACME server settings"
-	ucm_acme_server_ensure "$UCM_URL" UCM_ACME_SERVER
-	msg_ok "UCM02: ACME server settings reconciled"
-	msg_info "UCM02: reconcile ACME domain ucm01.greywolfe.gw"
-	ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM01
-	msg_ok "UCM02: ACME domain ucm01.greywolfe.gw reconciled"
-	msg_info "UCM02: reconcile ACME domain ucm02.greywolfe.gw"
-	ucm_acme_local_domain_ensure "$UCM_URL" UCM_ACME_DOMAIN_UCM02
-	msg_ok "UCM02: ACME domain ucm02.greywolfe.gw reconciled"
 
 	# UCM manages this API-issued certificate and its automatic renewal.
 	msg_info "UCM02: reconcile HTTPS certificate"
