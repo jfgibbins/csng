@@ -74,25 +74,41 @@ for tool in virt-customize virt-resize virt-filesystems qemu-img; do
   }
 done
 
-# Keep the staging image on the cache filesystem so the final rename is atomic.
+# The deploy operation is dynamically scoped by run_bootstrap:
+#   -t / template: create the prepared image only when it does not exist.
+#   -u / update:   reuse the existing prepared image and apply package updates.
+# An update with no existing image bootstraps it once from Ubuntu.
 VM_IMAGE_CACHE_DIR="${VM_IMAGE_CACHE_DIR:-/prox/images/import}"
 export VM_IMAGE_CACHE_DIR
 URL="https://cloud-images.ubuntu.com/releases/server/${UBUNTU_CODENAME}/release/ubuntu-${var_version}-server-cloudimg-$(vm_arch_resolve amd64 arm64).img"
 CACHE_FILE="$(vm_image_cache_path "$URL")"
 CACHE_DIR="$(dirname "$CACHE_FILE")"
 CACHE_NAME="$(basename "$CACHE_FILE")"
+MODE="${var_method:-template}"
 
 mkdir -p "$CACHE_DIR"
+
+if [[ "$MODE" == "template" && -s "$CACHE_FILE" ]]; then
+  msg_ok "Ubuntu ${var_version} template already exists: ${CACHE_FILE}"
+  exit 0
+fi
+
 TEMP_DIR="$(mktemp -d "${CACHE_DIR}/.template-update.XXXXXX")"
 WORK_FILE="${TEMP_DIR}/${CACHE_NAME}"
 
-template_msg_info "Downloading fresh Ubuntu ${var_version} cloud image"
-vm_fetch_image "$URL" "$WORK_FILE" --min-bytes 100000000
-template_msg_ok "Downloaded Ubuntu ${var_version} cloud image"
+if [[ "$MODE" == "update" && -s "$CACHE_FILE" ]]; then
+  template_msg_info "Preparing existing Ubuntu ${var_version} image for update"
+  cp --reflink=auto "$CACHE_FILE" "$WORK_FILE"
+  template_msg_ok "Reusing existing Ubuntu ${var_version} image"
+else
+  template_msg_info "Downloading Ubuntu ${var_version} cloud image"
+  vm_fetch_image "$URL" "$WORK_FILE" --min-bytes 100000000
+  template_msg_ok "Downloaded Ubuntu ${var_version} cloud image"
 
-template_msg_info "Expanding image to ${DISK_SIZE}"
-vm_expand_image "$WORK_FILE" "$DISK_SIZE"
-template_msg_ok "Expanded image to ${DISK_SIZE}"
+  template_msg_info "Expanding image to ${DISK_SIZE}"
+  vm_expand_image "$WORK_FILE" "$DISK_SIZE"
+  template_msg_ok "Expanded image to ${DISK_SIZE}"
+fi
 
 template_msg_info "Updating Ubuntu packages and cleaning generic image state"
 virt-customize -q -a "$WORK_FILE" \
@@ -119,4 +135,4 @@ template_msg_ok "Validated updated image"
 mv -f "$WORK_FILE" "$CACHE_FILE"
 rm -f "${CACHE_FILE}.keep"
 
-template_msg_ok "Updated Ubuntu import image ${var_version} image: ${CACHE_FILE}"
+template_msg_ok "Updated Ubuntu import image: ${CACHE_FILE}"
