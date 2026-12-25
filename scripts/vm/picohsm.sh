@@ -41,7 +41,7 @@ trap 'error_handler $LINENO "$BASH_COMMAND"' ERR
 trap cleanup EXIT
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SECRETS_DIR="$SCRIPT_DIR/../../secret/picohsm"
+SECRETS_DIR="$SCRIPT_DIR/../../secret/pki"
 
 TEMP_DIR=$(mktemp -d)
 pushd "$TEMP_DIR" > /dev/null
