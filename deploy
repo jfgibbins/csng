@@ -11,6 +11,10 @@ methods=()
 options_end=0
 debug_mode_set=0
 method_set_pending=0
+var_stack_deploy=false
+var_stack_reset=false
+stack_deploys=()
+stack_resets=()
 
 set_method() {
 	local requested="$1" source_arg="$2"
@@ -39,6 +43,8 @@ for arg in "$@"; do
 	if ((options_end)); then
 		apps+=("$arg")
 		methods+=("$method")
+		stack_deploys+=("$var_stack_deploy")
+		stack_resets+=("$var_stack_reset")
 		method_set_pending=0
 		continue
 	fi
@@ -53,6 +59,14 @@ for arg in "$@"; do
 	--template) set_method template "$arg"; continue ;;
 	--update) set_method update "$arg"; continue ;;
 	--stack) set_method stack "$arg"; continue ;;
+	--deploy)
+		[[ "$method" == "stack" ]] || { printf 'Stack option requires -s: %s\n' "$arg" >&2; exit 1; }
+		var_stack_deploy=true; var_stack_reset=false; continue
+		;;
+	--reset)
+		[[ "$method" == "stack" ]] || { printf 'Stack option requires -s: %s\n' "$arg" >&2; exit 1; }
+		var_stack_deploy=true; var_stack_reset=true; continue
+		;;
 	--debug) set_debug_mode keep "$arg"; continue ;;
 	--debug-trace) set_debug_mode keep,trace "$arg"; continue ;;
 	--debug-menu) set_debug_mode "" "$arg"; continue ;;
@@ -70,6 +84,12 @@ for arg in "$@"; do
 		for ((i = 1; i < ${#arg}; i++)); do
 			option="${arg:i:1}"
 			case "$option" in
+				D | R)
+					[[ "$method" == "stack" || "$arg_method" == "stack" ]] || { printf 'Stack option requires -s: %s\n' "$arg" >&2; exit 1; }
+					var_stack_deploy=true
+					var_stack_reset=false
+					[[ "$option" == "R" ]] && var_stack_reset=true
+					;;
 				c | r | t | u | s)
 					case "$option" in
 						c) selected_method=clone ;;
@@ -121,14 +141,16 @@ if (("${#apps[@]}" == 0)); then
 		"  -r, --repo        Create from Community Scripts Repo" \
 		"  -t, --template    Create a template" \
 		"  -u, --update      Update an existing container" \
-		"  -s, --stack       Run a stack orchestrator" \
+		"  -s, --stack       Run a stack orchestrator" \\
+		"  -D, --deploy      Deploy stack resources before configuration" \\
+		"  -R, --reset       Reset, deploy, then configure" \\
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
 		"  -dt, --debug-trace Keep container and enable tracing" \
 		"  -dm, --debug-menu Open the development menu" \
 		"" \
-		"Short options may be combined in any order (for example, -cd, -dc, -tdm)." \
+		"Short options may be combined in any order (for example, -cd, -dc, -tdm, -sD, -sR)." \
 		"Separate options are also supported (for example, -c -dt app)." \
 		"Conflicting operations in one option group are rejected; -- ends option parsing." >&2
 	exit 0
@@ -139,6 +161,8 @@ fi
 run_bootstrap() {
 	local app="${1:?Usage: ${0##*/} <app>}"
 	local var_method="${2:-normal}"
+	local var_stack_deploy="${3:-false}"
+	local var_stack_reset="${4:-false}"
 	local script="" dir="" lib file url
 	local var_os var_build var_version install
 
@@ -233,7 +257,7 @@ _main() {
 
 	# Single app
 	if (("${#apps[@]}" == 1)); then
-		run_bootstrap "${apps[0]}" "${methods[0]}"
+		run_bootstrap "${apps[0]}" "${methods[0]}" "${stack_deploys[0]}" "${stack_resets[0]}"
 		return $?
 	fi
 
@@ -242,7 +266,7 @@ _main() {
 
 	# Run all requested apps in parallel, retaining each app's method
 	for ((i = 0; i < ${#apps[@]}; i++)); do
-		(run_bootstrap "${apps[i]}" "${methods[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
+		(run_bootstrap "${apps[i]}" "${methods[i]}" "${stack_deploys[i]}" "${stack_resets[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
 		pids+=("$!")
 	done
 
