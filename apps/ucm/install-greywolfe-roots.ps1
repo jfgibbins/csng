@@ -1,8 +1,7 @@
 #requires -Version 5.1
 # Greywolfe Root CA installer
-# Downloads the two existing individual root certificates from their fixed
-# UCM01 named AIA URLs and installs them into LocalMachine\Root.
-# pinned Greywolfe root keys into LocalMachine\Root.
+# Downloads the existing R1/R2 PKCS#7 certificate bundles from their fixed
+# UCM01 named AIA URLs and installs the pinned root certificates into LocalMachine\Root.
 #
 # SHA-256 pins are hashes of the uncompressed EC public-key points from the
 # current R1/R2 certificates recorded during UCM01 provisioning. Re-issuing
@@ -54,12 +53,37 @@ try {
     foreach ($root in $roots) {
         Write-Host "  $($root.Name)"
 
-        # These are the fixed named AIA URLs for the existing R1 and R2 roots.
-        # Do not probe alternate slugs: the PKI stack already established these names.
-        $url = "$baseUrl/ca/$($root.Slug).cer"
+        # Request the PKCS#7 bundle explicitly; select the intended root from it by name and key pin.
+        $url = "$baseUrl/ca/$($root.Slug).p7b"
+        $bundleFile = Join-Path $tempDirectory ($root.Slug + '.p7b')
         $file = Join-Path $tempDirectory ($root.Slug + '.cer')
-        Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 30
-        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($file)
+        Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
+
+        $certificates = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+        $certificates.Import($bundleFile)
+        $certificate = $null
+        foreach ($candidate in $certificates) {
+            $candidateName = $candidate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $candidatePublicKeyHash = [BitConverter]::ToString($sha.ComputeHash($candidate.PublicKey.EncodedKeyValue.RawData)).Replace('-', '')
+            }
+            finally {
+                $sha.Dispose()
+            }
+
+            if ($candidateName -eq $root.Name -and $candidatePublicKeyHash -eq $root.PublicKeySha256) {
+                $certificate = $candidate
+                break
+            }
+        }
+
+        if (-not $certificate) {
+            foreach ($candidate in $certificates) { $candidate.Dispose() }
+            throw "The PKCS#7 bundle at $url does not contain the pinned certificate for $($root.Name)."
+        }
+
+        [System.IO.File]::WriteAllBytes($file, $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
 
         try {
             $actualName = $certificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
@@ -127,7 +151,7 @@ try {
             Write-Host "    Validated; certificate thumbprint $($certificate.Thumbprint)" -ForegroundColor Green
         }
         finally {
-            $certificate.Dispose()
+            foreach ($candidate in $certificates) { $candidate.Dispose() }
         }
     }
 
