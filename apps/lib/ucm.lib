@@ -564,7 +564,7 @@ ucm_ca_wait_for_instance() {
 		if ucm_ca_find "$base_url" "$common_name" "$ca_type" && [[ -n "$UCM_CA_ID" ]]; then
 			if ca_detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")" &&
 				jq -e '.data.pending != true and .data.has_private_key == true' <<< "$ca_detail" >/dev/null; then
-				msg_info "Issuer CA is ready for signing: $common_name"
+				msg_ok "Issuer CA is ready for signing: $common_name"
 				return 0
 			fi
 		fi
@@ -676,7 +676,7 @@ ucm_ca_csr_prepare() {
 		return
 	fi
 	if ! jq -e '.data.pending == true' <<< "$detail" >/dev/null; then
-		msg_info "$common_name already has its certificate installed"
+		msg_ok "$common_name already has its certificate installed"
 		return 0
 	fi
 	if ! csr="$(ucm_ca_get_csr "$base_url" "$ca_id")"; then
@@ -908,7 +908,7 @@ ucm_ca_ensure() {
 			return
 		fi
 	else
-		msg_info "Found existing pending intermediate CA: $common_name (ID $UCM_CA_ID)"
+		msg_ok "Found existing pending intermediate CA: $common_name (ID $UCM_CA_ID)"
 	fi
 	if ! ucm_ca_verify "$base_url" "$UCM_CA_ID" "$common_name" intermediate "$hsm_backed" "$key_reference"; then
 		return
@@ -948,7 +948,7 @@ ucm_root_ca_ensure() {
 			return
 		fi
 	else
-		msg_info "Found existing root CA: $common_name (ID $UCM_CA_ID)"
+		msg_ok "Found existing root CA: $common_name (ID $UCM_CA_ID)"
 	fi
 	if ! ucm_ca_verify "$UCM_URL" "$UCM_CA_ID" "$common_name" root "$hsm_backed" "$key_reference"; then
 		return
@@ -1056,7 +1056,7 @@ ucm_ca_external_issue() {
 		return
 	fi
 	if ! jq -e '.data.pending == true' <<< "$subject_detail" >/dev/null; then
-		msg_info "Intermediate CA certificate is already installed: $common_name"
+		msg_ok "Intermediate CA certificate is already installed: $common_name"
 		return 0
 	fi
 	if [[ ! -s "$csr_file" ]]; then
@@ -1091,7 +1091,7 @@ ucm_ca_external_issue() {
 		return
 	fi
 	if jq -e '.data.approval_required == true' <<< "$signed" >/dev/null; then
-		msg_info "Intermediate CA signing is awaiting approval: $common_name"
+		msg_ok "Intermediate CA signing is awaiting approval: $common_name"
 		return 0
 	fi
 	signed_ca_id="$(jq -r '.data.id // empty' <<< "$signed")"
@@ -1164,7 +1164,7 @@ ucm_ca_import_from_instance_ensure() {
 	local args_name="${5:-UCM_CA_IMPORT_ARGS}"
 	if ! ucm_instance_prepare "$target_url"; then return; fi
 	if ucm_ca_find "$target_url" "$common_name" root && [[ -n "$UCM_CA_ID" ]]; then
-		msg_info "Root CA certificate already imported: $common_name (ID $UCM_CA_ID)"
+		msg_ok "Root CA certificate already imported: $common_name (ID $UCM_CA_ID)"
 		if [[ -n "$hsm_key_label" ]]; then
 			ucm_ca_hsm_key_attach_ensure "$target_url" "$UCM_CA_ID" "$hsm_key_label"
 		fi
@@ -1195,7 +1195,7 @@ ucm_ca_cross_sign_between_instances_ensure() {
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
 	if ! cross_certs="$(ucm_ca_cross_certificates_list "$subject_url" "$subject_id")"; then return; fi
 	if jq -e --arg refid "$issuer_refid" 		'.data[]? | select(.issuer_caref == $refid and .revoked != true and .expired != true and .not_yet_valid != true)' 		<<< "$cross_certs" >/dev/null; then
-		msg_info "Cross-certificate already attached for $common_name, signed by $issuer_name"
+		msg_ok "Cross-certificate already attached for $common_name, signed by $issuer_name"
 		return 0
 	fi
 	ucm_ca_cross_sign "$subject_url" "$subject_id" "$ca_name" "$issuer_name" "$issuer_url"
@@ -1221,7 +1221,7 @@ ucm_ca_hsm_key_attach_ensure() {
 		return
 	fi
 	if jq -e '.data.has_private_key == true' <<< "$detail" >/dev/null; then
-		msg_info "CA already has its signing key attached (ID $ca_id)"
+		msg_ok "CA already has its signing key attached (ID $ca_id)"
 		return 0
 	fi
 	if ! ucm_hsm_provider_resolve "$base_url"; then
@@ -1343,7 +1343,7 @@ ucm_ca_cross_sign_ensure() {
 		fi
 		msg_ok "Cross-signed $subject_name with $issuer_name (cross-certificate ID $cross_id)"
 	else
-		msg_info "Existing cross-certificate found for $subject_name under $issuer_name (ID $cross_id)"
+		msg_ok "Existing cross-certificate found for $subject_name under $issuer_name (ID $cross_id)"
 	fi
 	if [[ -n "$served" ]]; then
 		if [[ "$served" != true && "$served" != false ]]; then
