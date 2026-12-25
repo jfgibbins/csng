@@ -167,9 +167,8 @@ cp -f "$CACHE_FILE" "$FILE"
 timer_mark "Prepare cloud image"
 vm_prepare_cloud_image "$FILE" "$HN" || true
 
-# Expand the guest filesystem before installing packages and compiling PKCS#11.
-timer_mark "Expand cloud image"
-vm_expand_image "$FILE" "$DISK_SIZE"
+# The shared template is already expanded to VM_TEMPLATE_DISK_SIZE.
+# Do not run vm_expand_image again here: the image already has that virtual size.
 
 # Install the smart-card runtime, SUNET TCP proxy, and stunnel TLS-PSK transport.
 timer_mark "Customize image and compile PKCS11"
