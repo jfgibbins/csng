@@ -118,7 +118,7 @@ for arg in "$@"; do
 			esac
 		done
 		if [[ "$var_modifier" == "D" ]]; then
-			if [[ "$arg_method" != "stack" && "$method" != "stack" ]]; then
+			if [[ "$arg_method" != "stack" && "$method" != "stack" ]] && (( !arg_stack )); then
 				printf 'Stack option requires -s: %s\n' "$arg" >&2
 				exit 1
 			fi
@@ -142,6 +142,7 @@ for arg in "$@"; do
 		methods+=("$method")
 		stack_deploys+=("$var_stack_deploy")
 		stack_resets+=("$var_stack_reset")
+		resets+=("$var_reset")
 		method_set_pending=0
 		;;
 	esac
