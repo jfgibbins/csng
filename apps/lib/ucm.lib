@@ -254,7 +254,7 @@ ucm_https_certificate_ensure() {
 		fi
 		msg_ok "Issued UCM-managed HTTPS certificate: $domain (ID $certificate_id)"
 	else
-		msg_info "UCM-managed HTTPS certificate already exists: $domain (ID $certificate_id)"
+		msg_ok "UCM-managed HTTPS certificate already exists: $domain (ID $certificate_id)"
 	fi
 
 	if detail="$(ucm_certificate_get "$base_url" "$certificate_id")"; then
@@ -290,7 +290,7 @@ ucm_https_certificate_ensure() {
 		fi
 		msg_ok "Applied HTTPS certificate: $domain"
 	else
-		msg_info "HTTPS certificate is already bound: $domain"
+		msg_ok "HTTPS certificate is already bound: $domain"
 	fi
 	UCM_HTTPS_CERTIFICATE_ID="$certificate_id"
 }
