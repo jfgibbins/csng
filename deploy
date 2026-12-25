@@ -159,15 +159,13 @@ if (("${#apps[@]}" == 0)); then
 		"  -c, --clone       Clone an existing container template" \
 		"  -u, --update      Update an existing container template" \
 		"" \
-		"Deployment operations (normal deployment is the default):" \
-		"      deploy app    Deploy using the normal method" \
-		"  -r, --repo        Deploy from the Community Scripts repository" \
-		"  -s, --stack       Run a stack orchestrator" \
+		"Deployment operations (deploy and configure):" \
+		"      deploy app    Deploy resources, then configure (default)" \
+		"  -r, --repo        Deploy and configure from the Community Scripts repository" \
+		"  -s, --stack       Configure an existing stack" \
 		"      D             Deploy stack resources before configuration (-sD)" \
-		"      R             Reset, deploy, then configure (-sR)" \
+		"      R             Reset appdata, deploy, then configure (-R / -sR)" \
 		"" \
-		"Normal deployment modifier:" \
-		"      R             Reset appdata before deployment (-R)" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
 		"      T             Keep container and enable tracing (-dT)" \
