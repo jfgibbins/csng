@@ -162,9 +162,19 @@ pki_configure_ucm02() {
 	msg_ok "UCM02 PKI configuration completed"
 }
 
-# Deploy in dependency order. PicoHSM's VM script waits for Cloud-Init and
-# token key generation to finish before returning.
-# UCM01 must establish the root CAs before UCM02 requests its intermediates.
+# Optional reset and deployment are selected by -sR / -sD in deploy.
+if [[ "$var_stack_reset" == "true" ]]; then
+	bash "${CSNG_ROOT}/utils/reset_container.sh" picohsm ucm01 ucm02
+fi
+
+if [[ "$var_stack_deploy" == "true" ]]; then
+	# Build sequentially: UCM provisioning depends on PicoHSM being ready,
+	# and UCM02 configuration depends on UCM01's root CAs.
+	"${CSNG_ROOT}/deploy" picohsm
+	"${CSNG_ROOT}/deploy" ucm01
+	"${CSNG_ROOT}/deploy" ucm02
+fi
+
 pki_configure_ucm01
 
 pki_configure_ucm02
