@@ -1,6 +1,6 @@
 #requires -Version 5.1
 # Greywolfe Root CA installer
-# Downloads named PKCS#7 (.p7c) root bundles from UCM01 and installs the two
+# Downloads public AIA certificate objects from UCM01 and installs the two
 # pinned Greywolfe root keys into LocalMachine\Root.
 #
 # SHA-256 pins are hashes of the uncompressed EC public-key points from the
@@ -10,7 +10,6 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$script:ExitCode = 0
 
 # Self-elevate for the Local Computer certificate store.
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -52,46 +51,13 @@ try {
 
     # Validate both downloads completely before modifying the Windows store.
     foreach ($root in $roots) {
-        $bundleFile = Join-Path $tempDirectory ($root.Slug + '.p7c')
-        $certificateFile = Join-Path $tempDirectory ($root.Slug + '.cer')
-        $url = "$baseUrl/ca/$($root.Slug).p7c"
+        $file = Join-Path $tempDirectory ($root.Slug + '.cer')
+        $url = "$baseUrl/ca/$($root.Slug).cer"
 
         Write-Host "  $($root.Name)"
-        Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 30
 
-        # A P7C is a certs-only PKCS#7 collection, not a single X509 file.
-        # Select the self-issued root matching both its name and pinned EC key.
-        $bundleCertificates = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
-        $bundleCertificates.Import($bundleFile)
-        $matchingCertificates = @()
-        foreach ($candidate in $bundleCertificates) {
-            $candidateName = $candidate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-            if ($candidateName -ne $root.Name -or $candidate.Subject -ne $candidate.Issuer) {
-                continue
-            }
-
-            $candidateSha = [System.Security.Cryptography.SHA256]::Create()
-            try {
-                $candidatePublicKeyHash = [BitConverter]::ToString($candidateSha.ComputeHash($candidate.PublicKey.EncodedKeyValue.RawData)).Replace('-', '')
-            }
-            finally {
-                $candidateSha.Dispose()
-            }
-
-            if ($candidatePublicKeyHash -eq $root.PublicKeySha256) {
-                $matchingCertificates += $candidate
-            }
-        }
-
-        if ($matchingCertificates.Count -ne 1) {
-            foreach ($item in $bundleCertificates) { $item.Dispose() }
-            throw "Expected exactly one self-issued $($root.Name) with the pinned public key in $url; found $($matchingCertificates.Count)."
-        }
-
-        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($matchingCertificates[0])
-        foreach ($item in $bundleCertificates) { $item.Dispose() }
-        [System.IO.File]::WriteAllBytes($certificateFile, $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
-        $file = $certificateFile
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($file)
         try {
             $actualName = $certificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
             if ($actualName -ne $root.Name) {
@@ -203,7 +169,6 @@ try {
     Write-Host 'Greywolfe R1 and R2 are installed in Local Computer > Trusted Root Certification Authorities.' -ForegroundColor Green
 }
 catch {
-    $script:ExitCode = 1
     Write-Host ''
     Write-Host "Greywolfe root installation failed: $($_.Exception.Message)" -ForegroundColor Red
 }
@@ -214,5 +179,3 @@ finally {
     Write-Host ''
     Read-Host 'Press Enter to close'
 }
-
-exit $script:ExitCode
