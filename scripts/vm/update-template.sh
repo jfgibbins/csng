@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refresh the shared Ubuntu cloud-image cache used by CSNG VM scripts.
+# Refresh the shared Ubuntu cloud image in Proxmox import storage used by CSNG VM scripts.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CSNG_ROOT="${CSNG_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)}"
@@ -75,7 +75,7 @@ for tool in virt-customize virt-resize virt-filesystems qemu-img; do
 done
 
 # Keep the staging image on the cache filesystem so the final rename is atomic.
-VM_IMAGE_CACHE_DIR="${VM_IMAGE_CACHE_DIR:-/prox/images/template/cache}"
+VM_IMAGE_CACHE_DIR="${VM_IMAGE_CACHE_DIR:-/prox/images/import}"
 export VM_IMAGE_CACHE_DIR
 URL="https://cloud-images.ubuntu.com/releases/server/${UBUNTU_CODENAME}/release/ubuntu-${var_version}-server-cloudimg-$(vm_arch_resolve amd64 arm64).img"
 CACHE_FILE="$(vm_image_cache_path "$URL")"
@@ -115,8 +115,8 @@ qemu-img check "$WORK_FILE" >/dev/null
 virt-filesystems --filesystems --long --csv -a "$WORK_FILE" >/dev/null
 template_msg_ok "Validated updated image"
 
-# Replace the shared cache only after download, expansion, upgrade, and checks pass.
+# Replace the shared import image only after download, expansion, upgrade, and checks pass.
 mv -f "$WORK_FILE" "$CACHE_FILE"
 rm -f "${CACHE_FILE}.keep"
 
-template_msg_ok "Updated cached Ubuntu ${var_version} image: ${CACHE_FILE}"
+template_msg_ok "Updated Ubuntu import image ${var_version} image: ${CACHE_FILE}"
