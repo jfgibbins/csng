@@ -73,6 +73,7 @@ for arg in "$@"; do
 		fi
 
 		arg_method=""
+		var_stack_option=""
 		for ((i = 1; i < ${#arg}; i++)); do
 			option="${arg:i:1}"
 			case "$option" in
@@ -113,6 +114,10 @@ for arg in "$@"; do
 					;;
 			esac
 		done
+		if [[ -n "$var_stack_option" && "$arg_method" != "stack" && "$method" != "stack" ]]; then
+			printf 'Stack option requires -s: %s\n' "$arg" >&2
+			exit 1
+		fi
 		[[ -n "$arg_method" ]] && set_method "$arg_method" "$arg"
 		;;
 	*)
