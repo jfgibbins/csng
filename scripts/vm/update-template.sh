@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Refresh the shared Ubuntu cloud-image cache used by CSNG VM scripts.
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+CSNG_ROOT="${CSNG_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)}"
+
+if [[ -z "${_CSNG_ENV_LOADED:-}" ]]; then
+  source "${CSNG_ROOT}/vars/csng.env"
+  _CSNG_ENV_LOADED=1
+fi
+
+COMMUNITY_SCRIPTS_CORE_URL="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
+source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL}/pve/vm-core.func")
+load_functions
+
+APP="Ubuntu Template Update"
+APP_TYPE="vm"
+NSAPP="ubuntu-vm-template"
+VM_UNATTENDED=1
+
+# Defaults match the Ubuntu image currently used by the CSNG VM scripts.
+var_os="${VM_TEMPLATE_OS:-ubuntu}"
+var_version="${VM_TEMPLATE_VERSION:-26.10}"
+DISK_SIZE="${VM_TEMPLATE_DISK_SIZE:-8G}"
+UBUNTU_CODENAME="${OS_CODENAME[${var_os}:${var_version}]:-}"
+
+[[ "$var_os" == "ubuntu" ]] || {
+  msg_error "Unsupported template OS: ${var_os}"
+  exit 1
+}
+[[ -n "$UBUNTU_CODENAME" ]] || {
+  msg_error "No Ubuntu codename is configured for version ${var_version} in vars/csng.env."
+  exit 1
+}
+
+set -e
+trap 'template_update_cleanup' EXIT
+
+template_update_cleanup() {
+  local rc=$?
+  if [[ -n "${TEMP_DIR:-}" && -d "$TEMP_DIR" ]]; then
+    rm -rf "$TEMP_DIR"
+  fi
+  return "$rc"
+}
+
+check_root
+pve_check
+
+vm_ensure_virt_customize
+for tool in virt-customize virt-resize virt-filesystems qemu-img; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    msg_error "Required tool is unavailable: $tool"
+    exit 1
+  }
+done
+
+# Keep the staging image on the cache filesystem so the final rename is atomic.
+VM_IMAGE_CACHE_DIR="${VM_IMAGE_CACHE_DIR:-/prox/images/template/cache}"
+export VM_IMAGE_CACHE_DIR
+URL="https://cloud-images.ubuntu.com/releases/server/${UBUNTU_CODENAME}/release/ubuntu-${var_version}-server-cloudimg-$(vm_arch_resolve amd64 arm64).img"
+CACHE_FILE="$(vm_image_cache_path "$URL")"
+CACHE_DIR="$(dirname "$CACHE_FILE")"
+CACHE_NAME="$(basename "$CACHE_FILE")"
+
+mkdir -p "$CACHE_DIR"
+TEMP_DIR="$(mktemp -d "${CACHE_DIR}/.template-update.XXXXXX")"
+WORK_FILE="${TEMP_DIR}/${CACHE_NAME}"
+
+msg_info "Downloading fresh Ubuntu ${var_version} cloud image"
+vm_fetch_image "$URL" "$WORK_FILE" --min-bytes 100000000
+
+msg_info "Expanding image to ${DISK_SIZE}"
+vm_expand_image "$WORK_FILE" "$DISK_SIZE"
+
+msg_info "Updating Ubuntu packages and cleaning generic image state"
+virt-customize -q -a "$WORK_FILE" \
+  --run-command 'set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get -y full-upgrade
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+    if command -v cloud-init >/dev/null 2>&1; then
+      cloud-init clean --logs --machine-id
+    fi
+    rm -f /etc/ssh/ssh_host_*
+    truncate -s 0 /etc/machine-id
+    rm -f /var/lib/dbus/machine-id'
+
+msg_info "Validating updated image"
+qemu-img check "$WORK_FILE" >/dev/null
+virt-filesystems --filesystems --long --csv -a "$WORK_FILE" >/dev/null
+
+# Replace the shared cache only after download, expansion, upgrade, and checks pass.
+mv -f "$WORK_FILE" "$CACHE_FILE"
+rm -f "${CACHE_FILE}.keep"
+
+msg_ok "Updated cached Ubuntu ${var_version} image: ${CACHE_FILE}"
