@@ -1,6 +1,6 @@
 #requires -Version 5.1
 # Greywolfe Root CA installer
-# Downloads public AIA certificate objects from UCM01 and installs the two
+# Downloads named PKCS#7 (.p7b) root bundles from UCM01 and installs the two
 # pinned Greywolfe root keys into LocalMachine\Root.
 #
 # SHA-256 pins are hashes of the uncompressed EC public-key points from the
@@ -51,13 +51,46 @@ try {
 
     # Validate both downloads completely before modifying the Windows store.
     foreach ($root in $roots) {
-        $file = Join-Path $tempDirectory ($root.Slug + '.cer')
-        $url = "$baseUrl/ca/$($root.Slug).cer"
+        $bundleFile = Join-Path $tempDirectory ($root.Slug + '.p7b')
+        $certificateFile = Join-Path $tempDirectory ($root.Slug + '.cer')
+        $url = "$baseUrl/ca/$($root.Slug).p7b"
 
         Write-Host "  $($root.Name)"
-        Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
 
-        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($file)
+        # A P7B is a PKCS#7 certificate collection, not a single X509 file.
+        # Select the self-issued root matching both its name and pinned EC key.
+        $bundleCertificates = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+        $bundleCertificates.Import($bundleFile)
+        $matchingCertificates = @()
+        foreach ($candidate in $bundleCertificates) {
+            $candidateName = $candidate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+            if ($candidateName -ne $root.Name -or $candidate.Subject -ne $candidate.Issuer) {
+                continue
+            }
+
+            $candidateSha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $candidatePublicKeyHash = [BitConverter]::ToString($candidateSha.ComputeHash($candidate.PublicKey.EncodedKeyValue.RawData)).Replace('-', '')
+            }
+            finally {
+                $candidateSha.Dispose()
+            }
+
+            if ($candidatePublicKeyHash -eq $root.PublicKeySha256) {
+                $matchingCertificates += $candidate
+            }
+        }
+
+        if ($matchingCertificates.Count -ne 1) {
+            foreach ($item in $bundleCertificates) { $item.Dispose() }
+            throw "Expected exactly one self-issued $($root.Name) with the pinned public key in $url; found $($matchingCertificates.Count)."
+        }
+
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($matchingCertificates[0])
+        foreach ($item in $bundleCertificates) { $item.Dispose() }
+        [System.IO.File]::WriteAllBytes($certificateFile, $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+        $file = $certificateFile
         try {
             $actualName = $certificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
             if ($actualName -ne $root.Name) {
