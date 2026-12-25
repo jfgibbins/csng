@@ -6,7 +6,40 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main}"
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/pve/vm-core.func")
 load_functions
+
+# Deployment phase timing (microsecond resolution).
+TIMER_PHASE=""
+TIMER_START=""
+
+timer_mark() {
+	local now="${EPOCHREALTIME/./}"
+	local elapsed=0
+
+	if [[ -n "$TIMER_PHASE" ]]; then
+		elapsed=$((now - TIMER_START))
+		printf '⏱ %-42s %d.%06d seconds\n' \
+			"$TIMER_PHASE" \
+			"$((elapsed / 1000000))" \
+			"$((elapsed % 1000000))"
+	fi
+
+	TIMER_PHASE="$1"
+	TIMER_START="$now"
+	printf '▶ %s\n' "$TIMER_PHASE"
+}
+
+timer_finish() {
+	local now="${EPOCHREALTIME/./}"
+	local elapsed=$((now - TIMER_START))
+	printf '⏱ %-42s %d.%06d seconds\n' \
+		"$TIMER_PHASE" \
+		"$((elapsed / 1000000))" \
+		"$((elapsed % 1000000))"
+	printf '✓ Deployment complete\n'
+}
+
 VM_UNATTENDED=1
+timer_mark "Remove existing VM"
 
 VMID=490
 if [[ -f "/etc/pve/qemu-server/${VMID}.conf" ]]; then
@@ -46,6 +79,7 @@ SECRETS_DIR="$SCRIPT_DIR/../../secret/pki"
 TEMP_DIR=$(mktemp -d)
 pushd "$TEMP_DIR" > /dev/null
 
+timer_mark "Prepare PSK secrets"
 # Build stunnel's PSK secrets file with all client identities.
 PICO_PSK_FILE="$TEMP_DIR/picohsm.psk"
 : > "$PICO_PSK_FILE"
@@ -89,6 +123,7 @@ function default_settings() {
 	vm_echo_default_settings
 }
 
+timer_mark "Preflight and VM settings"
 vm_preflight
 vm_require_tools virt-customize
 default_settings
@@ -112,22 +147,27 @@ fi
 	exit 119
 }
 
+timer_mark "Storage selection"
 vm_select_storage "$HN"
 vm_define_disk_references 2
 
 URL="https://cloud-images.ubuntu.com/releases/server/${UBUNTU_CODENAME}/release/ubuntu-${var_version}-server-cloudimg-$(vm_arch_resolve amd64 arm64).img"
 CACHE_FILE="$(vm_image_cache_path "$URL")"
+timer_mark "Download cloud image"
 vm_fetch_image "$URL" "$CACHE_FILE" --cache --min-bytes 100000000
 
 FILE="$(basename "$CACHE_FILE")"
 cp -f "$CACHE_FILE" "$FILE"
 
+timer_mark "Prepare cloud image"
 vm_prepare_cloud_image "$FILE" "$HN" || true
 
 # Expand the guest filesystem before installing packages and compiling PKCS#11.
+timer_mark "Expand cloud image"
 vm_expand_image "$FILE" "$DISK_SIZE"
 
 # Install the smart-card runtime, SUNET TCP proxy, and stunnel TLS-PSK transport.
+timer_mark "Customize image and compile PKCS11"
 virt-customize -q -a "$FILE" \
 	--mkdir /etc/stunnel \
 	--upload "$PICO_PSK_FILE:/etc/stunnel/pkcs11-proxy.psk" \
@@ -183,6 +223,7 @@ virt-customize -q -a "$FILE" \
 		systemctl enable pkcs11-daemon.service stunnel@pkcs11-proxy.service
 		systemctl enable --now stunnel-pkcs11-proxy.path'
 
+timer_mark "Create and configure VM"
 vm_claim_vmid
 qm create "$VMID" -agent 1${MACHINE} -tablet 0 -localtime 1 -bios ovmf${CPU_TYPE} -cores "$CORE_COUNT" -memory "$RAM_SIZE" \
 	-name "$HN" -tags ca -net0 "virtio,bridge=${BRG},macaddr=${MAC}${VLAN}${MTU}" -onboot 1 -ostype l26 -scsihw virtio-scsi-pci
@@ -201,6 +242,7 @@ set_description
 vm_resize_disk
 
 # Core reads CLOUDINIT_* variables, not the old CI_* names.
+timer_mark "Proxmox cloud-init provisioning"
 vm_provision "$VMID"
 # Do not let Proxmox Cloud-Init run a full apt dist-upgrade on first boot.
 qm set "$VMID" --ciupgrade 0 > /dev/null
@@ -234,6 +276,7 @@ HSM_KEYS=(
 	"EC|secp521r1|signing|Greywolfe SSH CA U1"
 	"RSA|4096|encryption|OpenBao Seal"
 )
+timer_mark "Generate HSM initialization script"
 PICO_INIT_SCRIPT="$TEMP_DIR/picohsm-init.sh"
 PICO_VENDOR_FILE="$TEMP_DIR/picohsm-vendor.yaml"
 {
@@ -376,6 +419,7 @@ runcmd:
       "RSA|4096|encryption|OpenBao Seal" ]
 EOF
 
+timer_mark "Prepare cloud-init vendor data"
 PICO_VENDOR_NAME="picohsm-vendor-$VMID.yaml"
 PICO_VENDOR_VOLID="$CLOUDINIT_SNIPPET_STORAGE:snippets/$PICO_VENDOR_NAME"
 PICO_VENDOR_PATH="$(pvesm path "$PICO_VENDOR_VOLID")"
@@ -390,10 +434,12 @@ fi
 qm set "$VMID" --cicustom "$new_cicustom" > /dev/null
 qm cloudinit update "$VMID"
 
+timer_mark "Start VM and wait for IP"
 vm_start_vm
 vm_wait_for_ip
 
 # Cloud-Init performs the HSM initialization and key generation before completing.
+timer_mark "Wait for cloud-init and HSM initialization"
 cloud_init_result=""
 cloud_init_done=0
 for attempt in {1..120}; do
@@ -411,9 +457,12 @@ if ((!cloud_init_done)); then
 fi
 
 # Remove the one-time vendor-data configuration after successful initialization.
+timer_mark "Remove temporary cloud-init configuration"
 qm set "$VMID" --delete cicustom > /dev/null
 qm cloudinit update "$VMID"
 rm -f "$PICO_VENDOR_PATH"
 
+timer_mark "Final summary"
 vm_print_summary
+timer_finish
 vm_finish
