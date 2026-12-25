@@ -1,6 +1,7 @@
 #requires -Version 5.1
 # Greywolfe Root CA installer
-# Downloads public AIA certificate objects from UCM01 and installs the two
+# Downloads the two existing individual root certificates from their fixed
+# UCM01 named AIA URLs and installs them into LocalMachine\Root.
 # pinned Greywolfe root keys into LocalMachine\Root.
 #
 # SHA-256 pins are hashes of the uncompressed EC public-key points from the
@@ -25,7 +26,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     exit
 }
 
-$baseUrl = 'http://ucm01.greywolfe.gw'
+$baseUrl = 'https://ucm01.greywolfe.gw'
 $storePath = 'Cert:\LocalMachine\Root'
 $tempDirectory = Join-Path $env:TEMP ("Greywolfe-Roots-" + [guid]::NewGuid().ToString('N'))
 
@@ -53,55 +54,12 @@ try {
     foreach ($root in $roots) {
         Write-Host "  $($root.Name)"
 
-        # UCM assigns a numeric suffix when a named-URL slug is already in use.
-        # Resolve the actual CA by trying those deterministic slug candidates.
-        # The public-key pin, not the slug, decides which certificate is accepted.
-        $certificate = $null
-        $file = $null
-        $url = $null
-        foreach ($suffix in 1..100) {
-            $candidateSlug = if ($suffix -eq 1) { $root.Slug } else { "$($root.Slug)-$suffix" }
-            $candidateFile = Join-Path $tempDirectory ($candidateSlug + '.cer')
-            $candidateUrl = "$baseUrl/ca/$candidateSlug.cer"
-
-            try {
-                Invoke-WebRequest -Uri $candidateUrl -OutFile $candidateFile -UseBasicParsing -TimeoutSec 30
-            }
-            catch {
-                $statusCode = 0
-                if ($_.Exception.Response) {
-                    $statusCode = [int]$_.Exception.Response.StatusCode
-                }
-                if ($statusCode -eq 404) {
-                    continue
-                }
-                throw
-            }
-
-            $candidateCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($candidateFile)
-            $candidateName = $candidateCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-            $sha = [System.Security.Cryptography.SHA256]::Create()
-            try {
-                $candidatePublicKeyHash = [BitConverter]::ToString($sha.ComputeHash($candidateCertificate.PublicKey.EncodedKeyValue.RawData)).Replace('-', '')
-            }
-            finally {
-                $sha.Dispose()
-            }
-
-            if ($candidateName -eq $root.Name -and $candidatePublicKeyHash -eq $root.PublicKeySha256) {
-                $certificate = $candidateCertificate
-                $file = $candidateFile
-                $url = $candidateUrl
-                break
-            }
-
-            $candidateCertificate.Dispose()
-            Remove-Item -LiteralPath $candidateFile -Force -ErrorAction SilentlyContinue
-        }
-
-        if (-not $certificate) {
-            throw "Could not find the individual .cer certificate for $($root.Name). Tried the named URL slug '$($root.Slug)' and its collision suffixes (-2 through -100)."
-        }
+        # These are the fixed named AIA URLs for the existing R1 and R2 roots.
+        # Do not probe alternate slugs: the PKI stack already established these names.
+        $url = "$baseUrl/ca/$($root.Slug).cer"
+        $file = Join-Path $tempDirectory ($root.Slug + '.cer')
+        Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 30
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($file)
 
         try {
             $actualName = $certificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
