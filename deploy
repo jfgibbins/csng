@@ -102,8 +102,8 @@ for arg in "$@"; do
 					if ((i + 1 < ${#arg})); then
 						next_option="${arg:i+1:1}"
 						case "$next_option" in
-							t) debug_mode=keep,trace; ((i++)) ;;
-							m) debug_mode=; ((i++)) ;;
+							T) debug_mode=keep,trace; ((i++)) ;;
+							M) debug_mode=; ((i++)) ;;
 						esac
 					fi
 					set_debug_mode "$debug_mode" "$arg"
@@ -146,8 +146,8 @@ if (("${#apps[@]}" == 0)); then
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
-		"      t             Keep container and enable tracing (-dt)" \
-		"      m             Open the development menu (-dm)" \
+		"      T             Keep container and enable tracing (-dT)" \
+		"      M             Open the development menu (-dM)" \
 		"" \
 		"Short options may be combined in any order (for example, -cd, -dc, -tdm, -sD, -sR)." \
 		"Separate options are also supported (for example, -c -dt app)." \
