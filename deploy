@@ -13,8 +13,10 @@ debug_mode_set=0
 method_set_pending=0
 var_stack_deploy=false
 var_stack_reset=false
+var_reset=false
 stack_deploys=()
 stack_resets=()
+resets=()
 
 set_method() {
 	local requested="$1" source_arg="$2"
@@ -45,6 +47,7 @@ for arg in "$@"; do
 		methods+=("$method")
 		stack_deploys+=("$var_stack_deploy")
 		stack_resets+=("$var_stack_reset")
+		resets+=("$var_reset")
 		method_set_pending=0
 		continue
 	fi
@@ -73,15 +76,14 @@ for arg in "$@"; do
 		fi
 
 		arg_method=""
-		var_stack_option=""
+		arg_debug=0
+		arg_stack=0
+		var_modifier=""
 		for ((i = 1; i < ${#arg}; i++)); do
 			option="${arg:i:1}"
 			case "$option" in
 				D | R)
-					var_stack_option="$option"
-					var_stack_deploy=true
-					var_stack_reset=false
-					[[ "$option" == "R" ]] && var_stack_reset=true
+					var_modifier="$option"
 					;;
 				c | r | t | u | s)
 					case "$option" in
@@ -89,7 +91,7 @@ for arg in "$@"; do
 						r) selected_method=repo ;;
 						t) selected_method=template ;;
 						u) selected_method=update ;;
-						s) selected_method=stack ;;
+						s) selected_method=stack; arg_stack=1 ;;
 					esac
 					if [[ -n "$arg_method" ]]; then
 						printf 'Conflicting operation options in %s\n' "$arg" >&2
@@ -98,6 +100,7 @@ for arg in "$@"; do
 					arg_method="$selected_method"
 					;;
 				d)
+					arg_debug=1
 					debug_mode=keep
 					if ((i + 1 < ${#arg})); then
 						next_option="${arg:i+1:1}"
@@ -114,9 +117,23 @@ for arg in "$@"; do
 					;;
 			esac
 		done
-		if [[ -n "$var_stack_option" && "$arg_method" != "stack" && "$method" != "stack" ]]; then
-			printf 'Stack option requires -s: %s\n' "$arg" >&2
-			exit 1
+		if [[ "$var_modifier" == "D" ]]; then
+			if [[ "$arg_method" != "stack" && "$method" != "stack" ]]; then
+				printf 'Stack option requires -s: %s\n' "$arg" >&2
+				exit 1
+			fi
+			var_stack_deploy=true
+			var_stack_reset=false
+		elif [[ "$var_modifier" == "R" ]]; then
+			if ((arg_debug)); then
+				var_reset=true
+			elif ((arg_stack)) || [[ "$arg_method" == "stack" || "$method" == "stack" ]]; then
+				var_stack_deploy=true
+				var_stack_reset=true
+			else
+				printf 'Reset modifier requires -d or -s: %s\n' "$arg" >&2
+				exit 1
+			fi
 		fi
 		[[ -n "$arg_method" ]] && set_method "$arg_method" "$arg"
 		;;
@@ -146,10 +163,11 @@ if (("${#apps[@]}" == 0)); then
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
+		"      R             Reset appdata before deployment (-dR)" \
 		"      T             Keep container and enable tracing (-dT)" \
 		"      M             Open the development menu (-dM)" \
 		"" \
-		"Short options may be combined in any order (for example, -cd, -dc, -tdm, -sD, -sR)." \
+		"Short options may be combined in any order (for example, -cd, -dc, -tdM, -sD, -sR, -dR)." \
 		"Separate options are also supported (for example, -c -dt app)." \
 		"Conflicting operations in one option group are rejected; -- ends option parsing." >&2
 	exit 0
@@ -162,6 +180,7 @@ run_bootstrap() {
 	local var_method="${2:-normal}"
 	local var_stack_deploy="${3:-false}"
 	local var_stack_reset="${4:-false}"
+	local var_reset="${5:-false}"
 	local script="" dir="" lib file url
 	local var_os var_build var_version install
 
@@ -213,6 +232,11 @@ run_bootstrap() {
 		printf '\033[31m  ✖️  Script not found in community scripts repository: %s\033[0m\n' "$app" >&2 && return 0
 	fi
 
+	# Reset appdata centrally before running a regular container/VM script.
+	if [[ "$var_reset" == "true" && "$var_method" == "normal" ]]; then
+		bash "${CSNG_ROOT}/utils/reset_container.sh" "$app"
+	fi
+
 	# Source CS core and CSNG libraries only after resolving the script
 	COMMUNITY_SCRIPTS_CORE_URL="https://raw.githubusercontent.com/community-scripts/core/main"
 	if [[ "$script" == "${CSNG_SCRIPTS_VM_DIR}/"* ]]; then
@@ -256,7 +280,7 @@ _main() {
 
 	# Single app
 	if (("${#apps[@]}" == 1)); then
-		run_bootstrap "${apps[0]}" "${methods[0]}" "${stack_deploys[0]}" "${stack_resets[0]}"
+		run_bootstrap "${apps[0]}" "${methods[0]}" "${stack_deploys[0]}" "${stack_resets[0]}" "${resets[0]}"
 		return $?
 	fi
 
@@ -265,7 +289,7 @@ _main() {
 
 	# Run all requested apps in parallel, retaining each app's method
 	for ((i = 0; i < ${#apps[@]}; i++)); do
-		(run_bootstrap "${apps[i]}" "${methods[i]}" "${stack_deploys[i]}" "${stack_resets[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
+		(run_bootstrap "${apps[i]}" "${methods[i]}" "${stack_deploys[i]}" "${stack_resets[i]}" "${resets[i]}" >"${tmpdir}/$BASHPID.log" 2>&1) &
 		pids+=("$!")
 	done
 
