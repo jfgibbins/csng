@@ -154,16 +154,19 @@ if (("${#apps[@]}" == 0)); then
 	printf '%s\n' \
 		"Usage: ${0##*/} [OPTIONS] app ..." \
 		"" \
-		"Operations (choose one per app; the selection applies to following apps):" \
-		"  -c, --clone       Clone an existing container" \
-		"  -r, --repo        Create from Community Scripts Repo" \
+		"Template operations (choose one per app):" \
 		"  -t, --template    Create a template" \
-		"  -u, --update      Update an existing container" \
+		"  -c, --clone       Clone an existing container template" \
+		"  -u, --update      Update an existing container template" \
+		"" \
+		"Deployment operations (normal deployment is the default):" \
+		"      deploy app    Deploy using the normal method" \
+		"  -r, --repo        Deploy from the Community Scripts repository" \
 		"  -s, --stack       Run a stack orchestrator" \
 		"      D             Deploy stack resources before configuration (-sD)" \
 		"      R             Reset, deploy, then configure (-sR)" \
 		"" \
-"Normal deployment modifier:" \
+		"Normal deployment modifier:" \
 		"      R             Reset appdata before deployment (-R)" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
