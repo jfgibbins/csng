@@ -33,11 +33,26 @@ UBUNTU_CODENAME="${OS_CODENAME[${var_os}:${var_version}]:-}"
 }
 
 set -e
+TEMPLATE_ACTIVE_MSG_INFO=""
 _TEMPLATE_PREVIOUS_EXIT_TRAP="$(trap -p EXIT || true)"
 trap 'template_update_cleanup' EXIT
 
+template_msg_info() {
+  TEMPLATE_ACTIVE_MSG_INFO="$1"
+  msg_info "$1"
+}
+
+template_msg_ok() {
+  msg_ok "$1"
+  TEMPLATE_ACTIVE_MSG_INFO=""
+}
+
 template_update_cleanup() {
   local rc=$?
+  if ((rc != 0)) && [[ -n "$TEMPLATE_ACTIVE_MSG_INFO" ]]; then
+    msg_error "Failed: ${TEMPLATE_ACTIVE_MSG_INFO}"
+    TEMPLATE_ACTIVE_MSG_INFO=""
+  fi
   if [[ -n "${TEMP_DIR:-}" && -d "$TEMP_DIR" ]]; then
     rm -rf "$TEMP_DIR"
   fi
@@ -71,13 +86,13 @@ mkdir -p "$CACHE_DIR"
 TEMP_DIR="$(mktemp -d "${CACHE_DIR}/.template-update.XXXXXX")"
 WORK_FILE="${TEMP_DIR}/${CACHE_NAME}"
 
-msg_info "Downloading fresh Ubuntu ${var_version} cloud image"
+template_msg_info "Downloading fresh Ubuntu ${var_version} cloud image"
 vm_fetch_image "$URL" "$WORK_FILE" --min-bytes 100000000
 
-msg_info "Expanding image to ${DISK_SIZE}"
+template_msg_info "Expanding image to ${DISK_SIZE}"
 vm_expand_image "$WORK_FILE" "$DISK_SIZE"
 
-msg_info "Updating Ubuntu packages and cleaning generic image state"
+template_msg_info "Updating Ubuntu packages and cleaning generic image state"
 virt-customize -q -a "$WORK_FILE" \
   --run-command 'set -e
     export DEBIAN_FRONTEND=noninteractive
@@ -92,7 +107,7 @@ virt-customize -q -a "$WORK_FILE" \
     truncate -s 0 /etc/machine-id
     rm -f /var/lib/dbus/machine-id'
 
-msg_info "Validating updated image"
+template_msg_info "Validating updated image"
 qemu-img check "$WORK_FILE" >/dev/null
 virt-filesystems --filesystems --long --csv -a "$WORK_FILE" >/dev/null
 
@@ -100,4 +115,4 @@ virt-filesystems --filesystems --long --csv -a "$WORK_FILE" >/dev/null
 mv -f "$WORK_FILE" "$CACHE_FILE"
 rm -f "${CACHE_FILE}.keep"
 
-msg_ok "Updated cached Ubuntu ${var_version} image: ${CACHE_FILE}"
+template_msg_ok "Updated cached Ubuntu ${var_version} image: ${CACHE_FILE}"
