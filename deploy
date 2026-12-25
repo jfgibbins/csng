@@ -8,21 +8,81 @@ source "${CSNG_ROOT}/vars/csng.env"
 method=normal
 apps=()
 methods=()
+options_end=0
 
-# Parse each app with the method active at its position
+# Parse each app with the method active at its position.
+# Short options may be clustered; d consumes an immediately following t or m
+# as its debug mode, leaving standalone t available as the template selector.
 for arg in "$@"; do
+	if ((options_end)); then
+		apps+=("$arg")
+		methods+=("$method")
+		continue
+	fi
+
 	case "$arg" in
-	-c | --clone) method=clone ;;
-	-r | --repo) method=repo ;;
-	-t | --template) method=template ;;
-	-u | --update) method=update ;;
-	-s | --stack) method=stack ;;
-	-d | --debug) dev_mode=keep ;;
-	-dt) dev_mode=keep,trace ;;
-	-dm) dev_mode= ;;
-	-* | --*)
-		printf 'Unknown option: %s\n' "$arg" >&2
+	--)
+		options_end=1
+		continue
+		;;
+	--clone) method=clone; continue ;;
+	--repo) method=repo; continue ;;
+	--template) method=template; continue ;;
+	--update) method=update; continue ;;
+	--stack) method=stack; continue ;;
+	--debug) dev_mode=keep; continue ;;
+	--debug-trace) dev_mode=keep,trace; continue ;;
+	--debug-menu) dev_mode=; continue ;;
+	--*)
+		printf 'Unknown option: %s\\n' "$arg" >&2
 		exit 1
+		;;
+	-*)
+		if [[ "$arg" == "-" ]]; then
+			printf 'Unknown option: %s\\n' "$arg" >&2
+			exit 1
+		fi
+
+		arg_method=""
+		for ((i = 1; i < ${#arg}; i++)); do
+			option="${arg:i:1}"
+			case "$option" in
+				c | r | t | u | s)
+					case "$option" in
+						c) selected_method=clone ;;
+						r) selected_method=repo ;;
+						t) selected_method=template ;;
+						u) selected_method=update ;;
+						s) selected_method=stack ;;
+					esac
+					if [[ -n "$arg_method" ]]; then
+						printf 'Conflicting operation options in %s\\n' "$arg" >&2
+						exit 1
+					fi
+					arg_method="$selected_method"
+					;;
+				d)
+					debug_mode=keep
+					if ((i + 1 < ${#arg})); then
+						next_option="${arg:i+1:1}"
+						case "$next_option" in
+							t) debug_mode=keep,trace; ((i++)) ;;
+							m) debug_mode=; ((i++)) ;;
+						esac
+					fi
+					if [[ "${dev_mode+x}" == x && "$dev_mode" != "$debug_mode" ]]; then
+						printf 'Conflicting debug modes in %s\\n' "$arg" >&2
+						exit 1
+					fi
+					dev_mode="$debug_mode"
+					;;
+				*)
+					printf 'Unknown option: -%s\\n' "$option" >&2
+					exit 1
+					;;
+			esac
+		done
+		[[ -n "$arg_method" ]] && method="$arg_method"
 		;;
 	*)
 		apps+=("$arg")
@@ -33,18 +93,24 @@ done
 
 # Usage instructions
 if (("${#apps[@]}" == 0)); then
-	printf '%s\n' \
-		"Usage: ${0##*/} [OPTIONS] app ..." \
-		"" \
-		"Options:" \
-		"  -c,	--clone			Clone an existing container" \
-		"  -r,	--repo			Create from Community Scripts Repo" \
-		"  -t,	--template		Create a template" \
-		"  -u,	--update		Update an existing container" \
-		"  -s,	--stack 		Run a stack orchestrator" \
-		"  -d,	--debug			Keep container" \
-		"  -dt				Keep container and enable tracing" \
-		"  -dm				Development menu" >&2
+	printf '%s\\n' \\
+		"Usage: ${0##*/} [OPTIONS] app ..." \\
+		"" \\
+		"Operations (choose one per app; the selection applies to following apps):" \\
+		"  -c, --clone       Clone an existing container" \\
+		"  -r, --repo        Create from Community Scripts Repo" \\
+		"  -t, --template    Create a template" \\
+		"  -u, --update      Update an existing container" \\
+		"  -s, --stack       Run a stack orchestrator" \\
+		"" \\
+		"Debug options (can be combined with an operation):" \\
+		"  -d, --debug       Keep container (default debug mode)" \\
+		"  -dt, --debug-trace Keep container and enable tracing" \\
+		"  -dm, --debug-menu Open the development menu" \\
+		"" \\
+		"Short options may be combined in any order (for example, -cd, -dc, -tdm)." \\
+		"Separate options are also supported (for example, -c -dt app)." \\
+		"Conflicting operations in one option group are rejected; -- ends option parsing." >&2
 	exit 0
 fi
 # endregion
