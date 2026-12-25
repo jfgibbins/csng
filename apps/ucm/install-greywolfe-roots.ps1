@@ -51,13 +51,58 @@ try {
 
     # Validate both downloads completely before modifying the Windows store.
     foreach ($root in $roots) {
-        $file = Join-Path $tempDirectory ($root.Slug + '.cer')
-        $url = "$baseUrl/ca/$($root.Slug).cer"
-
         Write-Host "  $($root.Name)"
-        Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 30
 
-        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($file)
+        # UCM assigns a numeric suffix when a named-URL slug is already in use.
+        # Resolve the actual CA by trying those deterministic slug candidates.
+        # The public-key pin, not the slug, decides which certificate is accepted.
+        $certificate = $null
+        $file = $null
+        $url = $null
+        foreach ($suffix in 1..100) {
+            $candidateSlug = if ($suffix -eq 1) { $root.Slug } else { "$($root.Slug)-$suffix" }
+            $candidateFile = Join-Path $tempDirectory ($candidateSlug + '.cer')
+            $candidateUrl = "$baseUrl/ca/$candidateSlug.cer"
+
+            try {
+                Invoke-WebRequest -Uri $candidateUrl -OutFile $candidateFile -UseBasicParsing -TimeoutSec 30
+            }
+            catch {
+                $statusCode = 0
+                if ($_.Exception.Response) {
+                    $statusCode = [int]$_.Exception.Response.StatusCode
+                }
+                if ($statusCode -eq 404) {
+                    continue
+                }
+                throw
+            }
+
+            $candidateCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($candidateFile)
+            $candidateName = $candidateCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $candidatePublicKeyHash = [BitConverter]::ToString($sha.ComputeHash($candidateCertificate.PublicKey.EncodedKeyValue.RawData)).Replace('-', '')
+            }
+            finally {
+                $sha.Dispose()
+            }
+
+            if ($candidateName -eq $root.Name -and $candidatePublicKeyHash -eq $root.PublicKeySha256) {
+                $certificate = $candidateCertificate
+                $file = $candidateFile
+                $url = $candidateUrl
+                break
+            }
+
+            $candidateCertificate.Dispose()
+            Remove-Item -LiteralPath $candidateFile -Force -ErrorAction SilentlyContinue
+        }
+
+        if (-not $certificate) {
+            throw "Could not find the individual .cer certificate for $($root.Name). Tried the named URL slug '$($root.Slug)' and its collision suffixes (-2 through -100)."
+        }
+
         try {
             $actualName = $certificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
             if ($actualName -ne $root.Name) {
