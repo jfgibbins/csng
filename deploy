@@ -146,8 +146,8 @@ if (("${#apps[@]}" == 0)); then
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
-		"  -dt, --debug-trace Keep container and enable tracing" \
-		"  -dm, --debug-menu Open the development menu" \
+		"      t             Keep container and enable tracing (-dt)" \
+		"      m             Open the development menu (-dm)" \
 		"" \
 		"Short options may be combined in any order (for example, -cd, -dc, -tdm, -sD, -sR)." \
 		"Separate options are also supported (for example, -c -dt app)." \
