@@ -57,22 +57,7 @@ try {
         $url = "$baseUrl/ca/$($root.Slug).p7b"
 
         Write-Host "  $($root.Name)"
-        try {
-            Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
-        }
-        catch {
-            # The current UCM AIA API exposes named PKCS#7 bundles as .p7c.
-            # Prefer the requested .p7b URL, but use that existing endpoint on 404.
-            $statusCode = 0
-            if ($_.Exception.Response) {
-                try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {}
-            }
-            if ($statusCode -ne 404) { throw }
-
-            $url = "$baseUrl/ca/$($root.Slug).p7c"
-            Write-Host "    .p7b endpoint not present; using named PKCS#7 .p7c endpoint"
-            Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
-        }
+        Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
 
         # A P7B/P7C is a PKCS#7 certificate collection, not a single X509 file.
         # Select the self-issued root matching both its name and pinned EC key.
