@@ -59,14 +59,6 @@ for arg in "$@"; do
 	--template) set_method template "$arg"; continue ;;
 	--update) set_method update "$arg"; continue ;;
 	--stack) set_method stack "$arg"; continue ;;
-	--deploy)
-		[[ "$method" == "stack" ]] || { printf 'Stack option requires -s: %s\n' "$arg" >&2; exit 1; }
-		var_stack_deploy=true; var_stack_reset=false; continue
-		;;
-	--reset)
-		[[ "$method" == "stack" ]] || { printf 'Stack option requires -s: %s\n' "$arg" >&2; exit 1; }
-		var_stack_deploy=true; var_stack_reset=true; continue
-		;;
 	--debug) set_debug_mode keep "$arg"; continue ;;
 	--debug-trace) set_debug_mode keep,trace "$arg"; continue ;;
 	--debug-menu) set_debug_mode "" "$arg"; continue ;;
@@ -85,7 +77,7 @@ for arg in "$@"; do
 			option="${arg:i:1}"
 			case "$option" in
 				D | R)
-					[[ "$method" == "stack" || "$arg_method" == "stack" ]] || { printf 'Stack option requires -s: %s\n' "$arg" >&2; exit 1; }
+					var_stack_option="$option"
 					var_stack_deploy=true
 					var_stack_reset=false
 					[[ "$option" == "R" ]] && var_stack_reset=true
