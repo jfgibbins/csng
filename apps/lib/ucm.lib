@@ -174,7 +174,7 @@ ucm_https_certificate_ensure() {
 	local ca_type="${config[issuing_ca_type]:-intermediate}"
 	local key_type="${config[key_type]:-EC}"
 	local key_size="${config[key_size]:-521}"
-	local validity_days="${config[validity_days]:-365}"
+	local validity_days="${config[validity_days]:-365}" validity_seconds="${config[validity_seconds]:-}"
 	local ca_id certificates certificate_id response detail cert_refid https_info bound_refid payload request_status
 
 	if [[ -z "$domain" || -z "$ca_name" ]]; then
@@ -237,10 +237,21 @@ ucm_https_certificate_ensure() {
 	' <<< "$certificates")"
 
 	if [[ -z "$certificate_id" ]]; then
-		payload="$(jq -cn --arg domain "$domain" --arg key_type "$key_type" --arg key_size "$key_size" \
-			--argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
-			'{ca_id:$ca_id,cert_type:"server",cn:$domain,san_dns:[$domain],
-			  key_type:$key_type,key_size:$key_size,validity_days:$validity_days}')"
+		if [[ -n "$validity_seconds" ]]; then
+			if [[ ! "$validity_seconds" =~ ^[1-9][0-9]*$ ]]; then
+				msg_error "HTTPS certificate validity_seconds must be a positive integer"
+				error_handler 1 "Invalid HTTPS certificate validity: $validity_seconds"
+			fi
+			payload="$(jq -cn --arg domain "$domain" --arg key_type "$key_type" --arg key_size "$key_size" \
+				--argjson ca_id "$ca_id" --argjson validity_seconds "$validity_seconds" \
+				'{ca_id:$ca_id,cert_type:"server",cn:$domain,san_dns:[$domain],
+				  key_type:$key_type,key_size:$key_size,validity_seconds:$validity_seconds}')"
+		else
+			payload="$(jq -cn --arg domain "$domain" --arg key_type "$key_type" --arg key_size "$key_size" \
+				--argjson ca_id "$ca_id" --argjson validity_days "$validity_days" \
+				'{ca_id:$ca_id,cert_type:"server",cn:$domain,san_dns:[$domain],
+				  key_type:$key_type,key_size:$key_size,validity_days:$validity_days}')"
+		fi
 		if response="$(ucm_certificate_issue_api "$base_url" "$payload")"; then
 			certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
 		else
