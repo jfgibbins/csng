@@ -9,6 +9,7 @@ method=normal
 apps=()
 methods=()
 options_end=0
+debug_mode_set=0
 
 # Parse each app with the method active at its position.
 # Short options may be clustered; d consumes an immediately following t or m
@@ -75,6 +76,7 @@ for arg in "$@"; do
 						exit 1
 					fi
 					dev_mode="$debug_mode"
+					debug_mode_set=1
 					;;
 				*)
 					printf 'Unknown option: -%s\\n' "$option" >&2
