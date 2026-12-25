@@ -81,12 +81,7 @@ for arg in "$@"; do
 							m) debug_mode=; ((i++)) ;;
 						esac
 					fi
-					if [[ "${dev_mode+x}" == x && "$dev_mode" != "$debug_mode" ]]; then
-						printf 'Conflicting debug modes in %s\\n' "$arg" >&2
-						exit 1
-					fi
-					dev_mode="$debug_mode"
-					debug_mode_set=1
+					set_debug_mode "$debug_mode" "$arg"
 					;;
 				*)
 					printf 'Unknown option: -%s\\n' "$option" >&2
