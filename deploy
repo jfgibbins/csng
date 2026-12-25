@@ -141,8 +141,8 @@ if (("${#apps[@]}" == 0)); then
 		"  -t, --template    Create a template" \
 		"  -u, --update      Update an existing container" \
 		"  -s, --stack       Run a stack orchestrator" \
-		"  -D, --deploy      Deploy stack resources before configuration" \
-		"  -R, --reset       Reset, deploy, then configure" \
+		"      D             Deploy stack resources before configuration (-sD)" \
+		"      R             Reset, deploy, then configure (-sR)" \
 		"" \
 		"Debug options (can be combined with an operation):" \
 		"  -d, --debug       Keep container (default debug mode)" \
