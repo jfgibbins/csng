@@ -28,7 +28,7 @@ pki_configure_ucm01() {
 		[issuing_ca_type]="root"
 		[key_type]="EC"
 		[key_size]="384"
-		[validity_days]=365
+		[validity_seconds]=172800
 	)
 
 	# CA fields: common name, HSM-backed, HSM key label, key algorithm,
@@ -80,7 +80,7 @@ pki_configure_ucm02() {
 		[issuing_ca_type]="intermediate"
 		[key_type]="EC"
 		[key_size]="384"
-		[validity_days]=365
+		[validity_seconds]=172800
 	)
 
 	# CA fields: common name, HSM-backed, HSM key label, key algorithm,
