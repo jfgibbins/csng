@@ -14,7 +14,7 @@ debug_mode_set=0
 set_debug_mode() {
 	local requested="$1" source_arg="$2"
 	if ((debug_mode_set)) && [[ "$dev_mode" != "$requested" ]]; then
-		printf 'Conflicting debug modes in %s\\n' "$source_arg" >&2
+		printf 'Conflicting debug modes in %s\n' "$source_arg" >&2
 		exit 1
 	fi
 	dev_mode="$requested"
@@ -45,12 +45,12 @@ for arg in "$@"; do
 	--debug-trace) set_debug_mode keep,trace "$arg"; continue ;;
 	--debug-menu) set_debug_mode "" "$arg"; continue ;;
 	--*)
-		printf 'Unknown option: %s\\n' "$arg" >&2
+		printf 'Unknown option: %s\n' "$arg" >&2
 		exit 1
 		;;
 	-*)
 		if [[ "$arg" == "-" ]]; then
-			printf 'Unknown option: %s\\n' "$arg" >&2
+			printf 'Unknown option: %s\n' "$arg" >&2
 			exit 1
 		fi
 
@@ -67,7 +67,7 @@ for arg in "$@"; do
 						s) selected_method=stack ;;
 					esac
 					if [[ -n "$arg_method" ]]; then
-						printf 'Conflicting operation options in %s\\n' "$arg" >&2
+						printf 'Conflicting operation options in %s\n' "$arg" >&2
 						exit 1
 					fi
 					arg_method="$selected_method"
@@ -84,7 +84,7 @@ for arg in "$@"; do
 					set_debug_mode "$debug_mode" "$arg"
 					;;
 				*)
-					printf 'Unknown option: -%s\\n' "$option" >&2
+					printf 'Unknown option: -%s\n' "$option" >&2
 					exit 1
 					;;
 			esac
@@ -100,23 +100,23 @@ done
 
 # Usage instructions
 if (("${#apps[@]}" == 0)); then
-	printf '%s\\n' \\
-		"Usage: ${0##*/} [OPTIONS] app ..." \\
-		"" \\
-		"Operations (choose one per app; the selection applies to following apps):" \\
-		"  -c, --clone       Clone an existing container" \\
-		"  -r, --repo        Create from Community Scripts Repo" \\
-		"  -t, --template    Create a template" \\
-		"  -u, --update      Update an existing container" \\
-		"  -s, --stack       Run a stack orchestrator" \\
-		"" \\
-		"Debug options (can be combined with an operation):" \\
-		"  -d, --debug       Keep container (default debug mode)" \\
-		"  -dt, --debug-trace Keep container and enable tracing" \\
-		"  -dm, --debug-menu Open the development menu" \\
-		"" \\
-		"Short options may be combined in any order (for example, -cd, -dc, -tdm)." \\
-		"Separate options are also supported (for example, -c -dt app)." \\
+	printf '%s\n' \
+		"Usage: ${0##*/} [OPTIONS] app ..." \
+		"" \
+		"Operations (choose one per app; the selection applies to following apps):" \
+		"  -c, --clone       Clone an existing container" \
+		"  -r, --repo        Create from Community Scripts Repo" \
+		"  -t, --template    Create a template" \
+		"  -u, --update      Update an existing container" \
+		"  -s, --stack       Run a stack orchestrator" \
+		"" \
+		"Debug options (can be combined with an operation):" \
+		"  -d, --debug       Keep container (default debug mode)" \
+		"  -dt, --debug-trace Keep container and enable tracing" \
+		"  -dm, --debug-menu Open the development menu" \
+		"" \
+		"Short options may be combined in any order (for example, -cd, -dc, -tdm)." \
+		"Separate options are also supported (for example, -c -dt app)." \
 		"Conflicting operations in one option group are rejected; -- ends option parsing." >&2
 	exit 0
 fi
