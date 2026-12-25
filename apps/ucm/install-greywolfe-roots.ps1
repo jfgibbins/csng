@@ -1,6 +1,6 @@
 #requires -Version 5.1
 # Greywolfe Root CA installer
-# Downloads named PKCS#7 (.p7b) root bundles from UCM01 and installs the two
+# Downloads named PKCS#7 (.p7c) root bundles from UCM01 and installs the two
 # pinned Greywolfe root keys into LocalMachine\Root.
 #
 # SHA-256 pins are hashes of the uncompressed EC public-key points from the
@@ -52,14 +52,14 @@ try {
 
     # Validate both downloads completely before modifying the Windows store.
     foreach ($root in $roots) {
-        $bundleFile = Join-Path $tempDirectory ($root.Slug + '.p7b')
+        $bundleFile = Join-Path $tempDirectory ($root.Slug + '.p7c')
         $certificateFile = Join-Path $tempDirectory ($root.Slug + '.cer')
-        $url = "$baseUrl/ca/$($root.Slug).p7b"
+        $url = "$baseUrl/ca/$($root.Slug).p7c"
 
         Write-Host "  $($root.Name)"
         Invoke-WebRequest -Uri $url -OutFile $bundleFile -UseBasicParsing -TimeoutSec 30
 
-        # A P7B/P7C is a PKCS#7 certificate collection, not a single X509 file.
+        # A P7C is a certs-only PKCS#7 collection, not a single X509 file.
         # Select the self-issued root matching both its name and pinned EC key.
         $bundleCertificates = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
         $bundleCertificates.Import($bundleFile)
