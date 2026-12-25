@@ -42,7 +42,8 @@ template_update_cleanup() {
     rm -rf "$TEMP_DIR"
   fi
   if [[ -n "$_TEMPLATE_PREVIOUS_EXIT_TRAP" ]]; then
-    eval "$_TEMPLATE_PREVIOUS_EXIT_TRAP"
+    eval "set -- ${_TEMPLATE_PREVIOUS_EXIT_TRAP#trap -- }"
+    eval "$1"
   fi
   return "$rc"
 }
