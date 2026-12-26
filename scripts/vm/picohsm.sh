@@ -368,6 +368,48 @@ case "$type" in
 		;;
 esac
 
+# Reconcile the SSH CA keys: older objects may have been created with
+# broader usage attributes. Keep a correctly scoped signing key; otherwise
+# remove the old key pair so it can be recreated with --usage-sign.
+if [[ "$type" == EC && "$purpose" == signing &&
+	( "$label" == "Greywolfe SSH CA H1" || "$label" == "Greywolfe SSH CA U1" ) ]]; then
+	existing_key="$(pkcs11-tool --module "$module" --login --pin "$pin" \
+		--list-objects --type privkey 2>/dev/null |
+		awk -v wanted="$label" '
+			/^Private Key Object/ { in_key=1; match_key=0; id=""; usage=""; next }
+			/^[^[:space:]]/ { in_key=0 }
+			in_key && /^  label:/ {
+				value=$0; sub(/^  label:[[:space:]]*/, "", value)
+				match_key=(value == wanted)
+			}
+			in_key && match_key && /^  ID:/ {
+				id=$0; sub(/^  ID:[[:space:]]*/, "", id)
+			}
+			in_key && match_key && /^  Usage:/ {
+				usage=$0; sub(/^  Usage:[[:space:]]*/, "", usage)
+				print id "|" usage
+				exit
+			}
+		')"
+	if [[ -n "$existing_key" ]]; then
+		existing_id="${existing_key%%|*}"
+		existing_usage="${existing_key#*|}"
+		if [[ "$existing_usage" == sign ]]; then
+			echo "Already exists with signing-only usage: $label"
+			return 0
+		fi
+		[[ -n "$existing_id" ]] || {
+			echo "Cannot identify existing SSH CA key pair: $label" >&2
+			return 1
+		}
+		echo "Replacing incorrectly scoped SSH CA key: $label (usage: $existing_usage)"
+		pkcs11-tool --module "$module" --login --pin "$pin" \
+			--delete-object --type privkey --id "$existing_id"
+		pkcs11-tool --module "$module" --login --pin "$pin" \
+			--delete-object --type pubkey --id "$existing_id"
+	fi
+fi
+
 if (set +o pipefail; pkcs11-tool --module "$module" \
 	--login --pin "$pin" \
 	--list-objects --type privkey 2>/dev/null |
