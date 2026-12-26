@@ -25,6 +25,15 @@ cs_script_footer() {
 		build_container
 	fi
 
+	if [[ "${var_method:-normal}" == normal ]]; then
+		local -A CSNG_PKI_GUEST=(
+			[target_type]="ct"
+			[target_id]="$var_ctid"
+			[hostname]="$NSAPP"
+		)
+		csng_pki_guest_setup CSNG_PKI_GUEST
+	fi
+
 	case "${var_method:-normal}" in
 		clone)
 			pct exec "$var_ctid" -- bash -c "$(declare -f sysprep_lxc); sysprep_lxc"
