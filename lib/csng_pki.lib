@@ -73,7 +73,7 @@ csng_pki_guest_setup() {
 	fi
 
 	host_public_key="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .public_key' <<< "$cas" | head -n1)"
-	known_hosts_script="$(cat <<EOF
+	known_hosts_script="$(cat <<'EOF'
 #!/bin/sh
 set -eu
 file=/etc/ssh/ssh_known_hosts
@@ -81,13 +81,15 @@ begin="# BEGIN CSNG PKI HOST CA"
 end="# END CSNG PKI HOST CA"
 mkdir -p /etc/ssh
 touch "$file"
-tmp="$file.csng.$"
-awk -v begin="$begin" -v end="$end" '\$0 == begin { skip=1; next } skip && \$0 == end { skip=0; next } !skip' "$file" > "$tmp"
-printf '%s\\n%s\\n%s\\n' "$begin" '@cert-authority $CSNG_PKI_HOST_PATTERNS $host_public_key' "$end" >> "$tmp"
+tmp="$file.csng.$$"
+awk -v begin="$begin" -v end="$end" '$0 == begin { skip=1; next } skip && $0 == end { skip=0; next } !skip' "$file" > "$tmp"
+printf '%s\\n%s\\n%s\\n' "$begin" '@cert-authority __PATTERNS__ __PUBLIC_KEY__' "$end" >> "$tmp"
 mv "$tmp" "$file"
 chmod 0644 "$file"
 EOF
 )"
+	known_hosts_script="${known_hosts_script//__PATTERNS__/$CSNG_PKI_HOST_PATTERNS}"
+	known_hosts_script="${known_hosts_script//__PUBLIC_KEY__/$host_public_key}"
 	csng_pki_guest_exec "$target_type" "$target_id" "$known_hosts_script" "" "$principals" ||
 		msg_warn "Could not install H1 known_hosts trust in $hostname."
 
