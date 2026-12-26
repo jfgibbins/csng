@@ -319,9 +319,9 @@ case "$type" in
 		key_type="EC:$size"
 		keygen="--keypairgen"
 		case "$purpose" in
-			signing|all) usage=(--usage-sign) ;;
-			encryption|wrapping)
-				echo "EC does not support this purpose in the UCM mapping." >&2
+			signing) usage=(--usage-sign) ;;
+			all|encryption|wrapping)
+				echo "EC keys must use the signing purpose." >&2
 				return 1
 				;;
 			*) echo "Invalid EC purpose: $purpose" >&2; return 1 ;;
