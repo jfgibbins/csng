@@ -69,10 +69,12 @@ pki_configure_ssh_host_ca() {
 	local UCM_URL="${1:-https://ucm02.greywolfe.gw}"
 	local -A UCM_SSH_HOST_CA=(
 		[description]="Greywolfe SSH CA H1"
-		[type]="host"
 		[hsm_key_label]="Greywolfe SSH CA H1"
 	)
-	local -A UCM_SSH_HOST_CA_OPTIONS=()
+	local -A UCM_SSH_HOST_CA_OPTIONS=(
+		[type]="host"
+		[key_algorithm]="EC-P521"
+	)
 	msg_info "UCM02: ensure SSH host CA"
 	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_HOST_CA UCM_SSH_HOST_CA_OPTIONS
 }
@@ -81,10 +83,12 @@ pki_configure_ssh_user_ca() {
 	local UCM_URL="${1:-https://ucm02.greywolfe.gw}"
 	local -A UCM_SSH_USER_CA=(
 		[description]="Greywolfe SSH CA U1"
-		[type]="user"
 		[hsm_key_label]="Greywolfe SSH CA U1"
 	)
-	local -A UCM_SSH_USER_CA_OPTIONS=()
+	local -A UCM_SSH_USER_CA_OPTIONS=(
+		[type]="user"
+		[key_algorithm]="EC-P521"
+	)
 	msg_info "UCM02: ensure SSH user CA"
 	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_USER_CA UCM_SSH_USER_CA_OPTIONS
 }
