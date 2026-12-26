@@ -209,3 +209,67 @@ pki_configure_ssh_host_ca
 pki_configure_ssh_user_ca
 
 msg_ok "Greywolfe PKI stack deployment completed"
+
+# Publish the friendly-named root certificates to the systems that already
+# exist when this stack is deployed. Later guests receive them through CSNG.
+pki_publish_root_certificates() {
+	local UCM_URL="https://ucm01.greywolfe.gw"
+	local cert_dir cert_name ca_id detail certificate encoded guest_result guest_command
+	local -a roots=(
+		"Greywolfe Root CA R1:greywolfe-root-r1.crt"
+		"Greywolfe Root CA R2:greywolfe-root-r2.crt"
+	)
+
+	msg_info "Publishing Greywolfe root certificates to PKI infrastructure"
+	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
+	cert_dir="$(mktemp -d)"
+
+	for root in "${roots[@]}"; do
+		IFS=: read -r ca_name cert_name <<< "$root"
+		if ! ucm_ca_find "$UCM_URL" "$ca_name" root || [[ -z "$UCM_CA_ID" ]]; then
+			msg_error "Could not find root CA on UCM01: $ca_name"
+			return 1
+		fi
+		ca_id="$UCM_CA_ID"
+		if ! detail="$(ucm_ca_get "$UCM_URL" "$ca_id")"; then
+			msg_error "Could not retrieve root certificate: $ca_name"
+			return 1
+		fi
+		certificate="$(jq -r '.data.pem // empty' <<< "$detail")"
+		if [[ "$certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then
+			msg_error "UCM returned no PEM certificate for $ca_name"
+			return 1
+		fi
+		printf '%s\n' "$certificate" > "$cert_dir/$cert_name"
+	done
+
+	# Proxmox host.
+	install -D -m 0644 "$cert_dir/greywolfe-root-r1.crt" /usr/local/share/ca-certificates/greywolfe/greywolfe-root-r1.crt
+	install -D -m 0644 "$cert_dir/greywolfe-root-r2.crt" /usr/local/share/ca-certificates/greywolfe/greywolfe-root-r2.crt
+	update-ca-certificates
+
+	# PicoHSM VM (VMID 490).
+	for cert_name in greywolfe-root-r1.crt greywolfe-root-r2.crt; do
+		encoded="$(base64 -w0 "$cert_dir/$cert_name")"
+		guest_command="install -d -m 0755 /usr/local/share/ca-certificates/greywolfe && printf '%s' '$encoded' | base64 -d > '/usr/local/share/ca-certificates/greywolfe/$cert_name' && chmod 0644 '/usr/local/share/ca-certificates/greywolfe/$cert_name' && update-ca-certificates"
+		if ! guest_result="$(qm guest exec 490 -- /bin/bash -c "$guest_command")" ||
+			[[ "$(jq -r '."exitcode" // 1' <<< "$guest_result")" != 0 ]]; then
+			msg_error "Could not install $cert_name on PicoHSM VM 490"
+			return 1
+		fi
+	done
+
+	# UCM root and intermediate containers.
+	for ctid in 491 492; do
+		pct exec "$ctid" -- install -d -m 0755 /usr/local/share/ca-certificates/greywolfe
+		for cert_name in greywolfe-root-r1.crt greywolfe-root-r2.crt; do
+			pct push "$ctid" "$cert_dir/$cert_name" "/usr/local/share/ca-certificates/greywolfe/$cert_name"
+		done
+		pct exec "$ctid" -- update-ca-certificates
+	done
+
+	rm -rf "$cert_dir"
+	msg_ok "Greywolfe root certificates installed on Proxmox, PicoHSM, UCM01, and UCM02"
+}
+
+pki_publish_root_certificates
