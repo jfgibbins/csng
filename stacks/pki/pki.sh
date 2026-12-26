@@ -164,7 +164,8 @@ pki_configure_ucm02() {
 
 # Optional reset and deployment are selected by -sR / -sD in deploy.
 if [[ "$var_stack_reset" == "true" ]]; then
-	bash "${CSNG_ROOT}/utils/reset_container.sh" picohsm ucm01 ucm02
+	# bash "${CSNG_ROOT}/utils/reset_container.sh" picohsm
+	bash "${CSNG_ROOT}/utils/reset_container.sh" ucm01 ucm02
 fi
 
 if [[ "$var_stack_deploy" == "true" ]]; then
