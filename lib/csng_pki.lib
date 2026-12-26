@@ -32,6 +32,7 @@ csng_pki_guest_setup() {
 	local host_agent_command user_agent_command payload response token
 	local host_keys user_keys encoded_host_keys encoded_user_keys
 	local quoted_url quoted_token quoted_principal principal
+	local enrollment_output enrollment_attempt=1 enrollment_delay=2
 	local -a principal_list=()
 
 	source "${CSNG_APP_LIB_DIR}/http.lib"
@@ -151,9 +152,21 @@ EOF
 					printf -v quoted_principal '%q' "$principal"
 					host_agent_command+=" --principal $quoted_principal"
 				done
-				if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_command"; then
-					msg_warn "Could not enroll the host certificate from the latest host CA for $hostname."
-				fi
+				while :; do
+					if enrollment_output="$(csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_command" 2>&1)"; then
+						printf '%s\n' "$enrollment_output"
+						break
+					fi
+					printf '%s\n' "$enrollment_output"
+					if [[ "$enrollment_attempt" -ge 4 ]] || ! grep -Eq 'HTTP 5[0-9][0-9]' <<< "$enrollment_output"; then
+						msg_warn "Could not enroll the host certificate from the latest host CA for $hostname."
+						break
+					fi
+					msg_info "Host certificate enrollment returned HTTP 5xx; retrying in ${enrollment_delay}s (attempt $((enrollment_attempt + 1))/4)."
+					sleep "$enrollment_delay"
+					enrollment_attempt=$((enrollment_attempt + 1))
+					enrollment_delay=$((enrollment_delay * 2))
+				done
 			else
 				msg_warn "UCM did not return a host enrollment token for $hostname."
 			fi
