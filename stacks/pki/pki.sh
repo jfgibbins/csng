@@ -208,53 +208,50 @@ pki_configure_ssh_host_ca
 
 pki_configure_ssh_user_ca
 
-msg_ok "Greywolfe PKI stack deployment completed"
-
 # Publish the friendly-named root certificates to the systems that already
 # exist when this stack is deployed. Later guests receive them through CSNG.
 pki_publish_root_certificates() {
-	local UCM_URL="https://ucm01.greywolfe.gw"
-	local cert_dir cert_name ca_id detail certificate encoded guest_result guest_command
-	local root ca_name ctid
+	local cert_dir cert_name ca_id encoded guest_result guest_command
+	local root ctid
 	local -a roots=(
-		"Greywolfe Root CA R1:Greywolfe Root CA R1.crt"
-		"Greywolfe Root CA R2:Greywolfe Root CA R2.crt"
+		"1:Greywolfe Root CA R1.crt"
+		"2:Greywolfe Root CA R2.crt"
+	)
+	local -a cert_names=(
+		"Greywolfe Root CA R1.crt"
+		"Greywolfe Root CA R2.crt"
 	)
 
 	msg_info "Publishing Greywolfe root certificates to PKI infrastructure"
-	ucm_api_login "$UCM_URL" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"
 	cert_dir="$(mktemp -d)"
 
-	for root in "${roots[@]}"; do
-		IFS=: read -r ca_name cert_name <<< "$root"
-		if ! ucm_ca_find "$UCM_URL" "$ca_name" root || [[ -z "$UCM_CA_ID" ]]; then
-			msg_error "Could not find root CA on UCM01: $ca_name"
+	# UCM publishes these certificates anonymously at /ca/<CA ID>.cer.
+	for root in "${roots[@]}}"; do
+		IFS=: read -r ca_id cert_name <<< "$root"
+		if ! curl -fsS "http://ucm01.greywolfe.gw/ca/$ca_id.cer" -o "$cert_dir/$cert_name" ||
+			! grep -q -- "-----BEGIN CERTIFICATE-----" "$cert_dir/$cert_name"; then
+			rm -rf "$cert_dir"
+			msg_error "Could not download public root certificate: $cert_name"
 			return 1
 		fi
-		ca_id="$UCM_CA_ID"
-		if ! detail="$(ucm_ca_get "$UCM_URL" "$ca_id")"; then
-			msg_error "Could not retrieve root certificate: $ca_name"
-			return 1
-		fi
-		certificate="$(jq -r '.data.pem // empty' <<< "$detail")"
-		if [[ "$certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then
-			msg_error "UCM returned no PEM certificate for $ca_name"
-			return 1
-		fi
-		printf '%s\n' "$certificate" > "$cert_dir/$cert_name"
 	done
 
 	# Proxmox host.
-	install -D -m 0644 "$cert_dir/Greywolfe Root CA R1.crt" /usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R1.crt
-	install -D -m 0644 "$cert_dir/Greywolfe Root CA R2.crt" /usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R2.crt
-	update-ca-certificates
+	if ! install -D -m 0644 "$cert_dir/Greywolfe Root CA R1.crt" "/usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R1.crt" ||
+		! install -D -m 0644 "$cert_dir/Greywolfe Root CA R2.crt" "/usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R2.crt" ||
+		! update-ca-certificates; then
+		rm -rf "$cert_dir"
+		msg_error "Could not install Greywolfe root certificates on Proxmox"
+		return 1
+	fi
 
 	# PicoHSM VM (VMID 490).
-	for cert_name in Greywolfe Root CA R1.crt Greywolfe Root CA R2.crt; do
+	for cert_name in "${cert_names[@]}"; do
 		encoded="$(base64 -w0 "$cert_dir/$cert_name")"
 		guest_command="install -d -m 0755 /usr/local/share/ca-certificates/greywolfe && printf '%s' '$encoded' | base64 -d > '/usr/local/share/ca-certificates/greywolfe/$cert_name' && chmod 0644 '/usr/local/share/ca-certificates/greywolfe/$cert_name' && update-ca-certificates"
 		if ! guest_result="$(qm guest exec 490 -- /bin/bash -c "$guest_command")" ||
 			[[ "$(jq -r '."exitcode" // 1' <<< "$guest_result")" != 0 ]]; then
+			rm -rf "$cert_dir"
 			msg_error "Could not install $cert_name on PicoHSM VM 490"
 			return 1
 		fi
@@ -262,11 +259,23 @@ pki_publish_root_certificates() {
 
 	# UCM root and intermediate containers.
 	for ctid in 491 492; do
-		pct exec "$ctid" -- install -d -m 0755 /usr/local/share/ca-certificates/greywolfe
-		for cert_name in Greywolfe Root CA R1.crt Greywolfe Root CA R2.crt; do
-			pct push "$ctid" "$cert_dir/$cert_name" "/usr/local/share/ca-certificates/greywolfe/$cert_name"
+		if ! pct exec "$ctid" -- install -d -m 0755 /usr/local/share/ca-certificates/greywolfe; then
+			rm -rf "$cert_dir"
+			msg_error "Could not prepare CA trust directory in CT $ctid"
+			return 1
+		fi
+		for cert_name in "${cert_names[@]}"; do
+			if ! pct push "$ctid" "$cert_dir/$cert_name" "/usr/local/share/ca-certificates/greywolfe/$cert_name"; then
+				rm -rf "$cert_dir"
+				msg_error "Could not install $cert_name in CT $ctid"
+				return 1
+			fi
 		done
-		pct exec "$ctid" -- update-ca-certificates
+		if ! pct exec "$ctid" -- update-ca-certificates; then
+			rm -rf "$cert_dir"
+			msg_error "Could not update CA trust in CT $ctid"
+			return 1
+		fi
 	done
 
 	rm -rf "$cert_dir"
@@ -274,3 +283,5 @@ pki_publish_root_certificates() {
 }
 
 pki_publish_root_certificates
+
+msg_ok "Greywolfe PKI stack deployment completed"
