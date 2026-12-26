@@ -142,28 +142,52 @@ export -f _http_request
 _http_request_retry() {
     local method="$1" url="$2"
     shift 2
-
     local retries="${HTTP_RETRIES:-3}" delay="${HTTP_RETRY_DELAY:-1}"
     local attempt status curl_status response_file
     local -a args=(
-        --silent
-        --show-error
-        --fail-with-body
+        --silent --show-error --fail-with-body
         --connect-timeout "$HTTP_CONNECT_TIMEOUT"
         --max-time "$HTTP_REQUEST_TIMEOUT"
         --request "$method"
     )
-
-    if ! _http_tls_args "$url" args; then
-        return 1
-    fi
+    if ! _http_tls_args "$url" args; then return 1; fi
     args+=("$@")
-
     response_file="$(mktemp)" || return 1
     for ((attempt = 1; attempt <= retries; attempt++)); do
         : > "$response_file"
         curl_status=0
-        curl "${args[@]}" --write-out 
+        status="$(curl "${args[@]}" --output "$response_file" --write-out '%{http_code}' "$url")" || curl_status=$?
+        if ((curl_status == 0)) && [[ "$status" =~ ^2[0-9]{2}$ ]]; then
+            cat "$response_file"
+            rm -f "$response_file"
+            return 0
+        fi
+        if [[ "$status" =~ ^[34][0-9]{2}$ ]]; then
+            cat "$response_file"
+            rm -f "$response_file"
+            ((curl_status != 0)) || curl_status=22
+            return "$curl_status"
+        fi
+        if ((attempt < retries)); then sleep "$delay"; delay=$((delay * 2)); fi
+    done
+    cat "$response_file"
+    rm -f "$response_file"
+    ((curl_status != 0)) || curl_status=22
+    return "$curl_status"
+}
+export -f _http_request_retry
+
+# Session-aware retry variant; preserves the same cookie jar across attempts.
+http_session_request_retry() {
+    local method="$1" url="$2" session_key="$3" cookie_jar
+    shift 3
+    if ! http_session_init; then return 1; fi
+    if ! cookie_jar="$(http_session_cookie_jar "$session_key")"; then return 1; fi
+    [[ -f "$cookie_jar" ]] || { : > "$cookie_jar"; chmod 0600 "$cookie_jar"; }
+    _http_request_retry "$method" "$url" --cookie "$cookie_jar" --cookie-jar "$cookie_jar" "$@"
+}
+export -f http_session_request_retry
+
 # Wait for an HTTP endpoint to return an expected status code.
 # Usage: http_wait URL [--timeout SECONDS] [--interval SECONDS]
 #        [--max-time SECONDS] [--expect "CODE ..."] [CURL_ARGS ...]
