@@ -33,6 +33,8 @@ csng_pki_guest_setup() {
 	local host_keys user_keys encoded_host_keys encoded_user_keys
 	local quoted_url quoted_token quoted_principal principal
 	local enrollment_output enrollment_attempt=1 enrollment_delay=2
+	local host_fingerprint_script host_fingerprint host_records host_page_response
+	local host_total_pages host_record host_principals desired_principals host_page host_lookup_ok
 	local -a principal_list=()
 
 	source "${CSNG_APP_LIB_DIR}/http.lib"
@@ -140,9 +142,65 @@ EOF
 			msg_warn "Could not retrieve the latest host CA setup for $hostname."
 		fi
 
-		IFS=, read -r -a principal_list <<< "$principals"
-		payload="$(jq -cn --argjson ca_id "$latest_host_ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principal_list[@]}")"
-		if response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"; then
+		# Match the key selected by UCM's host agent (Ed25519, then ECDSA, then RSA).
+		# ssh-keygen's SHA256 fingerprint is the same representation UCM stores.
+		host_fingerprint_script="$(cat <<'EOF'
+#!/bin/sh
+set -eu
+for type in ed25519 ecdsa rsa; do
+	key="/etc/ssh/ssh_host_${type}_key"
+	if [ -f "$key.pub" ]; then
+		ssh-keygen -lf "$key.pub" | awk 'NR == 1 { print $2; exit }'
+		exit 0
+	fi
+done
+exit 1
+EOF
+)"
+		host_lookup_ok=1
+		if ! host_fingerprint="$(csng_pki_guest_exec "$target_type" "$target_id" "$host_fingerprint_script")" ||
+			[[ "$host_fingerprint" != SHA256:* ]]; then
+			msg_warn "Could not identify the SSH host key in $hostname; host enrollment skipped."
+			host_lookup_ok=0
+		fi
+
+		# Read every page: the API defaults to 25 hosts per page.
+		host_records='[]'
+		host_page=1
+		while [[ "$host_lookup_ok" == "1" ]]; do
+			if ! host_page_response="$(ucm_api_get "$base_url" "/ssh/hosts?ca_id=$latest_host_ca_id&per_page=100&page=$host_page")" ||
+				! jq -e '.data | type == "array"' <<< "$host_page_response" >/dev/null; then
+				msg_warn "Could not check existing SSH host enrollment for $hostname; host enrollment skipped."
+				host_lookup_ok=0
+				break
+			fi
+			host_records="$(jq -cn --argjson hosts "$host_records" --argjson page "$host_page_response" '$hosts + $page.data')"
+			host_total_pages="$(jq -r '.meta.total_pages // 1' <<< "$host_page_response")"
+			if (( host_page >= host_total_pages )); then
+				break
+			fi
+			host_page=$((host_page + 1))
+		done
+
+		if [[ "$host_lookup_ok" == "1" ]]; then
+			IFS=, read -r -a principal_list <<< "$principals"
+			desired_principals="$(jq -cn --args '$ARGS.positional | sort' "${principal_list[@]}")"
+			host_record="$(jq -c --arg fingerprint "$host_fingerprint" '[.[] | select(.fingerprint == $fingerprint and .state != "revoked")] | .[0] // empty' <<< "$host_records")"
+			if [[ -n "$host_record" ]]; then
+				host_principals="$(jq -c '.principals | sort' <<< "$host_record")"
+				if [[ "$host_principals" != "$desired_principals" ]]; then
+					msg_warn "SSH host key $host_fingerprint is already enrolled for different principals; host enrollment skipped for $hostname."
+					host_lookup_ok=0
+				elif [[ "$(jq -r '.state' <<< "$host_record")" == "valid" ]]; then
+					msg_info "SSH host key $host_fingerprint is already enrolled for $hostname; host enrollment skipped."
+					host_lookup_ok=0
+				fi
+			fi
+		fi
+
+		if [[ "$host_lookup_ok" == "1" ]]; then
+			payload="$(jq -cn --argjson ca_id "$latest_host_ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principal_list[@]}")"
+			if response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"; then
 			token="$(jq -r '.data.token // empty' <<< "$response")"
 			if [[ -n "$token" ]]; then
 				printf -v quoted_url '%q' "${base_url%/}/ssh/setup/$host_refid/agent"
@@ -170,8 +228,9 @@ EOF
 			else
 				msg_warn "UCM did not return a host enrollment token for $hostname."
 			fi
-		else
-			msg_warn "Could not create a host enrollment token for $hostname."
+			else
+				msg_warn "Could not create a host enrollment token for $hostname."
+			fi
 		fi
 	else
 		msg_info "No host SSH CA is available for $hostname; host CA trust and enrollment skipped."
