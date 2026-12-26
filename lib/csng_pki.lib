@@ -8,7 +8,7 @@
 
 csng_pki_guest_exec() {
 	local target_type="$1" target_id="$2" script="$3" token="$4" principals="$5"
-	local encoded result principal
+	local result
 	local -a args=() principal_list=()
 
 	IFS=, read -r -a principal_list <<< "$principals"
@@ -43,7 +43,7 @@ csng_pki_guest_setup() {
 	local base_url="${config[ucm_url]:-$CSNG_PKI_UCM_URL}"
 	local HTTP_TLS_MODE=insecure
 	local cas host_ca_id host_refid user_ca_id user_refid payload response token
-	local user_trust_script user_agent_script host_agent_script principal host_public_key known_hosts_script
+	local user_trust_script user_agent_script host_agent_script host_public_key known_hosts_script
 	local -a principal_list=()
 
 	source "${CSNG_APP_LIB_DIR}/http.lib"
@@ -99,7 +99,7 @@ EOF
 			msg_warn "Could not install U1 trust in $hostname."
 	fi
 
-	if user_agent_script="$(curl -kfsSL "${base_url%/}/ssh/setup/$user_refid/agent")"; then
+	if user_agent_script="$(curl -kfsSL --connect-timeout 5 --max-time 30 "${base_url%/}/ssh/setup/$user_refid/agent")"; then
 		csng_pki_guest_exec "$target_type" "$target_id" "$user_agent_script" "" "$principals" ||
 			msg_warn "Could not install U1 revocation agent in $hostname."
 	fi
@@ -116,7 +116,7 @@ EOF
 		return 0
 	fi
 
-	if host_agent_script="$(curl -kfsSL "${base_url%/}/ssh/setup/$host_refid/agent")"; then
+	if host_agent_script="$(curl -kfsSL --connect-timeout 5 --max-time 30 "${base_url%/}/ssh/setup/$host_refid/agent")"; then
 		csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_script" "$token" "$principals" ||
 			msg_warn "Could not enroll H1 host certificate for $hostname."
 	else
