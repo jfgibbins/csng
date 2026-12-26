@@ -18,7 +18,7 @@ echo 'jfgibbins ALL=(ALL) NOPASSWD: ALL' | tee /etc/sudoers.d/jfgibbins > /dev/n
 chmod 440 /etc/sudoers.d/jfgibbins
 
 # Install SSH server and client
-pkg_install openssh-server openssh-client sshpass
+pkg_install openssh-server openssh-client sshpass git
 
 # Enable SSH access
 systemctl enable --now ssh
