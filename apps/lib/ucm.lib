@@ -152,9 +152,21 @@ ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$2/public"; }
 ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$2/sign" "$3"; }
 
 # SSH Certificate Authority API operations.
-ucm_ssh_cas_list()      { ucm_api_get "$1" "/ssh/cas"; }
-ucm_ssh_ca_get()        { ucm_api_get "$1" "/ssh/cas/$2"; }
-ucm_ssh_ca_create_api() { ucm_api_post "$1" "/ssh/cas" "$2"; }
+ucm_ssh_cas_list()       { ucm_api_get "$1" "/ssh/cas"; }
+ucm_ssh_ca_get()         { ucm_api_get "$1" "/ssh/cas/$2"; }
+ucm_ssh_ca_create_api()  { ucm_api_post "$1" "/ssh/cas" "$2"; }
+ucm_ssh_ca_update_api()  { ucm_api_put "$1" "/ssh/cas/$2" "$3"; }
+
+# SSH CA policy defaults. HSM-backed key algorithms are determined by the
+# selected HSM key; they are not independently selectable on the CA.
+declare -gA UCM_SSH_CA_DEFAULTS=(
+	[default_ttl]=""
+	[max_ttl]="0"
+	[default_extensions]='{}'
+	[allowed_principals]='[]'
+	[allow_any_principal]="false"
+	[allow_custom_key_id]="false"
+)
 
 # Certificate Authority API operations
 ucm_cas_list()                       { ucm_api_get "$1" "/cas${2:-}"; }
@@ -579,22 +591,19 @@ ucm_hsm_key_create() {
 # Config fields: description, type (user|host), HSM key label.
 # SSH CAs are independent of the X.509 CA hierarchy.
 ucm_ssh_ca_ensure() {
-	local base_url="$1" config_name="$2"
-	local -n ca_args="$config_name"
+	local base_url="$1" config_name="$2" options_name="${3:-UCM_SSH_CA_OPTIONS}"
+	local -n ca_args="$config_name" options="$options_name"
 	local description="${ca_args[description]}" ca_type="${ca_args[type]}"
 	local key_label="${ca_args[hsm_key_label]}"
-	local cas ca_record ca_id key_id payload response detail
+	local cas ca_record ca_id key_id payload response detail current_policy desired_policy
+	local default_ttl max_ttl default_extensions allowed_principals allow_any_principal allow_custom_key_id
 
 	if [[ -z "$description" || ! "$ca_type" =~ ^(user|host)$ || -z "$key_label" ]]; then
 		msg_error "SSH CA configuration requires description, type (user|host), and HSM key label"
 		return 1
 	fi
-	if ! ucm_instance_prepare "$base_url"; then
-		return
-	fi
-	if ! ucm_hsm_provider_resolve "$base_url"; then
-		return
-	fi
+	if ! ucm_instance_prepare "$base_url"; then return; fi
+	if ! ucm_hsm_provider_resolve "$base_url"; then return; fi
 	if ! ucm_hsm_provider_sync "$base_url" "$UCM_HSM_PROVIDER_ID" '{}' >/dev/null; then
 		msg_error "Could not synchronize HSM provider before looking up SSH CA key: $key_label"
 		return 1
@@ -605,6 +614,29 @@ ucm_ssh_ca_ensure() {
 	fi
 	key_id="$UCM_HSM_KEY_ID"
 
+	default_ttl="${options[default_ttl]-${UCM_SSH_CA_DEFAULTS[default_ttl]}}"
+	max_ttl="${options[max_ttl]-${UCM_SSH_CA_DEFAULTS[max_ttl]}}"
+	default_extensions="${options[default_extensions]-${UCM_SSH_CA_DEFAULTS[default_extensions]}}"
+	allowed_principals="${options[allowed_principals]-${UCM_SSH_CA_DEFAULTS[allowed_principals]}}"
+	allow_any_principal="${options[allow_any_principal]-${UCM_SSH_CA_DEFAULTS[allow_any_principal]}}"
+	allow_custom_key_id="${options[allow_custom_key_id]-${UCM_SSH_CA_DEFAULTS[allow_custom_key_id]}}"
+
+	if [[ "$allow_any_principal" != true && "$allow_any_principal" != false ]] ||
+		[[ "$allow_custom_key_id" != true && "$allow_custom_key_id" != false ]] ||
+		! jq -e 'type == "object"' <<< "$default_extensions" >/dev/null ||
+		! jq -e 'type == "array" and all(.[]; type == "string")' <<< "$allowed_principals" >/dev/null; then
+		msg_error "Invalid SSH CA policy options for '$description'"
+		return 1
+	fi
+	if [[ -n "$default_ttl" ]] && ! [[ "$default_ttl" =~ ^[0-9]+([smhdwy])?$ ]]; then
+		msg_error "Invalid SSH CA default_ttl: $default_ttl"
+		return 1
+	fi
+	if [[ -n "$max_ttl" ]] && ! [[ "$max_ttl" =~ ^[0-9]+([smhdwy])?$ ]]; then
+		msg_error "Invalid SSH CA max_ttl: $max_ttl"
+		return 1
+	fi
+
 	if ! cas="$(ucm_ssh_cas_list "$base_url")"; then
 		msg_error "Could not list SSH CAs on $base_url"
 		return 1
@@ -613,18 +645,23 @@ ucm_ssh_ca_ensure() {
 		msg_error "UCM returned an invalid SSH CA list from $base_url"
 		return 1
 	fi
-	ca_record="$(jq -c --arg descr "$description" \
-		'first(.data[]? | select(.descr == $descr)) // empty' <<< "$cas")"
+	ca_record="$(jq -c --arg descr "$description" 'first(.data[]? | select(.descr == $descr)) // empty' <<< "$cas")"
 	if [[ -n "$ca_record" ]]; then
 		ca_id="$(jq -r '.id // empty' <<< "$ca_record")"
 		if [[ "$(jq -r '.ca_type // empty' <<< "$ca_record")" != "$ca_type" ]]; then
 			msg_error "SSH CA '$description' already exists with a different type"
 			return 1
 		fi
+		if [[ "$(jq -r '.hsm_key_id // empty' <<< "$ca_record")" != "$key_id" ]]; then
+			msg_error "SSH CA '$description' is bound to a different HSM key; expected '$key_label'"
+			return 1
+		fi
 	else
-		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" \
-			--argjson hsm_key_id "$key_id" \
-			'{descr:$descr,ca_type:$type,hsm_key_id:$hsm_key_id,allowed_principals:[],allow_any_principal:false,allow_custom_key_id:false}')"
+		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" --argjson hsm_key_id "$key_id" \
+			--arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
+			--argjson extensions "$default_extensions" --argjson principals "$allowed_principals" \
+			--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
+			'{descr:$descr,ca_type:$type,hsm_key_id:$hsm_key_id,default_ttl:(if $default_ttl == "" then null else $default_ttl end),max_ttl:(if $max_ttl == "" then null else $max_ttl end),default_extensions:$extensions,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 		if ! response="$(ucm_ssh_ca_create_api "$base_url" "$payload")"; then
 			msg_error "Could not create SSH CA '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
 			return 1
@@ -637,18 +674,38 @@ ucm_ssh_ca_ensure() {
 		msg_ok "Created SSH CA: $description (ID $ca_id)"
 	fi
 
+	# PUT reconciles policy only. CA type and HSM key binding are creation-time
+	# identity fields and are deliberately excluded from the update payload.
+	payload="$(jq -cn --arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
+		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals" \
+		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
+		'{default_ttl:(if $default_ttl == "" then null else $default_ttl end),max_ttl:(if $max_ttl == "" then null else $max_ttl end),default_extensions:$extensions,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
+	if ! response="$(ucm_ssh_ca_update_api "$base_url" "$ca_id" "$payload")"; then
+		msg_error "Could not reconcile SSH CA policy for '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+		return 1
+	fi
 	if ! detail="$(ucm_ssh_ca_get "$base_url" "$ca_id")"; then
 		msg_error "Could not verify SSH CA '$description' (ID $ca_id)"
 		return 1
 	fi
 	if ! jq -e --arg type "$ca_type" --argjson key_id "$key_id" \
-		'.data.ca_type == $type and .data.hsm_key_id == $key_id' <<< "$detail" >/dev/null; then
-		msg_error "SSH CA '$description' is not bound to the expected $ca_type HSM key '$key_label'"
+		--arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
+		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals" \
+		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" '
+		.data.ca_type == $type and .data.hsm_key_id == $key_id and
+		((.data.default_ttl // null) == (if $default_ttl == "" then null else $default_ttl end)) and
+		((.data.max_ttl // null) == (if $max_ttl == "" then null else $max_ttl end)) and
+		(.data.default_extensions == $extensions) and
+		(.data.allowed_principals == $principals) and
+		(.data.allow_any_principal == $any) and
+		(.data.allow_custom_key_id == $custom)
+	' <<< "$detail" >/dev/null; then
+		msg_error "SSH CA '$description' does not match its configured identity and policy"
 		return 1
 	fi
 
 	UCM_SSH_CA_ID="$ca_id"
-	msg_ok "SSH CA ready: $description (HSM key '$key_label', ID $ca_id)"
+	msg_ok "SSH CA reconciled: $description (HSM key '$key_label', ID $ca_id)"
 }
 
 # ------------------------------------------------------------------------------
