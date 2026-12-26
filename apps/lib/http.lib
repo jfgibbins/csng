@@ -137,6 +137,145 @@ _http_request() {
 }
 export -f _http_request
 
+# Retry transient failures for operations whose requests are safe to replay.
+# Retries transport failures and HTTP 5xx; client errors are returned immediately.
+_http_request_retry() {
+    local method="$1" url="$2"
+    shift 2
+
+    local retries="${HTTP_RETRIES:-3}" delay="${HTTP_RETRY_DELAY:-1}"
+    local attempt status curl_status response_file
+    local -a args=(
+        --silent
+        --show-error
+        --fail-with-body
+        --connect-timeout "$HTTP_CONNECT_TIMEOUT"
+        --max-time "$HTTP_REQUEST_TIMEOUT"
+        --request "$method"
+    )
+
+    if ! _http_tls_args "$url" args; then
+        return 1
+    fi
+    args+=("$@")
+
+    response_file="$(mktemp)" || return 1
+    for ((attempt = 1; attempt <= retries; attempt++)); do
+        : > "$response_file"
+        curl_status=0
+        curl "${args[@]}" --write-out 
+# Wait for an HTTP endpoint to return an expected status code.
+# Usage: http_wait URL [--timeout SECONDS] [--interval SECONDS]
+#        [--max-time SECONDS] [--expect "CODE ..."] [CURL_ARGS ...]
+http_wait() {
+    local url="$1"
+    shift
+
+    local timeout=60
+    local interval=2
+    local max_time=5
+    local expected_codes="200 201 202 204"
+    local elapsed=0
+    local curl_status
+
+    local -a curl_args=()
+    if ! _http_tls_args "$url" curl_args; then
+        return 1
+    fi
+
+    while (($#)); do
+        case "$1" in
+            --timeout)
+                timeout="$2"
+                shift 2
+                ;;
+            --interval)
+                interval="$2"
+                shift 2
+                ;;
+            --max-time)
+                max_time="$2"
+                shift 2
+                ;;
+            --expect)
+                expected_codes="$2"
+                shift 2
+                ;;
+            *)
+                curl_args+=("$1")
+                shift
+                ;;
+        esac
+    done
+
+    while ((elapsed < timeout)); do
+        HTTP_CODE=""
+        curl_status=0
+
+        HTTP_CODE="$(curl \
+            --silent \
+            --show-error \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            --max-time "${max_time}" \
+            "${curl_args[@]}" \
+            "${url}" 2>/dev/null)" || curl_status=$?
+
+        if ((curl_status == 0)); then
+            case " ${expected_codes} " in
+                *" ${HTTP_CODE} "*)
+                    return 0
+                    ;;
+            esac
+        fi
+
+        sleep "${interval}"
+        ((elapsed += interval))
+    done
+
+    msg_error "HTTP endpoint did not return an expected status: ${url} (HTTP ${HTTP_CODE:-no response})"
+    return 1
+}
+export -f http_wait
+\\n%{http_code}' "$url" > "$response_file" || curl_status=$?
+        status="$(tail -n 1 "$response_file")"
+
+        if ((curl_status == 0)) && [[ "$status" =~ ^2[0-9]{2}$ ]]; then
+            sed '$d' "$response_file"
+            rm -f "$response_file"
+            return 0
+        fi
+
+        # Do not retry permanent client errors or redirects.
+        if [[ "$status" =~ ^[34][0-9]{2}$ ]]; then
+            sed '$d' "$response_file"
+            rm -f "$response_file"
+            return "${curl_status:-22}"
+        fi
+
+        if ((attempt < retries)); then
+            sleep "$delay"
+            delay=$((delay * 2))
+        fi
+    done
+
+    sed '$d' "$response_file"
+    rm -f "$response_file"
+    return "${curl_status:-22}"
+}
+export -f _http_request_retry
+
+# Session-aware retry variant; preserves the same cookie jar across attempts.
+http_session_request_retry() {
+    local method="$1" url="$2" session_key="$3" cookie_jar
+    shift 3
+    if ! http_session_init; then return 1; fi
+    if ! cookie_jar="$(http_session_cookie_jar "$session_key")"; then return 1; fi
+    [[ -f "$cookie_jar" ]] || { : > "$cookie_jar"; chmod 0600 "$cookie_jar"; }
+    _http_request_retry "$method" "$url" --cookie "$cookie_jar" --cookie-jar "$cookie_jar" "$@"
+}
+export -f http_session_request_retry
+
 # Wait for an HTTP endpoint to return an expected status code.
 # Usage: http_wait URL [--timeout SECONDS] [--interval SECONDS]
 #        [--max-time SECONDS] [--expect "CODE ..."] [CURL_ARGS ...]
