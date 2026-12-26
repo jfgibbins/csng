@@ -19,4 +19,7 @@ create_bind_mount vscode \
 	perf csng /home/jfgibbins/csng \
 	perf cs /home/jfgibbins/cs
 
+add_bind_mount \
+/prox/perf/appdata/vscode/vscode/csng/secret /home/jfgibbins/csng/secret rw
+
 cs_script_footer
