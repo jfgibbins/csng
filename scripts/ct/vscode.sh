@@ -9,10 +9,13 @@ ct_resources 4 8 32
 ct_net 10.0.0.10/8 10.0.0.1
 ct_storage perf-lxc
 
+# Admin account
+create_admin_account jfgibbins 1000 "Administrator user account"
+
 # Bind mounts
 create_bind_mount vscode \
 	perf code /home/jfgibbins/.vscode-server \
 	perf csng /home/jfgibbins/csng \
-	perf cs /home/jfgibbins/cs
+	perf cs
 
 cs_script_footer
