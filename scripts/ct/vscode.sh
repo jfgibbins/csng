@@ -14,12 +14,12 @@ create_admin_account jfgibbins 1000 "Administrator user account"
 create_service_account vscode 1010 "vscode account"
 
 # Bind mounts
-create_bind_mount vscode \
+create_bind_mount jfgibbins \
 	perf code /home/jfgibbins/.vscode-server \
 	perf csng /home/jfgibbins/csng \
 	perf cs /home/jfgibbins/cs
 
 add_bind_mount \
-/prox/perf/appdata/vscode/vscode/csng/secret /home/jfgibbins/csng/secret rw
+	/prox/perf/appdata/vscode/vscode/csng/secret /home/jfgibbins/csng/secret rw
 
 cs_script_footer
