@@ -4,7 +4,7 @@
 # Requires apps/lib/http.lib and apps/lib/ucm.lib.
 
 : "${CSNG_PKI_UCM_URL:=https://ucm02.greywolfe.gw}"
-: "${CSNG_PKI_HOST_PATTERNS:=*.greywolfe.gw,greywolfe.gw}"
+: "${CSNG_PKI_HOST_PATTERNS:=*}"
 
 csng_pki_guest_exec() {
 	local target_type="$1" target_id="$2" script="$3" result
