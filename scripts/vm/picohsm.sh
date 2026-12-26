@@ -377,7 +377,7 @@ if [[ "$type" == EC && "$purpose" == signing &&
 		--list-objects --type privkey 2>/dev/null |
 		awk -v wanted="$label" '
 			/^Private Key Object/ { in_key=1; match_key=0; id=""; usage=""; next }
-			/^[^[:space:]]/ { in_key=0 }
+			/^[^[:space:]]/ && !/^Private Key Object/ { in_key=0 }
 			in_key && /^  label:/ {
 				value=$0; sub(/^  label:[[:space:]]*/, "", value)
 				match_key=(value == wanted)
