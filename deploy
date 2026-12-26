@@ -286,6 +286,19 @@ run_bootstrap() {
 		source "$lib"
 	done
 
+	if [[ "$script" == "${CSNG_SCRIPTS_VM_DIR}/"* ]] && declare -f vm_finish > /dev/null; then
+		csng_wrap_function vm_finish
+		vm_finish() {
+			local -A CSNG_PKI_GUEST=(
+				[target_type]="vm"
+				[target_id]="$VMID"
+				[hostname]="$HN"
+			)
+			csng_pki_guest_setup CSNG_PKI_GUEST
+			cs_original_vm_finish "$@"
+		}
+	fi
+
 	# Set environment and source script
 	# var_os var_build var_version var_method available to CSNG
 	if [[ -f "$script" ]]; then
