@@ -26,9 +26,9 @@ csng_pki_guest_exec() {
 			;;
 		vm)
 			if [[ -n "$token" ]]; then
-				result="$(printf '%s' "$script" | qm guest exec "$target_id" --pass-stdin -- env "UCM_ENROLL_TOKEN=$token" sh -s -- "${args[@]}")"
+				result="$(printf '%s' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- env "UCM_ENROLL_TOKEN=$token" sh -s -- "${args[@]}")"
 			else
-				result="$(printf '%s' "$script" | qm guest exec "$target_id" --pass-stdin -- sh -s)"
+				result="$(printf '%s' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- sh -s)"
 			fi
 			jq -e '.exited == 1 and .exitcode == 0' <<< "$result" >/dev/null
 			;;
