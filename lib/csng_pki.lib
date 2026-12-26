@@ -9,7 +9,7 @@
 csng_pki_guest_exec() {
 	local target_type="$1" target_id="$2" script="$3" token="$4" principals="$5"
 	local encoded result principal
-	local -a args=()
+	local -a args=() principal_list=()
 
 	IFS=, read -r -a principal_list <<< "$principals"
 	for principal in "${principal_list[@]}"; do
@@ -44,7 +44,7 @@ csng_pki_guest_setup() {
 	local base_url="${config[ucm_url]:-$CSNG_PKI_UCM_URL}"
 	local HTTP_TLS_MODE=insecure
 	local cas host_ca_id host_refid user_ca_id user_refid payload response token
-	local user_trust_script user_agent_script host_agent_script principal
+	local user_trust_script user_agent_script host_agent_script principal host_public_key known_hosts_script
 	local -a principal_list=()
 
 	source "${CSNG_APP_LIB_DIR}/http.lib"
@@ -71,6 +71,25 @@ csng_pki_guest_setup() {
 		msg_info "PKI enrollment skipped for $hostname: H1 or U1 has not been created."
 		return 0
 	fi
+
+	host_public_key="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .public_key' <<< "$cas" | head -n1)"
+	known_hosts_script="$(cat <<EOF
+#!/bin/sh
+set -eu
+file=/etc/ssh/ssh_known_hosts
+begin="# BEGIN CSNG PKI HOST CA"
+end="# END CSNG PKI HOST CA"
+mkdir -p /etc/ssh
+touch "$file"
+tmp="$file.csng.$"
+awk -v begin="$begin" -v end="$end" '\$0 == begin { skip=1; next } skip && \$0 == end { skip=0; next } !skip' "$file" > "$tmp"
+printf '%s\\n%s\\n%s\\n' "$begin" '@cert-authority $CSNG_PKI_HOST_PATTERNS $host_public_key' "$end" >> "$tmp"
+mv "$tmp" "$file"
+chmod 0644 "$file"
+EOF
+)"
+	csng_pki_guest_exec "$target_type" "$target_id" "$known_hosts_script" "" "$principals" ||
+		msg_warn "Could not install H1 known_hosts trust in $hostname."
 
 	if ! user_trust_script="$(ucm_api_get "$base_url" "/ssh/cas/$user_ca_id/setup-script?type=user")"; then
 		msg_warn "Could not retrieve U1 trust setup for $hostname."
