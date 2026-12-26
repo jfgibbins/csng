@@ -235,8 +235,8 @@ ucm_https_certificate_ensure() {
 		error_handler 1 "HTTPS issuing CA not found: $ca_name"
 	fi
 
-	# API-created certificates use source=api; ensure that source is
-	# selected in UCM's native automatic renewal scheduler.
+	# UCM records certificates issued through POST /certificates as source=manual.
+	# Enable the native scheduler for that source using UCM's settings API contract.
 	if certificates="$(ucm_certificates_list "$base_url" "?search=$domain&ca_id=$ca_id&per_page=100")"; then
 		:
 	else
@@ -251,21 +251,34 @@ ucm_https_certificate_ensure() {
 		request_status=$?
 		error_handler "$request_status" "Could not read UCM automatic renewal settings"
 	fi
-	renewal_enabled="$(jq -r '.data.auto_renewal_enabled // false' <<< "$renewal_settings")"
-	renewal_sources_json="$(jq -c '.data.auto_renewal_sources // []' <<< "$renewal_settings")"
+	renewal_enabled="$(jq -r '.data.enabled // false' <<< "$renewal_settings")"
+	renewal_sources_json="$(jq -c '.data.renewal_sources // []' <<< "$renewal_settings")"
 	if ! jq -e 'type == "array"' <<< "$renewal_sources_json" >/dev/null; then
 		msg_error "UCM returned invalid automatic renewal sources"
 		error_handler 1 "Invalid UCM automatic renewal settings"
 	fi
-	if [[ "$renewal_enabled" != true ]] || ! jq -e 'index("api") != null' <<< "$renewal_sources_json" >/dev/null; then
-		renewal_sources_payload="$(jq -cn --argjson sources "$renewal_sources_json" '($sources + ["api"] | unique) as $sources | {auto_renewal_enabled:true,auto_renewal_sources:$sources}')"
+	if [[ "$renewal_enabled" != true ]] || ! jq -e 'index("manual") != null' <<< "$renewal_sources_json" >/dev/null; then
+		renewal_sources_payload="$(jq -cn --argjson sources "$renewal_sources_json" '($sources + ["manual"] | unique) as $sources | {enabled:true,renewal_sources:$sources}')"
 		if ucm_auto_renewal_update "$base_url" "$renewal_sources_payload" >/dev/null; then
-			msg_ok "Enabled automatic renewal for API-issued certificates"
+			:
 		else
 			request_status=$?
-			error_handler "$request_status" "Could not enable automatic renewal for API-issued certificates"
+			error_handler "$request_status" "Could not enable automatic renewal for server-issued certificates"
+		fi
+		if renewal_settings="$(ucm_auto_renewal_get "$base_url")"; then
+			:
+		else
+			request_status=$?
+			error_handler "$request_status" "Could not verify UCM automatic renewal settings"
 		fi
 	fi
+	if ! jq -e '.data.enabled == true and
+		(.data.renewal_sources | type == "array" and index("manual") != null)' \
+		<<< "$renewal_settings" >/dev/null; then
+		msg_error "UCM automatic renewal is not enabled for server-issued certificates"
+		error_handler 1 "UCM automatic renewal configuration verification failed"
+	fi
+	msg_ok "Automatic renewal enabled for server-issued certificates"
 	certificate_id="$(jq -r --arg domain "$domain" '
 		first(.data[]? |
 			select(.common_name == $domain and
