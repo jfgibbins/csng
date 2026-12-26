@@ -151,6 +151,11 @@ ucm_hsm_key_delete_api()  { ucm_api_delete "$1" "/hsm/keys/$2"; }
 ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$2/public"; }
 ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$2/sign" "$3"; }
 
+# SSH Certificate Authority API operations.
+ucm_ssh_cas_list()      { ucm_api_get "$1" "/ssh/cas"; }
+ucm_ssh_ca_get()        { ucm_api_get "$1" "/ssh/cas/$2"; }
+ucm_ssh_ca_create_api() { ucm_api_post "$1" "/ssh/cas" "$2"; }
+
 # Certificate Authority API operations
 ucm_cas_list()                       { ucm_api_get "$1" "/cas${2:-}"; }
 ucm_ca_create_api()                  { ucm_api_post "$1" "/cas" "$2"; }
@@ -564,6 +569,87 @@ ucm_hsm_key_create() {
 		return
 	}
 	msg_ok "Created HSM signing key: $label (ID $UCM_HSM_KEY_ID)"
+}
+
+# ------------------------------------------------------------------------------
+# SSH CA operations
+# ------------------------------------------------------------------------------
+
+# Ensure an SSH CA backed by an existing HSM key.
+# Config fields: description, type (user|host), HSM key label.
+# SSH CAs are independent of the X.509 CA hierarchy.
+ucm_ssh_ca_ensure() {
+	local base_url="$1" config_name="$2"
+	local -n ca_args="$config_name"
+	local description="${ca_args[description]}" ca_type="${ca_args[type]}"
+	local key_label="${ca_args[hsm_key_label]}"
+	local providers cas ca_record ca_id key_id payload response detail
+	local find_status
+
+	if [[ -z "$description" || ! "$ca_type" =~ ^(user|host)$ || -z "$key_label" ]]; then
+		msg_error "SSH CA configuration requires description, type (user|host), and HSM key label"
+		return 1
+	fi
+	if ! ucm_instance_prepare "$base_url"; then
+		return
+	fi
+	if ! ucm_hsm_provider_resolve "$base_url"; then
+		return
+	fi
+	if ! ucm_hsm_provider_sync "$base_url" "$UCM_HSM_PROVIDER_ID" '{}' >/dev/null; then
+		msg_error "Could not synchronize HSM provider before looking up SSH CA key: $key_label"
+		return 1
+	fi
+	if ! ucm_hsm_key_find "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label"; then
+		msg_error "Required PicoHSM SSH CA key was not found: $key_label"
+		return 1
+	fi
+	key_id="$UCM_HSM_KEY_ID"
+
+	if ! cas="$(ucm_ssh_cas_list "$base_url")"; then
+		msg_error "Could not list SSH CAs on $base_url"
+		return 1
+	fi
+	if ! jq -e '.data | type == "array"' <<< "$cas" >/dev/null; then
+		msg_error "UCM returned an invalid SSH CA list from $base_url"
+		return 1
+	fi
+	ca_record="$(jq -c --arg descr "$description" \
+		'first(.data[]? | select(.descr == $descr)) // empty' <<< "$cas")"
+	if [[ -n "$ca_record" ]]; then
+		ca_id="$(jq -r '.id // empty' <<< "$ca_record")"
+		if [[ "$(jq -r '.ca_type // empty' <<< "$ca_record")" != "$ca_type" ]]; then
+			msg_error "SSH CA '$description' already exists with a different type"
+			return 1
+		fi
+	else
+		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" \
+			--argjson hsm_key_id "$key_id" \
+			'{descr:$descr,ca_type:$type,hsm_key_id:$hsm_key_id,allowed_principals:[],allow_any_principal:false,allow_custom_key_id:false}')"
+		if ! response="$(ucm_ssh_ca_create_api "$base_url" "$payload")"; then
+			msg_error "Could not create SSH CA '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+			return 1
+		fi
+		ca_id="$(jq -r '.data.id // empty' <<< "$response")"
+		if [[ -z "$ca_id" ]]; then
+			msg_error "UCM did not return the ID for SSH CA '$description'"
+			return 1
+		fi
+		msg_ok "Created SSH CA: $description (ID $ca_id)"
+	fi
+
+	if ! detail="$(ucm_ssh_ca_get "$base_url" "$ca_id")"; then
+		msg_error "Could not verify SSH CA '$description' (ID $ca_id)"
+		return 1
+	fi
+	if ! jq -e --arg type "$ca_type" --argjson key_id "$key_id" \
+		'.data.ca_type == $type and .data.hsm_key_id == $key_id' <<< "$detail" >/dev/null; then
+		msg_error "SSH CA '$description' is not bound to the expected $ca_type HSM key '$key_label'"
+		return 1
+	fi
+
+	UCM_SSH_CA_ID="$ca_id"
+	msg_ok "SSH CA ready: $description (HSM key '$key_label', ID $ca_id)"
 }
 
 # ------------------------------------------------------------------------------
