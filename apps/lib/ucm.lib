@@ -510,19 +510,40 @@ ucm_hsm_key_find() {
 	local keys
 
 	if ! keys="$(ucm_api_get "$base_url" "/hsm/keys?provider_id=$provider_id")"; then
-		return
+		msg_error "Could not list HSM keys for provider ID $provider_id"
+		return 2
+	fi
+	if ! jq -e '.data | type == "array"' <<< "$keys" >/dev/null; then
+		msg_error "UCM returned an invalid HSM key list for provider ID $provider_id"
+		return 2
 	fi
 	UCM_HSM_KEY_ID="$(jq -r --arg label "$label" \
-		'first(.data[]? | select(.label == $label) | .id) // empty' <<< "$keys")"
-	[[ -n "$UCM_HSM_KEY_ID" ]]
+		'first(.data[] | select(.label == $label) | .id) // empty' <<< "$keys")"
+	if [[ -n "$UCM_HSM_KEY_ID" ]]; then
+		return 0
+	fi
+	return 1
 }
 
 
 ucm_hsm_key_ensure() {
 	local base_url="$1" provider_id="$2" label="$3" algorithm="$4"
+	local find_status
+
+	# Refresh the provider inventory from the PKCS#11 token before looking up
+	# the key. A stale inventory must never be interpreted as a missing key.
+	if ! ucm_hsm_provider_sync "$base_url" "$provider_id" '{}' >/dev/null; then
+		msg_error "Could not synchronize HSM provider before looking up key: $label"
+		return 1
+	fi
 
 	if ucm_hsm_key_find "$base_url" "$provider_id" "$label"; then
 		return 0
+	else
+		find_status=$?
+	fi
+	if ((find_status != 1)); then
+		return "$find_status"
 	fi
 	ucm_hsm_key_create "$base_url" "$provider_id" "$label" "$algorithm"
 }
@@ -1402,4 +1423,3 @@ ucm_ca_attach_cross_certificate() {
 		return
 	fi
 }
-
