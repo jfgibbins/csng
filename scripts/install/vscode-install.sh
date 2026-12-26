@@ -9,7 +9,7 @@ if ! id jfgibbins &> /dev/null; then
 	useradd -m -s /bin/bash jfgibbins
 fi
 
-chown -R jfgibbins:jfgibbins /home/jfgibbins/.
+# chown -R jfgibbins:jfgibbins /home/jfgibbins/.
 
 printf 'jfgibbins:%s\n' "$CSNG_ADMIN_PASSWORD" | chpasswd
 usermod -aG sudo jfgibbins

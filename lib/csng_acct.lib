@@ -170,8 +170,8 @@ add_bind_mount() {
 		}
 
 		case "$mode" in
-			ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1") ;;
-			rw) mounts+=("--mp${index}" "${source},mp=${dest}") ;;
+			ro) mounts+=("--mp${index}" "${source},mp=${dest},ro=1,idmap=passthrough") ;;
+			rw) mounts+=("--mp${index}" "${source},mp=${dest},idmap=passthrough") ;;
 			*)
 				echo "ERROR: Invalid mount mode: $mode" >&2
 				return 1

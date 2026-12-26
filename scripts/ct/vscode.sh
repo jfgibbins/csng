@@ -11,15 +11,19 @@ ct_storage perf-lxc
 
 # Admin account
 create_admin_account jfgibbins 1000 "Administrator user account"
-#create_service_account vscode 1010 "vscode account"
+create_service_account vscode 1010 "vscode account"
 
 # Bind mounts
-create_bind_mount jfgibbins \
-	perf code /home/jfgibbins/.vscode-server \
-	perf csng /home/jfgibbins/csng \
-	perf cs /home/jfgibbins/cs
+# create_bind_mount vscode \
+# 	perf code /home/jfgibbins/.vscode-server \
+# 	perf csng /home/jfgibbins/csng \
+# 	perf cs /home/jfgibbins/cs \
+# 	perf csng/secret /home/jfgibbins/csng/secret
 
-#add_bind_mount \
-#	/prox/perf/appdata/vscode/vscode/csng/secret /home/jfgibbins/csng/secret rw
+add_bind_mount \
+	/prox/perf/appdata/vscode/vscode/code /home/jfgibbins/.vscode-server rw \
+	/prox/perf/appdata/vscode/vscode/csng /home/jfgibbins/csng rw \
+	/prox/perf/appdata/vscode/vscode/cs /home/jfgibbins/cs rw \
+	/prox/perf/appdata/vscode/vscode/csng/secret /home/jfgibbins/csng/secret rw
 
 cs_script_footer
