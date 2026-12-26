@@ -596,7 +596,7 @@ ucm_ssh_ca_ensure() {
 	local description="${ca_args[description]}" ca_type="${ca_args[type]}"
 	local key_label="${ca_args[hsm_key_label]}"
 	local cas ca_record ca_id key_id payload response detail current_policy desired_policy
-	local default_ttl max_ttl default_extensions allowed_principals allow_any_principal allow_custom_key_id
+	local default_ttl max_ttl default_extensions allowed_principals allowed_principals_json allow_any_principal allow_custom_key_id
 
 	if [[ -z "$description" || ! "$ca_type" =~ ^(user|host)$ || -z "$key_label" ]]; then
 		msg_error "SSH CA configuration requires description, type (user|host), and HSM key label"
@@ -623,10 +623,18 @@ ucm_ssh_ca_ensure() {
 
 	if [[ "$allow_any_principal" != true && "$allow_any_principal" != false ]] ||
 		[[ "$allow_custom_key_id" != true && "$allow_custom_key_id" != false ]] ||
-		! jq -e 'type == "object"' <<< "$default_extensions" >/dev/null ||
-		! jq -e 'type == "array" and all(.[]; type == "string")' <<< "$allowed_principals" >/dev/null; then
+		! jq -e 'type == "object"' <<< "$default_extensions" >/dev/null; then
 		msg_error "Invalid SSH CA policy options for '$description'"
 		return 1
+	fi
+	if jq -e 'type == "array" and all(.[]; type == "string")' <<< "$allowed_principals" >/dev/null; then
+		allowed_principals_json="$allowed_principals"
+	else
+		allowed_principals_json="$(jq -cn --arg principals "$allowed_principals" '
+			if $principals == "" then [] else
+				$principals | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))
+			end
+		')"
 	fi
 	if [[ -n "$default_ttl" ]] && ! [[ "$default_ttl" =~ ^[0-9]+([smhdwy])?$ ]]; then
 		msg_error "Invalid SSH CA default_ttl: $default_ttl"
@@ -659,7 +667,7 @@ ucm_ssh_ca_ensure() {
 	else
 		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" --argjson hsm_key_id "$key_id" \
 			--arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
-			--argjson extensions "$default_extensions" --argjson principals "$allowed_principals" \
+			--argjson extensions "$default_extensions" --argjson principals "$allowed_principals_json" \
 			--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
 			'{descr:$descr,ca_type:$type,hsm_key_id:$hsm_key_id,default_ttl:(if $default_ttl == "" then null else $default_ttl end),max_ttl:(if $max_ttl == "" then null else $max_ttl end),default_extensions:$extensions,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 		if ! response="$(ucm_ssh_ca_create_api "$base_url" "$payload")"; then
@@ -677,7 +685,7 @@ ucm_ssh_ca_ensure() {
 	# PUT reconciles policy only. CA type and HSM key binding are creation-time
 	# identity fields and are deliberately excluded from the update payload.
 	payload="$(jq -cn --arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
-		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals" \
+		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals_json" \
 		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
 		'{default_ttl:(if $default_ttl == "" then null else $default_ttl end),max_ttl:(if $max_ttl == "" then null else $max_ttl end),default_extensions:$extensions,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 	if ! response="$(ucm_ssh_ca_update_api "$base_url" "$ca_id" "$payload")"; then
@@ -690,7 +698,7 @@ ucm_ssh_ca_ensure() {
 	fi
 	if ! jq -e --arg type "$ca_type" --argjson key_id "$key_id" \
 		--arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
-		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals" \
+		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals_json" \
 		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" '
 		.data.ca_type == $type and .data.hsm_key_id == $key_id and
 		((.data.default_ttl // null) == (if $default_ttl == "" then null else $default_ttl end)) and
