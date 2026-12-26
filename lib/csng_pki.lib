@@ -1,71 +1,96 @@
 #!/usr/bin/env bash
 
 # UCM SSH CA trust and host enrollment.
-#
-# Requires apps/lib/ucm.lib to be sourced by the calling application.
-# That library supplies ucm_instance_prepare(), ucm_ssh_cas_list(),
-# ucm_api_post(), and the authenticated HTTP session.
+# Requires apps/lib/http.lib and apps/lib/ucm.lib.
 
-: "${CSNG_PKI_SSH_DIR:=/etc/ssh}"
-: "${CSNG_PKI_USER_CA_FILE:=${CSNG_PKI_SSH_DIR}/ucm_user_ca_keys}"
-: "${CSNG_PKI_HOST_CA_FILE:=${CSNG_PKI_SSH_DIR}/ssh_known_hosts}"
+: "${CSNG_PKI_UCM_URL:=https://ucm02.greywolfe.gw}"
 : "${CSNG_PKI_HOST_PATTERNS:=*.greywolfe.gw,greywolfe.gw}"
-: "${CSNG_PKI_SSHD_DROPIN:=${CSNG_PKI_SSH_DIR}/sshd_config.d/40-csng-pki.conf}"
-: "${CSNG_PKI_UCM_URL:=${UCM_URL:-}}"
 
-csng_pki_install_user_cas() {
-	local base_url="${1:-$CSNG_PKI_UCM_URL}" cas keys
+csng_pki_guest_exec() {
+	local target_type="$1" target_id="$2" script="$3" token="$4" hostname="$5"
+	local encoded result
 
-	ucm_instance_prepare "$base_url"
-	cas="$(ucm_ssh_cas_list "$base_url")"
-	keys="$(jq -r '.data[]? | select(.ca_type == "user") | .public_key | split(" ")[:2] | join(" ")' <<< "$cas")"
-	printf '%s\n' "$keys" > "$CSNG_PKI_USER_CA_FILE"
-	chmod 0644 "$CSNG_PKI_USER_CA_FILE"
-
-	mkdir -p "${CSNG_PKI_SSHD_DROPIN%/*}"
-	printf 'TrustedUserCAKeys %s\n' "$CSNG_PKI_USER_CA_FILE" > "$CSNG_PKI_SSHD_DROPIN"
-	sshd -t
-	if command -v systemctl >/dev/null 2>&1; then
-		systemctl reload ssh.service 2>/dev/null || systemctl reload sshd.service
-	fi
+	case "$target_type" in
+		ct)
+			if [[ -n "$token" ]]; then
+				printf '%s' "$script" | pct exec "$target_id" -- env "UCM_ENROLL_TOKEN=$token" sh -s -- --principal "$hostname"
+			else
+				printf '%s' "$script" | pct exec "$target_id" -- sh -s
+			fi
+			;;
+		vm)
+			encoded="$(printf '%s' "$script" | base64 -w0)"
+			if [[ -n "$token" ]]; then
+				result="$(qm guest exec "$target_id" --input-data "$encoded" -- env "UCM_ENROLL_TOKEN=$token" sh -s -- --principal "$hostname")"
+			else
+				result="$(qm guest exec "$target_id" --input-data "$encoded" -- sh -s)"
+			fi
+			jq -e '.exited == 1 and .exitcode == 0' <<< "$result" >/dev/null
+			;;
+	esac
 }
 
-csng_pki_install_host_cas() {
-	local base_url="${1:-$CSNG_PKI_UCM_URL}" cas entries
-	local begin="# BEGIN CSNG PKI HOST CAs" end="# END CSNG PKI HOST CAs"
-	local temp="${CSNG_PKI_HOST_CA_FILE}.csng.$$"
+csng_pki_guest_setup() {
+	local config_name="$1"
+	local -n config="$config_name"
+	local target_type="${config[target_type]}" target_id="${config[target_id]}"
+	local hostname="${config[hostname]}" principals="${config[principals]:-${config[hostname]}}"
+	local base_url="${config[ucm_url]:-$CSNG_PKI_UCM_URL}"
+	local HTTP_TLS_MODE=insecure
+	local cas host_ca_id host_refid user_ca_id user_refid payload response token
+	local user_trust_script user_agent_script host_agent_script principal
+	local -a principal_list=()
 
-	ucm_instance_prepare "$base_url"
-	cas="$(ucm_ssh_cas_list "$base_url")"
-	entries="$(jq -r --arg patterns "$CSNG_PKI_HOST_PATTERNS" \
-		'.data[]? | select(.ca_type == "host") | "@cert-authority " + $patterns + " " + (.public_key | split(" ")[:2] | join(" "))' <<< "$cas")"
-	touch "$CSNG_PKI_HOST_CA_FILE"
-	{
-		awk -v begin="$begin" -v end="$end" \
-			'$0 == begin { skip=1; next } skip && $0 == end { skip=0; next } !skip' \
-			"$CSNG_PKI_HOST_CA_FILE"
-		printf '%s\n' "$begin" "$entries" "$end"
-	} > "$temp"
-	mv "$temp" "$CSNG_PKI_HOST_CA_FILE"
-	chmod 0644 "$CSNG_PKI_HOST_CA_FILE"
-}
+	[[ -n "${CSNG_ADMIN_USERNAME:-}" && -n "${CSNG_ADMIN_LONG_PASSWORD:-}" ]] || return 0
+	[[ "$target_type" == ct || "$target_type" == vm ]] || return 0
+	[[ -n "$target_id" && -n "$hostname" ]] || return 0
 
-csng_pki_host_enroll() {
-	local base_url="${1:-$CSNG_PKI_UCM_URL}"
-	if (($#)); then shift; fi
-	local principals=("$@") cas ca_id payload response token refid
-
-	if (("${#principals[@]}" == 0)); then
-		principals=("$(hostname -f)")
+	if ! ucm_api_login "$base_url" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"; then
+		msg_info "PKI enrollment skipped for $hostname: UCM is not available."
+		return 0
+	fi
+	if ! cas="$(ucm_ssh_cas_list "$base_url")"; then
+		msg_info "PKI enrollment skipped for $hostname: SSH CAs are not available."
+		return 0
 	fi
 
-	ucm_instance_prepare "$base_url"
-	cas="$(ucm_ssh_cas_list "$base_url")"
-	ca_id="$(jq -r '[.data[]? | select(.ca_type == "host") | .id] | max // empty' <<< "$cas")"
-	refid="$(jq -r --argjson id "$ca_id" '.data[]? | select(.id == $id) | .refid' <<< "$cas")"
-	payload="$(jq -cn --argjson ca_id "$ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principals[@]}")"
-	response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"
+	host_ca_id="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .id' <<< "$cas" | head -n1)"
+	host_refid="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .refid' <<< "$cas" | head -n1)"
+	user_ca_id="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA U1" and .ca_type == "user") | .id' <<< "$cas" | head -n1)"
+	user_refid="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA U1" and .ca_type == "user") | .refid' <<< "$cas" | head -n1)"
+	if [[ -z "$host_ca_id" || -z "$host_refid" || -z "$user_ca_id" || -z "$user_refid" ]]; then
+		msg_info "PKI enrollment skipped for $hostname: H1 or U1 has not been created."
+		return 0
+	fi
+
+	if ! user_trust_script="$(ucm_api_get "$base_url" "/ssh/cas/$user_ca_id/setup-script?type=user")"; then
+		msg_warn "Could not retrieve U1 trust setup for $hostname."
+	else
+		csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script" "" "$hostname" ||
+			msg_warn "Could not install U1 trust in $hostname."
+	fi
+
+	if user_agent_script="$(curl -kfsSL "${base_url%/}/ssh/setup/$user_refid/agent")"; then
+		csng_pki_guest_exec "$target_type" "$target_id" "$user_agent_script" "" "$hostname" ||
+			msg_warn "Could not install U1 revocation agent in $hostname."
+	fi
+
+	IFS=, read -r -a principal_list <<< "$principals"
+	payload="$(jq -cn --argjson ca_id "$host_ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principal_list[@]}")"
+	if ! response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"; then
+		msg_warn "Could not create H1 enrollment token for $hostname."
+		return 0
+	fi
 	token="$(jq -r '.data.token // empty' <<< "$response")"
-	curl -fsSL "${base_url%/}/ssh/setup/$refid/agent" | UCM_ENROLL_TOKEN="$token" sh -s -- \
-		$(printf '%s\n' "${principals[@]}" | sed 's/^/--principal /')
+	if [[ -z "$token" ]]; then
+		msg_warn "UCM did not return an H1 enrollment token for $hostname."
+		return 0
+	fi
+
+	if host_agent_script="$(curl -kfsSL "${base_url%/}/ssh/setup/$host_refid/agent")"; then
+		csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_script" "$token" "$hostname" ||
+			msg_warn "Could not enroll H1 host certificate for $hostname."
+	else
+		msg_warn "Could not retrieve H1 host agent for $hostname."
+	fi
 }
