@@ -33,7 +33,7 @@ csng_pki_install_user_cas() {
 csng_pki_install_host_cas() {
 	local base_url="${1:-$CSNG_PKI_UCM_URL}" cas entries
 	local begin="# BEGIN CSNG PKI HOST CAs" end="# END CSNG PKI HOST CAs"
-	local temp="${CSNG_PKI_HOST_CA_FILE}.csng.$"
+	local temp="${CSNG_PKI_HOST_CA_FILE}.csng.$$"
 
 	ucm_instance_prepare "$base_url"
 	cas="$(ucm_ssh_cas_list "$base_url")"
