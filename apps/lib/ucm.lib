@@ -161,6 +161,8 @@ ucm_ssh_ca_update_api()  { ucm_api_put "$1" "/ssh/cas/$2" "$3"; }
 # selected HSM key; they are not independently selectable on the CA.
 declare -gA UCM_SSH_CA_OPTIONS=()
 declare -gA UCM_SSH_CA_DEFAULTS=(
+	[type]=""
+	[key_algorithm]=""
 	[default_ttl]=""
 	[max_ttl]="0"
 	[default_extensions]='{}'
@@ -611,9 +613,11 @@ ucm_ssh_ttl_seconds() {
 ucm_ssh_ca_ensure() {
 	local base_url="$1" config_name="$2" options_name="${3:-UCM_SSH_CA_OPTIONS}"
 	local -n ca_args="$config_name" options="$options_name"
-	local description="${ca_args[description]}" ca_type="${ca_args[type]}"
+	local description="${ca_args[description]}"
 	local key_label="${ca_args[hsm_key_label]}"
-	local cas ca_record ca_id key_id payload response detail
+	local ca_type="${options[type]-${UCM_SSH_CA_DEFAULTS[type]}}"
+	local key_algorithm="${options[key_algorithm]-${UCM_SSH_CA_DEFAULTS[key_algorithm]}}"
+	local cas ca_record ca_id key_id payload response detail key_detail actual_key_algorithm
 	local default_ttl max_ttl default_ttl_seconds max_ttl_seconds actual_ttl actual_max_ttl
 	local default_extensions allowed_principals allowed_principals_json allow_any_principal allow_custom_key_id
 
@@ -632,6 +636,17 @@ ucm_ssh_ca_ensure() {
 		return 1
 	fi
 	key_id="$UCM_HSM_KEY_ID"
+	if [[ -n "$key_algorithm" ]]; then
+		if ! key_detail="$(ucm_hsm_key_get "$base_url" "$key_id")"; then
+			msg_error "Could not inspect HSM key '$key_label'"
+			return 1
+		fi
+		actual_key_algorithm="$(jq -r '.data.algorithm // empty' <<< "$key_detail")"
+		if [[ "$actual_key_algorithm" != "$key_algorithm" ]]; then
+			msg_error "HSM key '$key_label' uses '$actual_key_algorithm'; expected '$key_algorithm'"
+			return 1
+		fi
+	fi
 
 	default_ttl="${options[default_ttl]-${UCM_SSH_CA_DEFAULTS[default_ttl]}}"
 	max_ttl="${options[max_ttl]-${UCM_SSH_CA_DEFAULTS[max_ttl]}}"
