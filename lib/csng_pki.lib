@@ -62,11 +62,11 @@ csng_pki_guest_setup() {
 	[[ -n "$target_id" && -n "$hostname" ]] || return 0
 
 	if ! ucm_api_login "$base_url" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"; then
-		msg_info "PKI setup skipped for $hostname: UCM is not available."
+		msg_warn "PKI setup skipped for $hostname: UCM is not available."
 		return 0
 	fi
 	if ! cas="$(ucm_ssh_cas_list "$base_url")"; then
-		msg_info "PKI setup skipped for $hostname: SSH CAs are not available."
+		msg_warn "PKI setup skipped for $hostname: SSH CAs are not available."
 		return 0
 	fi
 
@@ -115,6 +115,7 @@ EOF
 		fi
 	else
 		msg_info "No user SSH CA is available for $hostname; user CA trust and revocation setup skipped."
+		msg_ok "User CA setup skipped for $hostname."
 	fi
 
 	# Host CA public keys are client-side @cert-authority trust entries. The
@@ -209,7 +210,7 @@ EOF
 					msg_warn "SSH host key $host_fingerprint is already enrolled for different principals; host enrollment skipped for $hostname."
 					host_lookup_ok=0
 				elif [[ "$(jq -r '.state' <<< "$host_record")" == "valid" ]]; then
-					msg_info "SSH host key $host_fingerprint is already enrolled for $hostname; host enrollment skipped."
+					msg_ok "SSH host key $host_fingerprint is already enrolled for $hostname; host enrollment skipped."
 					host_lookup_ok=0
 				fi
 			fi
@@ -239,6 +240,7 @@ EOF
 					fi
 					msg_info "Host certificate enrollment returned HTTP 5xx; retrying in ${enrollment_delay}s (attempt $((enrollment_attempt + 1))/4)."
 					sleep "$enrollment_delay"
+					msg_ok "Retrying host certificate enrollment for $hostname."
 					enrollment_attempt=$((enrollment_attempt + 1))
 					enrollment_delay=$((enrollment_delay * 2))
 				done
@@ -251,5 +253,6 @@ EOF
 		fi
 	else
 		msg_info "No host SSH CA is available for $hostname; host CA trust and enrollment skipped."
+		msg_ok "Host CA setup skipped for $hostname."
 	fi
 }
