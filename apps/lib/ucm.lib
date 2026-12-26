@@ -158,22 +158,21 @@ ucm_ssh_ca_create_api()  { ucm_api_post "$1" "/ssh/cas" "$2"; }
 ucm_ssh_ca_update_api()  { ucm_api_put "$1" "/ssh/cas/$2" "$3"; }
 
 # SSH CA policy defaults and sample configuration.
-# CA identity (type, key_algorithm, key_size) belongs to each CA definition.
-# Policy settings belong in a separate options array passed to ucm_ssh_ca_ensure.
+# Empty default_ttl/default_extensions select the native defaults for the CA type.
 declare -gA UCM_SSH_CA_OPTIONS_DEFAULTS=(
 	[default_ttl]=""
 	[max_ttl]="0"
-	[default_extensions]='{"permit-pty":"","permit-agent-forwarding":"","permit-X11-forwarding":"","permit-port-forwarding":"","permit-user-rc":""}'
+	[default_extensions]=""
 	[allowed_principals]=""
 	[allow_any_principal]="false"
 	[allow_custom_key_id]="false"
 )
 
-# Sample policy array; copy into the application config and override as needed.
+# Sample policy array. Applications may pass this array or a smaller override array.
 declare -gA UCM_SSH_CA_OPTIONS=(
 	[default_ttl]=""
 	[max_ttl]="0"
-	[default_extensions]='{"permit-pty":"","permit-agent-forwarding":"","permit-X11-forwarding":"","permit-port-forwarding":"","permit-user-rc":""}'
+	[default_extensions]=""
 	[allowed_principals]=""
 	[allow_any_principal]="false"
 	[allow_custom_key_id]="false"
@@ -624,35 +623,32 @@ ucm_ssh_ca_ensure() {
 	local -n ca_args="$config_name" options="$options_name"
 	local description="${ca_args[description]}" key_label="${ca_args[hsm_key_label]}"
 	local ca_type="${ca_args[type]}" key_algorithm="${ca_args[key_algorithm]}" key_size="${ca_args[key_size]}"
-	local cas ca_record ca_id key_id payload response detail key_detail actual_algorithm actual_size
+	local cas ca_record ca_id key_id payload response detail key_detail actual_algorithm
 	local default_ttl max_ttl default_extensions allowed_principals allow_any_principal allow_custom_key_id
-	local allowed_principals_json default_ttl_seconds max_ttl_seconds actual_ttl actual_max_ttl
+	local default_ttl_seconds max_ttl_seconds principals_json='[]' extensions_json
+	local -a standard_user_extensions=(permit-pty permit-user-rc permit-agent-forwarding permit-port-forwarding permit-X11-forwarding)
 
 	if [[ -z "$description" || -z "$key_label" || ! "$ca_type" =~ ^(user|host)$ ||
-		-z "$key_algorithm" || ! "$key_size" =~ ^[1-9][0-9]*$ ]]; then
-		msg_error "SSH CA definition requires description, HSM key label, type (user|host), key_algorithm, and key_size"
+		"$key_algorithm" != EC-P521 || "$key_size" != 521 ]]; then
+		msg_error "SSH CA definition requires description, HSM key label, type (user|host), key_algorithm=EC-P521, and key_size=521"
 		return 1
 	fi
-	if ! ucm_instance_prepare "$base_url"; then return; fi
-	if ! ucm_hsm_provider_resolve "$base_url"; then return; fi
+	if ! ucm_instance_prepare "$base_url" || ! ucm_hsm_provider_resolve "$base_url"; then return 1; fi
 	if ! ucm_hsm_provider_sync "$base_url" "$UCM_HSM_PROVIDER_ID" '{}' >/dev/null; then
-		msg_error "Could not synchronize HSM provider before looking up SSH CA key: $key_label"
-		return 1
+		msg_error "Could not synchronize HSM provider before looking up SSH CA key: $key_label"; return 1
 	fi
 	if ! ucm_hsm_key_find "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label"; then
-		msg_error "Required PicoHSM SSH CA key was not found: $key_label"
-		return 1
+		msg_error "Required HSM SSH CA key was not found: $key_label"; return 1
 	fi
 	key_id="$UCM_HSM_KEY_ID"
 	if ! key_detail="$(ucm_hsm_key_get "$base_url" "$key_id")"; then
-		msg_error "Could not inspect HSM key '$key_label'"
-		return 1
+		msg_error "Could not inspect HSM key '$key_label'"; return 1
 	fi
 	actual_algorithm="$(jq -r '.data.algorithm // empty' <<< "$key_detail")"
-	actual_size="$(jq -r '.data.key_size // .data.size // empty' <<< "$key_detail")"
-	if [[ "$actual_algorithm" != "$key_algorithm" || "$actual_size" != "$key_size" ]]; then
-		msg_error "HSM key '$key_label' is $actual_algorithm-$actual_size; expected $key_algorithm-$key_size"
-		return 1
+	if [[ "$actual_algorithm" != "$key_algorithm" ||
+		"$(jq -r '.data.key_type // empty' <<< "$key_detail")" != asymmetric ||
+		"$(jq -r '.data.purpose // empty' <<< "$key_detail")" != signing ]]; then
+		msg_error "HSM key '$key_label' must be an asymmetric signing key with algorithm $key_algorithm (found $actual_algorithm)"; return 1
 	fi
 
 	default_ttl="${options[default_ttl]-${UCM_SSH_CA_OPTIONS_DEFAULTS[default_ttl]}}"
@@ -662,94 +658,84 @@ ucm_ssh_ca_ensure() {
 	allow_any_principal="${options[allow_any_principal]-${UCM_SSH_CA_OPTIONS_DEFAULTS[allow_any_principal]}}"
 	allow_custom_key_id="${options[allow_custom_key_id]-${UCM_SSH_CA_OPTIONS_DEFAULTS[allow_custom_key_id]}}"
 
-	if [[ "$allow_any_principal" != true && "$allow_any_principal" != false ]] ||
-		[[ "$allow_custom_key_id" != true && "$allow_custom_key_id" != false ]] ||
-		! jq -e 'type == "object" and (to_entries | all(.[]; .key as $key | (["permit-pty","permit-agent-forwarding","permit-X11-forwarding","permit-port-forwarding","permit-user-rc"] | index($key)) != null and (.value == "" or .value == true)))' <<< "$default_extensions" >/dev/null; then
-		msg_error "Invalid SSH CA policy options for '$description'"
-		return 1
+	[[ "$allow_any_principal" == true || "$allow_any_principal" == false ]] || { msg_error "allow_any_principal must be true or false"; return 1; }
+	[[ "$allow_custom_key_id" == true || "$allow_custom_key_id" == false ]] || { msg_error "allow_custom_key_id must be true or false"; return 1; }
+	[[ -n "$default_ttl" ]] || { [[ "$ca_type" == host ]] && default_ttl=31536000 || default_ttl=86400; }
+	[[ -n "$max_ttl" ]] || max_ttl=0
+	default_ttl_seconds="$(ucm_ssh_ttl_seconds "$default_ttl")" || { msg_error "Invalid SSH CA default_ttl: $default_ttl"; return 1; }
+	max_ttl_seconds="$(ucm_ssh_ttl_seconds "$max_ttl")" || { msg_error "Invalid SSH CA max_ttl: $max_ttl"; return 1; }
+	if ((max_ttl_seconds > 0 && default_ttl_seconds > max_ttl_seconds)); then
+		msg_error "SSH CA default_ttl exceeds max_ttl for '$description'"; return 1
+	fi
+	if [[ -n "$default_extensions" ]]; then
+		extensions_json="$default_extensions"
+	else
+		if [[ "$ca_type" == user ]]; then
+			extensions_json="$(printf '%s\n' "${standard_user_extensions[@]}" | jq -Rsc 'split("\n") | map(select(length>0))')"
+		else
+			extensions_json='[]'
+		fi
+	fi
+	if ! jq -e 'type=="array" and all(.[]; .=="permit-pty" or .=="permit-user-rc" or .=="permit-agent-forwarding" or .=="permit-port-forwarding" or .=="permit-X11-forwarding")' <<< "$extensions_json" >/dev/null; then
+		msg_error "default_extensions must be a JSON array of supported OpenSSH extensions"; return 1
+	fi
+	if [[ "$ca_type" == host && "$(jq 'length' <<< "$extensions_json")" != 0 ]]; then
+		msg_error "Host SSH CAs cannot enable user-certificate extensions"; return 1
 	fi
 	if [[ -n "$allowed_principals" ]]; then
-		allowed_principals_json="$(jq -cn --arg principals "$allowed_principals" '
-			if ($principals|startswith("[")) then ($principals|fromjson) else
-				$principals | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))
-			end')"
-	else
-		allowed_principals_json='[]'
+		if ! principals_json="$(jq -cn --arg p "$allowed_principals" 'if ($p|startswith("[")) then ($p|fromjson) else ($p|split(",")|map(gsub("^\\s+|\\s+$";""))|map(select(length>0))) end')"; then
+			msg_error "allowed_principals must be a comma-separated list or JSON array"; return 1
+		fi
 	fi
-	if ! jq -e 'type == "array" and all(.[]; type == "string")' <<< "$allowed_principals_json" >/dev/null; then
-		msg_error "Allowed principals must be a comma-separated string or JSON string array"
-		return 1
-	fi
-	if [[ -n "$default_ttl" ]] && ! [[ "$default_ttl" =~ ^[0-9]+([smhdwy])?$ ]]; then
-		msg_error "Invalid SSH CA default_ttl: $default_ttl"; return 1
-	fi
-	if [[ -n "$max_ttl" ]] && ! [[ "$max_ttl" =~ ^[0-9]+([smhdwy])?$ ]]; then
-		msg_error "Invalid SSH CA max_ttl: $max_ttl"; return 1
-	fi
-	default_ttl_seconds="$(ucm_ssh_ttl_seconds "$default_ttl")" || return 1
-	max_ttl_seconds="$(ucm_ssh_ttl_seconds "$max_ttl")" || return 1
-	if [[ -n "$max_ttl" && "$max_ttl_seconds" != 0 && -n "$default_ttl" ]] &&
-		((default_ttl_seconds > max_ttl_seconds)); then
-		msg_error "SSH CA default TTL exceeds maximum TTL for '$description'"; return 1
+	if ! jq -e 'type=="array" and all(.[]; type=="string" and length>0)' <<< "$principals_json" >/dev/null; then
+		msg_error "allowed_principals must contain non-empty strings"; return 1
 	fi
 
-	if ! cas="$(ucm_ssh_cas_list "$base_url")"; then
+	if ! cas="$(ucm_ssh_cas_list "$base_url")" || ! jq -e '.data|type=="array"' <<< "$cas" >/dev/null; then
 		msg_error "Could not list SSH CAs on $base_url"; return 1
 	fi
-	if ! jq -e '.data | type == "array"' <<< "$cas" >/dev/null; then
-		msg_error "UCM returned an invalid SSH CA list from $base_url"; return 1
-	fi
-	ca_record="$(jq -c --arg descr "$description" 'first(.data[]? | select(.descr == $descr)) // empty' <<< "$cas")"
+	ca_record="$(jq -c --arg descr "$description" 'first(.data[]? | select(.descr==$descr)) // empty' <<< "$cas")"
 	if [[ -n "$ca_record" ]]; then
 		ca_id="$(jq -r '.id // empty' <<< "$ca_record")"
 		if [[ "$(jq -r '.ca_type // empty' <<< "$ca_record")" != "$ca_type" ||
-			"$(jq -r '.hsm_key_id // empty' <<< "$ca_record")" != "$key_id" ]]; then
-			msg_error "SSH CA '$description' has a different immutable type or HSM key binding"
-			return 1
+			"$(jq -r '.hsm_key_id // empty | tostring' <<< "$ca_record")" != "$key_id" ]]; then
+			msg_error "SSH CA '$description' has a different immutable type or HSM key binding"; return 1
 		fi
 	else
-		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" --argjson hsm_key_id "$key_id" \
-			--arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
-			--argjson extensions "$default_extensions" --argjson principals "$allowed_principals_json" \
+		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" --argjson key "$key_id" \
+			--argjson ttl "$default_ttl_seconds" --argjson max "$max_ttl_seconds" \
+			--argjson ext "$extensions_json" --argjson principals "$principals_json" \
 			--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
-			'{descr:$descr,ca_type:$type,hsm_key_id:$hsm_key_id,default_ttl:(if $default_ttl=="" then null else $default_ttl end),max_ttl:(if $max_ttl=="" then null else $max_ttl end),default_extensions:$extensions,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
+			'{descr:$descr,ca_type:$type,hsm_key_id:$key,default_ttl:$ttl,max_ttl:$max,default_extensions:$ext,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 		if ! response="$(ucm_ssh_ca_create_api "$base_url" "$payload")"; then
-			msg_error "Could not create SSH CA '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
-			return 1
+			msg_error "Could not create SSH CA '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"; return 1
 		fi
 		ca_id="$(jq -r '.data.id // empty' <<< "$response")"
-		if [[ -z "$ca_id" ]]; then msg_error "UCM did not return the ID for SSH CA '$description'"; return 1; fi
+		[[ -n "$ca_id" ]] || { msg_error "UCM did not return SSH CA ID for '$description'"; return 1; }
 		msg_ok "Created SSH CA: $description (ID $ca_id)"
 	fi
 
-	payload="$(jq -cn --arg default_ttl "$default_ttl" --arg max_ttl "$max_ttl" \
-		--argjson extensions "$default_extensions" --argjson principals "$allowed_principals_json" \
+	payload="$(jq -cn --argjson ttl "$default_ttl_seconds" --argjson max "$max_ttl_seconds" \
+		--argjson ext "$extensions_json" --argjson principals "$principals_json" \
 		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
-		'{default_ttl:(if $default_ttl=="" then null else $default_ttl end),max_ttl:(if $max_ttl=="" then null else $max_ttl end),default_extensions:$extensions,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
+		'{default_ttl:$ttl,max_ttl:$max,default_extensions:$ext,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 	if ! response="$(ucm_ssh_ca_update_api "$base_url" "$ca_id" "$payload")"; then
-		msg_error "Could not reconcile SSH CA policy for '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
-		return 1
+		msg_error "Could not reconcile SSH CA policy for '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"; return 1
 	fi
 	if ! detail="$(ucm_ssh_ca_get "$base_url" "$ca_id")"; then
 		msg_error "Could not verify SSH CA '$description' (ID $ca_id)"; return 1
 	fi
-	if ! jq -e --arg type "$ca_type" --argjson key_id "$key_id" --argjson extensions "$default_extensions" \
-		--argjson principals "$allowed_principals_json" --argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" '
-		.data.ca_type==$type and .data.hsm_key_id==$key_id and .data.default_extensions==$extensions and
-		.data.allowed_principals==$principals and .data.allow_any_principal==$any and .data.allow_custom_key_id==$custom
+	if ! jq -e --arg type "$ca_type" --argjson key "$key_id" --argjson ttl "$default_ttl_seconds" \
+		--argjson max "$max_ttl_seconds" --argjson ext "$extensions_json" --argjson principals "$principals_json" \
+		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" '
+		.data.ca_type==$type and .data.hsm_key_id==$key and .data.default_ttl==$ttl and .data.max_ttl==$max and
+		.data.default_extensions==$ext and .data.allowed_principals==$principals and
+		.data.allow_any_principal==$any and .data.allow_custom_key_id==$custom
 	' <<< "$detail" >/dev/null; then
 		msg_error "SSH CA '$description' does not match its configured identity and policy"; return 1
 	fi
-	if [[ -n "$default_ttl" ]]; then
-		actual_ttl="$(ucm_ssh_ttl_seconds "$(jq -r '.data.default_ttl // empty' <<< "$detail")")" || actual_ttl=""
-		[[ "$actual_ttl" == "$default_ttl_seconds" ]] || { msg_error "SSH CA '$description' default TTL mismatch"; return 1; }
-	fi
-	if [[ -n "$max_ttl" ]]; then
-		actual_max_ttl="$(ucm_ssh_ttl_seconds "$(jq -r '.data.max_ttl // empty' <<< "$detail")")" || actual_max_ttl=""
-		[[ "$actual_max_ttl" == "$max_ttl_seconds" ]] || { msg_error "SSH CA '$description' maximum TTL mismatch"; return 1; }
-	fi
 	UCM_SSH_CA_ID="$ca_id"
-	msg_ok "SSH CA reconciled: $description (HSM key '$key_label', ID $ca_id)"
+	msg_ok "SSH CA reconciled: $description ($ca_type, $actual_algorithm, ID $ca_id)"
 }
 
 # ------------------------------------------------------------------------------
