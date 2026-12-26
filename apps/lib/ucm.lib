@@ -624,7 +624,7 @@ ucm_ssh_ca_ensure() {
 
 	if [[ "$allow_any_principal" != true && "$allow_any_principal" != false ]] ||
 		[[ "$allow_custom_key_id" != true && "$allow_custom_key_id" != false ]] ||
-		! jq -e 'type == "object" and all(to_entries[]; ([ "permit-pty", "permit-agent-forwarding", "permit-X11-forwarding", "permit-port-forwarding", "permit-user-rc" ] | index(.key)) != null and .value == "")' <<< "$default_extensions" >/dev/null; then
+		! jq -e 'type == "object" and (to_entries | all(.[]; .key as $key | (["permit-pty", "permit-agent-forwarding", "permit-X11-forwarding", "permit-port-forwarding", "permit-user-rc"] | index($key)) != null and .value == ""))' <<< "$default_extensions" >/dev/null; then
 		msg_error "Invalid SSH CA policy options for '$description'"
 		return 1
 	fi
