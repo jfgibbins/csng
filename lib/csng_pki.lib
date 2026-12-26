@@ -59,7 +59,7 @@ csng_pki_guest_setup() {
 	fi
 
 	host_public_key="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .public_key' <<< "$cas" | head -n1)"
-	host_trust_script="$(cat <<EOF
+	host_trust_script="$(cat <<'EOF'
 #!/bin/sh
 set -eu
 file=/etc/ssh/ssh_known_hosts
@@ -69,11 +69,13 @@ mkdir -p /etc/ssh
 touch "$file"
 tmp="$file.csng.$$"
 awk -v begin="$begin" -v end="$end" '$0 == begin { skip=1; next } skip && $0 == end { skip=0; next } !skip' "$file" > "$tmp"
-printf '%s\\n%s\\n%s\\n' "$begin" '@cert-authority $CSNG_PKI_HOST_PATTERNS $host_public_key' "$end" >> "$tmp"
+printf '%s\\n%s\\n%s\\n' "$begin" '@cert-authority __PATTERNS__ __PUBLIC_KEY__' "$end" >> "$tmp"
 mv "$tmp" "$file"
 chmod 0644 "$file"
 EOF
 )"
+	host_trust_script="${host_trust_script//__PATTERNS__/$CSNG_PKI_HOST_PATTERNS}"
+	host_trust_script="${host_trust_script//__PUBLIC_KEY__/$host_public_key}"
 	if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_trust_script"; then
 		msg_warn "Could not install H1 host-key trust in $hostname."
 	fi
@@ -109,7 +111,7 @@ EOF
 
 	printf -v quoted_url '%q' "${base_url%/}/ssh/setup/$host_refid/agent"
 	printf -v quoted_token '%q' "$token"
-	host_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 $quoted_url | UCM_ENROLL_TOKEN=$quoted_token sh -s"
+	host_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 $quoted_url | UCM_ENROLL_TOKEN=$quoted_token sh -s --"
 	for principal in "${principal_list[@]}"; do
 		printf -v quoted_principal '%q' "$principal"
 		host_agent_command+=" --principal $quoted_principal"
