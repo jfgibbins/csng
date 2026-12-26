@@ -232,7 +232,6 @@ pki_publish_root_certificates() {
 			! grep -q -- "-----BEGIN CERTIFICATE-----" "$cert_dir/$cert_name"; then
 			rm -rf "$cert_dir"
 			msg_error "Could not download public root certificate: $cert_name"
-			return 1
 		fi
 	done
 
@@ -242,7 +241,6 @@ pki_publish_root_certificates() {
 		! $STD update-ca-certificates; then
 		rm -rf "$cert_dir"
 		msg_error "Could not install Greywolfe root certificates on Proxmox"
-		return 1
 	fi
 
 	# PicoHSM VM (VMID 490).
@@ -253,7 +251,6 @@ pki_publish_root_certificates() {
 			[[ "$(jq -r '."exitcode" // 1' <<< "$guest_result")" != 0 ]]; then
 			rm -rf "$cert_dir"
 			msg_error "Could not install $cert_name on PicoHSM VM 490"
-			return 1
 		fi
 	done
 
@@ -262,19 +259,16 @@ pki_publish_root_certificates() {
 		if ! pct exec "$ctid" -- install -d -m 0755 /usr/local/share/ca-certificates/greywolfe; then
 			rm -rf "$cert_dir"
 			msg_error "Could not prepare CA trust directory in CT $ctid"
-			return 1
 		fi
 		for cert_name in "${cert_names[@]}"; do
 			if ! pct push "$ctid" "$cert_dir/$cert_name" "/usr/local/share/ca-certificates/greywolfe/$cert_name"; then
 				rm -rf "$cert_dir"
 				msg_error "Could not install $cert_name in CT $ctid"
-				return 1
 			fi
 		done
 		if ! $STD pct exec "$ctid" -- update-ca-certificates; then
 			rm -rf "$cert_dir"
 			msg_error "Could not update CA trust in CT $ctid"
-			return 1
 		fi
 	done
 
