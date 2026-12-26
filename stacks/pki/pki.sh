@@ -244,8 +244,8 @@ pki_publish_root_certificates() {
 	done
 
 	# Proxmox host.
-	if ! install -D -m 0644 "$cert_dir/Greywolfe Root CA R1.crt" "/usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R1.crt" ||
-		! install -D -m 0644 "$cert_dir/Greywolfe Root CA R2.crt" "/usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R2.crt" ||
+	if ! install -D -m 0644 "$cert_dir/Greywolfe Root CA R1.crt" "/usr/local/share/ca-certificates/Greywolfe Root CA R1.crt" ||
+		! install -D -m 0644 "$cert_dir/Greywolfe Root CA R2.crt" "/usr/local/share/ca-certificates/Greywolfe Root CA R2.crt" ||
 		! $STD update-ca-certificates; then
 		rm -rf "$cert_dir"
 		msg_error "Could not install Greywolfe root certificates on Proxmox"
