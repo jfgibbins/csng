@@ -7,30 +7,15 @@
 : "${CSNG_PKI_HOST_PATTERNS:=*.greywolfe.gw,greywolfe.gw}"
 
 csng_pki_guest_exec() {
-	local target_type="$1" target_id="$2" script="$3" token="$4" principals="$5"
-	local result
-	local -a args=() principal_list=()
-
-	IFS=, read -r -a principal_list <<< "$principals"
-	for principal in "${principal_list[@]}"; do
-		args+=(--principal "$principal")
-	done
+	local target_type="$1" target_id="$2" script="$3" result
 
 	case "$target_type" in
 		ct)
-			if [[ -n "$token" ]]; then
-				printf '%s' "$script" | pct exec "$target_id" -- env "UCM_ENROLL_TOKEN=$token" sh -s -- "${args[@]}"
-			else
-				printf '%s' "$script" | pct exec "$target_id" -- sh -s
-			fi
+			printf '%s\n' "$script" | pct exec "$target_id" -- sh -s
 			;;
 		vm)
-			if [[ -n "$token" ]]; then
-				result="$(printf '%s' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- env "UCM_ENROLL_TOKEN=$token" sh -s -- "${args[@]}")"
-			else
-				result="$(printf '%s' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- sh -s)"
-			fi
-			jq -e '.exited == 1 and .exitcode == 0' <<< "$result" >/dev/null
+			result="$(printf '%s\n' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- sh -s)"
+			jq -e '.exitcode == 0' <<< "$result" >/dev/null
 			;;
 	esac
 }
@@ -42,8 +27,10 @@ csng_pki_guest_setup() {
 	local hostname="${config[hostname]}" principals="${config[principals]:-${config[hostname]}}"
 	local base_url="${config[ucm_url]:-$CSNG_PKI_UCM_URL}"
 	local HTTP_TLS_MODE=insecure
-	local cas host_ca_id host_refid user_ca_id user_refid payload response token
-	local user_trust_script user_agent_script host_agent_script host_public_key known_hosts_script
+	local cas host_ca_id host_refid user_ca_id user_refid
+	local host_public_key host_trust_script user_trust_script host_setup_script
+	local user_agent_command host_agent_command payload response token
+	local quoted_url quoted_token quoted_principal
 	local -a principal_list=()
 
 	source "${CSNG_APP_LIB_DIR}/http.lib"
@@ -72,7 +59,7 @@ csng_pki_guest_setup() {
 	fi
 
 	host_public_key="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .public_key' <<< "$cas" | head -n1)"
-	known_hosts_script="$(cat <<'EOF'
+	host_trust_script="$(cat <<EOF
 #!/bin/sh
 set -eu
 file=/etc/ssh/ssh_known_hosts
@@ -82,26 +69,30 @@ mkdir -p /etc/ssh
 touch "$file"
 tmp="$file.csng.$$"
 awk -v begin="$begin" -v end="$end" '$0 == begin { skip=1; next } skip && $0 == end { skip=0; next } !skip' "$file" > "$tmp"
-printf '%s\n%s\n%s\n' "$begin" '@cert-authority __PATTERNS__ __PUBLIC_KEY__' "$end" >> "$tmp"
+printf '%s\\n%s\\n%s\\n' "$begin" '@cert-authority $CSNG_PKI_HOST_PATTERNS $host_public_key' "$end" >> "$tmp"
 mv "$tmp" "$file"
 chmod 0644 "$file"
 EOF
 )"
-	known_hosts_script="${known_hosts_script//__PATTERNS__/$CSNG_PKI_HOST_PATTERNS}"
-	known_hosts_script="${known_hosts_script//__PUBLIC_KEY__/$host_public_key}"
-	csng_pki_guest_exec "$target_type" "$target_id" "$known_hosts_script" "" "$principals" ||
-		msg_warn "Could not install H1 known_hosts trust in $hostname."
+	if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_trust_script"; then
+		msg_warn "Could not install H1 host-key trust in $hostname."
+	fi
+
+	if ! host_setup_script="$(ucm_api_get "$base_url" "/ssh/cas/$host_ca_id/setup-script?type=host&hostname=$hostname")"; then
+		msg_warn "Could not retrieve H1 SSH server setup for $hostname."
+	elif ! csng_pki_guest_exec "$target_type" "$target_id" "$host_setup_script"; then
+		msg_warn "Could not configure H1 host-certificate settings in $hostname."
+	fi
 
 	if ! user_trust_script="$(ucm_api_get "$base_url" "/ssh/cas/$user_ca_id/setup-script?type=user")"; then
 		msg_warn "Could not retrieve U1 trust setup for $hostname."
-	else
-		csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script" "" "$principals" ||
-			msg_warn "Could not install U1 trust in $hostname."
+	elif ! csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script"; then
+		msg_warn "Could not install U1 trust in $hostname."
 	fi
 
-	if user_agent_script="$(curl -kfsSL --connect-timeout 5 --max-time 30 "${base_url%/}/ssh/setup/$user_refid/agent")"; then
-		csng_pki_guest_exec "$target_type" "$target_id" "$user_agent_script" "" "$principals" ||
-			msg_warn "Could not install U1 revocation agent in $hostname."
+	user_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 '${base_url%/}/ssh/setup/$user_refid/agent' | sh -s"
+	if ! csng_pki_guest_exec "$target_type" "$target_id" "$user_agent_command"; then
+		msg_warn "Could not install U1 revocation agent in $hostname."
 	fi
 
 	IFS=, read -r -a principal_list <<< "$principals"
@@ -116,10 +107,14 @@ EOF
 		return 0
 	fi
 
-	if host_agent_script="$(curl -kfsSL --connect-timeout 5 --max-time 30 "${base_url%/}/ssh/setup/$host_refid/agent")"; then
-		csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_script" "$token" "$principals" ||
-			msg_warn "Could not enroll H1 host certificate for $hostname."
-	else
-		msg_warn "Could not retrieve H1 host agent for $hostname."
+	printf -v quoted_url '%q' "${base_url%/}/ssh/setup/$host_refid/agent"
+	printf -v quoted_token '%q' "$token"
+	host_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 $quoted_url | UCM_ENROLL_TOKEN=$quoted_token sh -s"
+	for principal in "${principal_list[@]}"; do
+		printf -v quoted_principal '%q' "$principal"
+		host_agent_command+=" --principal $quoted_principal"
+	done
+	if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_command"; then
+		msg_warn "Could not enroll H1 host certificate for $hostname."
 	fi
 }
