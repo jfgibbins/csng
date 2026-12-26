@@ -216,29 +216,6 @@ pki_configure_ssh_host_ca
 
 pki_configure_ssh_user_ca
 
-# Enroll the PKI infrastructure after H1 and U1 exist. Their first builds
-# necessarily skipped enrollment because the SSH CAs did not exist yet.
-declare -A PKI_PICOHSM_GUEST=(
-	[target_type]="vm"
-	[target_id]="490"
-	[hostname]="picohsm"
-)
-declare -A PKI_UCM01_GUEST=(
-	[target_type]="ct"
-	[target_id]="491"
-	[hostname]="ucm01"
-	[principals]="ucm01,ucm01.greywolfe.gw"
-)
-declare -A PKI_UCM02_GUEST=(
-	[target_type]="ct"
-	[target_id]="492"
-	[hostname]="ucm02"
-	[principals]="ucm02,ucm02.greywolfe.gw"
-)
-csng_pki_guest_setup PKI_PICOHSM_GUEST
-csng_pki_guest_setup PKI_UCM01_GUEST
-csng_pki_guest_setup PKI_UCM02_GUEST
-
 # Publish the friendly-named root certificates to the systems that already
 # exist when this stack is deployed. Later guests receive them through CSNG.
 pki_publish_root_certificates() {
@@ -308,5 +285,29 @@ pki_publish_root_certificates() {
 }
 
 pki_publish_root_certificates
+
+# Enroll the PKI infrastructure only after H1/U1 exist and the guests trust
+# the UCM HTTPS certificates. Their first builds skipped enrollment.
+declare -A PKI_PICOHSM_GUEST=(
+	[target_type]="vm"
+	[target_id]="490"
+	[hostname]="picohsm"
+)
+declare -A PKI_UCM01_GUEST=(
+	[target_type]="ct"
+	[target_id]="491"
+	[hostname]="ucm01"
+	[principals]="ucm01,ucm01.greywolfe.gw"
+)
+declare -A PKI_UCM02_GUEST=(
+	[target_type]="ct"
+	[target_id]="492"
+	[hostname]="ucm02"
+	[principals]="ucm02,ucm02.greywolfe.gw"
+)
+csng_pki_guest_setup PKI_PICOHSM_GUEST
+csng_pki_guest_setup PKI_UCM01_GUEST
+csng_pki_guest_setup PKI_UCM02_GUEST
+
 
 msg_ok "Greywolfe PKI stack deployment completed"
