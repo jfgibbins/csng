@@ -583,8 +583,7 @@ ucm_ssh_ca_ensure() {
 	local -n ca_args="$config_name"
 	local description="${ca_args[description]}" ca_type="${ca_args[type]}"
 	local key_label="${ca_args[hsm_key_label]}"
-	local providers cas ca_record ca_id key_id payload response detail
-	local find_status
+	local cas ca_record ca_id key_id payload response detail
 
 	if [[ -z "$description" || ! "$ca_type" =~ ^(user|host)$ || -z "$key_label" ]]; then
 		msg_error "SSH CA configuration requires description, type (user|host), and HSM key label"
