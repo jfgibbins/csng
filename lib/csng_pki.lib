@@ -81,8 +81,8 @@ csng_pki_guest_setup() {
 		| sort_by(.created_at, .id) | reverse | .[0] // empty
 	' <<< "$cas")"
 
-	# Install trust for every CA of each type. UCM's user setup script configures
-	# TrustedUserCAKeys; its single-key file is replaced below with the full set.
+	# Install trust for every user CA. CSNG manages the native OpenSSH trust
+	# configuration directly; UCM's generated user setup script is not used.
 	if [[ -n "$latest_user_ca" ]]; then
 		user_ca_id="$(jq -r '.id' <<< "$latest_user_ca")"
 		user_refid="$(jq -r '.refid' <<< "$latest_user_ca")"
@@ -108,7 +108,12 @@ done
 
 # Keep only the CA trust directive managed by CSNG.
 sed -i '/^[[:space:]]*TrustedUserCAKeys[[:space:]]/d' /etc/ssh/sshd_config
-printf '%s\\n' 'TrustedUserCAKeys /etc/ssh/ssh_ca_keys/user_ca.pub' >> /etc/ssh/sshd_config
+for file in /etc/ssh/sshd_config.d/*.conf; do
+	[ -f "\$file" ] || continue
+	sed -i '/^[[:space:]]*TrustedUserCAKeys[[:space:]]/d' "\$file"
+done
+printf '%s\\n' 'TrustedUserCAKeys /etc/ssh/ssh_ca_keys/user_ca.pub' > /etc/ssh/sshd_config.d/00-csng-user-ca.conf
+chmod 0644 /etc/ssh/sshd_config.d/00-csng-user-ca.conf
 
 sshd -t
 if command -v systemctl >/dev/null 2>&1; then
