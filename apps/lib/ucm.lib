@@ -32,12 +32,10 @@ UCM_CA_OCSP_ARGS=("24" "ec" "521" "365")
 # cross-certificate handling mode, description.
 UCM_CA_IMPORT_ARGS=("" "" "true" "true" "auto" "")
 
-
 # Optional additional publication URL arrays; empty uses UCM's configured base URL.
 declare -ag UCM_CA_CDP_URLS
 declare -ag UCM_CA_OCSP_URLS
 declare -ag UCM_CA_AIA_URLS
-
 
 : "${UCM_API_PREFIX:=/api/v2}"
 
@@ -76,16 +74,16 @@ ucm_api_login() {
 		http_status=000
 	fi
 	if ((curl_status != 0)); then
-		response_detail="$(jq -c . "$response_file" 2>/dev/null || head -c 512 "$response_file")"
+		response_detail="$(jq -c . "$response_file" 2> /dev/null || head -c 512 "$response_file")"
 		msg_error "UCM login failed for ${base_url} (HTTP ${http_status}, curl exit ${curl_status}): ${response_detail:-no response body}"
 		rm -f "$response_file"
 		return
 	fi
-	if ! jq -e '.data.user.id and (.data.force_password_change != true)' "$response_file" >/dev/null; then
-		if jq -e '.data.force_password_change == true' "$response_file" >/dev/null; then
+	if ! jq -e '.data.user.id and (.data.force_password_change != true)' "$response_file" > /dev/null; then
+		if jq -e '.data.force_password_change == true' "$response_file" > /dev/null; then
 			msg_error "UCM administrator must change the initial password before API configuration"
 		else
-			response_detail="$(jq -c . "$response_file" 2>/dev/null || head -c 512 "$response_file")"
+			response_detail="$(jq -c . "$response_file" 2> /dev/null || head -c 512 "$response_file")"
 			msg_error "UCM login response was not valid: ${response_detail:-empty response}"
 		fi
 		rm -f "$response_file"
@@ -136,35 +134,35 @@ ucm_api_request() {
 	fi
 	http_session_request "$method" "$url" "$base_url" "${args[@]}"
 }
-ucm_api_put()    { ucm_api_request PUT    "$@"; }
-ucm_api_patch()  { ucm_api_request PATCH  "$@"; }
+ucm_api_put() { ucm_api_request PUT "$@"; }
+ucm_api_patch() { ucm_api_request PATCH "$@"; }
 ucm_api_delete() { ucm_api_request DELETE "$@"; }
 
 # HSM provider API operations
-ucm_hsm_providers_list()       { ucm_api_get "$1" "/hsm/providers${2:-}"; }
-ucm_hsm_provider_get()         { ucm_api_get "$1" "/hsm/providers/$2"; }
-ucm_hsm_provider_create()      { ucm_api_post "$1" "/hsm/providers" "$2"; }
-ucm_hsm_provider_update()      { ucm_api_put "$1" "/hsm/providers/$2" "$3"; }
-ucm_hsm_provider_delete()      { ucm_api_delete "$1" "/hsm/providers/$2"; }
-ucm_hsm_provider_test()        { ucm_api_post_retry "$1" "/hsm/providers/$2/test" "$3"; }
-ucm_hsm_provider_sync()        { ucm_api_post_retry "$1" "/hsm/providers/$2/sync" "$3"; }
-ucm_hsm_provider_types()       { ucm_api_get "$1" "/hsm/provider-types"; }
-ucm_hsm_dependencies_get()     { ucm_api_get "$1" "/hsm/dependencies"; }
+ucm_hsm_providers_list() { ucm_api_get "$1" "/hsm/providers${2:-}"; }
+ucm_hsm_provider_get() { ucm_api_get "$1" "/hsm/providers/$2"; }
+ucm_hsm_provider_create() { ucm_api_post "$1" "/hsm/providers" "$2"; }
+ucm_hsm_provider_update() { ucm_api_put "$1" "/hsm/providers/$2" "$3"; }
+ucm_hsm_provider_delete() { ucm_api_delete "$1" "/hsm/providers/$2"; }
+ucm_hsm_provider_test() { ucm_api_post_retry "$1" "/hsm/providers/$2/test" "$3"; }
+ucm_hsm_provider_sync() { ucm_api_post_retry "$1" "/hsm/providers/$2/sync" "$3"; }
+ucm_hsm_provider_types() { ucm_api_get "$1" "/hsm/provider-types"; }
+ucm_hsm_dependencies_get() { ucm_api_get "$1" "/hsm/dependencies"; }
 ucm_hsm_dependencies_install() { ucm_api_post "$1" "/hsm/dependencies/install" "$2"; }
 
 # HSM key API operations
-ucm_hsm_keys_list()       { ucm_api_get "$1" "/hsm/keys${2:-}"; }
-ucm_hsm_key_get()         { ucm_api_get "$1" "/hsm/keys/$2"; }
-ucm_hsm_key_create_api()  { ucm_api_post "$1" "/hsm/providers/$2/keys" "$3"; }
-ucm_hsm_key_delete_api()  { ucm_api_delete "$1" "/hsm/keys/$2"; }
-ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$2/public"; }
-ucm_hsm_key_sign()        { ucm_api_post_retry "$1" "/hsm/keys/$2/sign" "$3"; }
+ucm_hsm_keys_list() { ucm_api_get "$1" "/hsm/keys${2:-}"; }
+ucm_hsm_key_get() { ucm_api_get "$1" "/hsm/keys/$2"; }
+ucm_hsm_key_create_api() { ucm_api_post "$1" "/hsm/providers/$2/keys" "$3"; }
+ucm_hsm_key_delete_api() { ucm_api_delete "$1" "/hsm/keys/$2"; }
+ucm_hsm_key_public() { ucm_api_get "$1" "/hsm/keys/$2/public"; }
+ucm_hsm_key_sign() { ucm_api_post_retry "$1" "/hsm/keys/$2/sign" "$3"; }
 
 # SSH Certificate Authority API operations.
-ucm_ssh_cas_list()       { ucm_api_get "$1" "/ssh/cas"; }
-ucm_ssh_ca_get()         { ucm_api_get "$1" "/ssh/cas/$2"; }
-ucm_ssh_ca_create_api()  { ucm_api_post "$1" "/ssh/cas" "$2"; }
-ucm_ssh_ca_update_api()  { ucm_api_put "$1" "/ssh/cas/$2" "$3"; }
+ucm_ssh_cas_list() { ucm_api_get "$1" "/ssh/cas"; }
+ucm_ssh_ca_get() { ucm_api_get "$1" "/ssh/cas/$2"; }
+ucm_ssh_ca_create_api() { ucm_api_post "$1" "/ssh/cas" "$2"; }
+ucm_ssh_ca_update_api() { ucm_api_put "$1" "/ssh/cas/$2" "$3"; }
 
 # SSH CA policy defaults and sample configuration.
 # Empty default_ttl/default_extensions select the native defaults for the CA type.
@@ -173,32 +171,22 @@ declare -gA UCM_SSH_CA_OPTIONS_DEFAULTS=(
 	[max_ttl]="0"
 	[default_extensions]=""
 	[allowed_principals]=""
-	[allow_any_principal]="false"
-	[allow_custom_key_id]="false"
-)
-
-# Sample policy array. Applications may pass this array or a smaller override array.
-declare -gA UCM_SSH_CA_OPTIONS=(
-	[default_ttl]=""
-	[max_ttl]="0"
-	[default_extensions]=""
-	[allowed_principals]=""
-	[allow_any_principal]="false"
+	[allow_any_principal]="rue"
 	[allow_custom_key_id]="false"
 )
 
 # Certificate Authority API operations
-ucm_cas_list()                       { ucm_api_get "$1" "/cas${2:-}"; }
-ucm_ca_create_api()                  { ucm_api_post "$1" "/cas" "$2"; }
+ucm_cas_list() { ucm_api_get "$1" "/cas${2:-}"; }
+ucm_ca_create_api() { ucm_api_post "$1" "/cas" "$2"; }
 
 # Certificate and HTTPS API operations.
-ucm_certificates_list()                { ucm_api_get "$1" "/certificates${2:-}"; }
-ucm_certificate_get()                  { ucm_api_get "$1" "/certificates/$2"; }
-ucm_certificate_issue_api()             { ucm_api_post "$1" "/certificates" "$2"; }
-ucm_https_certificate_info()            { ucm_api_get "$1" "/system/https/cert-info"; }
-ucm_https_certificate_apply()           { ucm_api_post "$1" "/system/https/apply" "$2"; }
-ucm_auto_renewal_get()                   { ucm_api_get "$1" "/settings/auto-renewal"; }
-ucm_auto_renewal_update()                { ucm_api_patch "$1" "/settings/auto-renewal" "$2"; }
+ucm_certificates_list() { ucm_api_get "$1" "/certificates${2:-}"; }
+ucm_certificate_get() { ucm_api_get "$1" "/certificates/$2"; }
+ucm_certificate_issue_api() { ucm_api_post "$1" "/certificates" "$2"; }
+ucm_https_certificate_info() { ucm_api_get "$1" "/system/https/cert-info"; }
+ucm_https_certificate_apply() { ucm_api_post "$1" "/system/https/apply" "$2"; }
+ucm_auto_renewal_get() { ucm_api_get "$1" "/settings/auto-renewal"; }
+ucm_auto_renewal_update() { ucm_api_patch "$1" "/settings/auto-renewal" "$2"; }
 
 # Issue and bind a locally managed HTTPS certificate.
 # Config fields: domain, issuing_ca, optional issuing_ca_type, key_type,
@@ -253,13 +241,13 @@ ucm_https_certificate_ensure() {
 	fi
 	renewal_enabled="$(jq -r '.data.enabled // false' <<< "$renewal_settings")"
 	renewal_sources_json="$(jq -c '.data.renewal_sources // []' <<< "$renewal_settings")"
-	if ! jq -e 'type == "array"' <<< "$renewal_sources_json" >/dev/null; then
+	if ! jq -e 'type == "array"' <<< "$renewal_sources_json" > /dev/null; then
 		msg_error "UCM returned invalid automatic renewal sources"
 		error_handler 1 "Invalid UCM automatic renewal settings"
 	fi
-	if [[ "$renewal_enabled" != true ]] || ! jq -e 'index("manual") != null' <<< "$renewal_sources_json" >/dev/null; then
+	if [[ "$renewal_enabled" != true ]] || ! jq -e 'index("manual") != null' <<< "$renewal_sources_json" > /dev/null; then
 		renewal_sources_payload="$(jq -cn --argjson sources "$renewal_sources_json" '($sources + ["manual"] | unique) as $sources | {enabled:true,renewal_sources:$sources}')"
-		if ucm_auto_renewal_update "$base_url" "$renewal_sources_payload" >/dev/null; then
+		if ucm_auto_renewal_update "$base_url" "$renewal_sources_payload" > /dev/null; then
 			:
 		else
 			request_status=$?
@@ -274,7 +262,7 @@ ucm_https_certificate_ensure() {
 	fi
 	if ! jq -e '.data.enabled == true and
 		(.data.renewal_sources | type == "array" and index("manual") != null)' \
-		<<< "$renewal_settings" >/dev/null; then
+		<<< "$renewal_settings" > /dev/null; then
 		msg_error "UCM automatic renewal is not enabled for server-issued certificates"
 		error_handler 1 "UCM automatic renewal configuration verification failed"
 	fi
@@ -305,7 +293,7 @@ ucm_https_certificate_ensure() {
 			certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
 		else
 			request_status=$?
-			msg_error "UCM rejected HTTPS certificate issuance for $domain: $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+			msg_error "UCM rejected HTTPS certificate issuance for $domain: $(jq -c . <<< "$response" 2> /dev/null || head -c 1024 <<< "$response")"
 			error_handler "$request_status" "HTTPS certificate issuance failed: $domain"
 		fi
 		if [[ -z "$certificate_id" ]]; then
@@ -341,7 +329,7 @@ ucm_https_certificate_ensure() {
 	bound_refid="$(jq -r '.data.bound_certificate.refid // empty' <<< "$https_info")"
 	if [[ "$bound_refid" != "$cert_refid" ]]; then
 		payload="$(jq -cn --argjson cert_id "$certificate_id" '{cert_id:$cert_id}')"
-		if ucm_https_certificate_apply "$base_url" "$payload" >/dev/null; then
+		if ucm_https_certificate_apply "$base_url" "$payload" > /dev/null; then
 			:
 		else
 			request_status=$?
@@ -354,63 +342,63 @@ ucm_https_certificate_ensure() {
 	fi
 	UCM_HTTPS_CERTIFICATE_ID="$certificate_id"
 }
-ucm_ca_get_api()                     { ucm_api_get "$1" "/cas/$2"; }
-ucm_ca_prefill()                     { ucm_api_post "$1" "/cas/prefill" "$2"; }
-ucm_ca_update_api()                  { ucm_api_patch "$1" "/cas/$2" "$3"; }
-ucm_ca_delete_api()                  { ucm_api_delete "$1" "/cas/$2"; }
-ucm_ca_delete_tree_preview()         { ucm_api_get "$1" "/cas/$2/delete-tree"; }
-ucm_ca_delete_tree()                 { ucm_api_post "$1" "/cas/$2/delete-tree" "$3"; }
-ucm_ca_certificates_list()           { ucm_api_get "$1" "/cas/$2/certificates${3:-}"; }
-ucm_ca_csr_get()                     { ucm_api_get "$1" "/cas/$2/csr"; }
-ucm_ca_certificate_install()         { ucm_api_post "$1" "/cas/$2/certificate" "$3"; }
-ucm_ca_key_attach()                  { ucm_api_post "$1" "/cas/$2/key" "$3"; }
-ucm_ca_hsm_keys_list()               { ucm_api_get "$1" "/cas/$2/hsm-keys?provider_id=$3"; }
-ucm_ca_hsm_key_attach()              { ucm_api_post "$1" "/cas/$2/hsm-key" "$3"; }
-ucm_ca_crl_install()                 { ucm_api_post "$1" "/cas/$2/crl" "$3"; }
-ucm_ca_renew_csr()                   { ucm_api_post "$1" "/cas/$2/renew-csr" "$3"; }
-ucm_ca_revoke()                      { ucm_api_post "$1" "/cas/$2/revoke" "$3"; }
-ucm_ca_cross_certificates_list()     { ucm_api_get "$1" "/cas/$2/cross-certificates"; }
-ucm_ca_cross_certificate_get()       { ucm_api_get "$1" "/cas/$2/cross-certificates/$3"; }
-ucm_ca_cross_certificate_attach()    { ucm_api_post "$1" "/cas/$2/cross-certificates" "$3"; }
-ucm_ca_cross_certificate_update()    { ucm_api_patch "$1" "/cas/$2/cross-certificates/$3" "$4"; }
-ucm_ca_cross_certificate_delete()    { ucm_api_delete "$1" "/cas/$2/cross-certificates/$3"; }
-ucm_ca_cross_certificate_revoke()    { ucm_api_post "$1" "/cas/$2/cross-certificates/$3/revoke" "$4"; }
-ucm_ca_cross_certificate_export()    { ucm_api_get "$1" "/cas/$2/cross-certificates/$3/export?format=$4"; }
-ucm_ca_chain_variants()              { ucm_api_get "$1" "/cas/$2/chain-variants"; }
-ucm_ca_chain_usage()                 { ucm_api_get "$1" "/cas/$2/chain-usage"; }
-ucm_ca_cross_sign_api()              { ucm_api_post "$1" "/cas/$2/cross-sign" "$3"; }
-ucm_ca_ocsp_responder_get()          { ucm_api_get "$1" "/cas/$2/ocsp-responder"; }
-ucm_ca_ocsp_responder_set()          { ucm_api_post "$1" "/cas/$2/ocsp-responder" "$3"; }
-ucm_ca_ocsp_responder_delete()       { ucm_api_delete "$1" "/cas/$2/ocsp-responder"; }
-ucm_ca_ocsp_responders_eligible()    { ucm_api_get "$1" "/cas/$2/eligible-ocsp-responders"; }
+ucm_ca_get_api() { ucm_api_get "$1" "/cas/$2"; }
+ucm_ca_prefill() { ucm_api_post "$1" "/cas/prefill" "$2"; }
+ucm_ca_update_api() { ucm_api_patch "$1" "/cas/$2" "$3"; }
+ucm_ca_delete_api() { ucm_api_delete "$1" "/cas/$2"; }
+ucm_ca_delete_tree_preview() { ucm_api_get "$1" "/cas/$2/delete-tree"; }
+ucm_ca_delete_tree() { ucm_api_post "$1" "/cas/$2/delete-tree" "$3"; }
+ucm_ca_certificates_list() { ucm_api_get "$1" "/cas/$2/certificates${3:-}"; }
+ucm_ca_csr_get() { ucm_api_get "$1" "/cas/$2/csr"; }
+ucm_ca_certificate_install() { ucm_api_post "$1" "/cas/$2/certificate" "$3"; }
+ucm_ca_key_attach() { ucm_api_post "$1" "/cas/$2/key" "$3"; }
+ucm_ca_hsm_keys_list() { ucm_api_get "$1" "/cas/$2/hsm-keys?provider_id=$3"; }
+ucm_ca_hsm_key_attach() { ucm_api_post "$1" "/cas/$2/hsm-key" "$3"; }
+ucm_ca_crl_install() { ucm_api_post "$1" "/cas/$2/crl" "$3"; }
+ucm_ca_renew_csr() { ucm_api_post "$1" "/cas/$2/renew-csr" "$3"; }
+ucm_ca_revoke() { ucm_api_post "$1" "/cas/$2/revoke" "$3"; }
+ucm_ca_cross_certificates_list() { ucm_api_get "$1" "/cas/$2/cross-certificates"; }
+ucm_ca_cross_certificate_get() { ucm_api_get "$1" "/cas/$2/cross-certificates/$3"; }
+ucm_ca_cross_certificate_attach() { ucm_api_post "$1" "/cas/$2/cross-certificates" "$3"; }
+ucm_ca_cross_certificate_update() { ucm_api_patch "$1" "/cas/$2/cross-certificates/$3" "$4"; }
+ucm_ca_cross_certificate_delete() { ucm_api_delete "$1" "/cas/$2/cross-certificates/$3"; }
+ucm_ca_cross_certificate_revoke() { ucm_api_post "$1" "/cas/$2/cross-certificates/$3/revoke" "$4"; }
+ucm_ca_cross_certificate_export() { ucm_api_get "$1" "/cas/$2/cross-certificates/$3/export?format=$4"; }
+ucm_ca_chain_variants() { ucm_api_get "$1" "/cas/$2/chain-variants"; }
+ucm_ca_chain_usage() { ucm_api_get "$1" "/cas/$2/chain-usage"; }
+ucm_ca_cross_sign_api() { ucm_api_post "$1" "/cas/$2/cross-sign" "$3"; }
+ucm_ca_ocsp_responder_get() { ucm_api_get "$1" "/cas/$2/ocsp-responder"; }
+ucm_ca_ocsp_responder_set() { ucm_api_post "$1" "/cas/$2/ocsp-responder" "$3"; }
+ucm_ca_ocsp_responder_delete() { ucm_api_delete "$1" "/cas/$2/ocsp-responder"; }
+ucm_ca_ocsp_responders_eligible() { ucm_api_get "$1" "/cas/$2/eligible-ocsp-responders"; }
 
 # CRL API operations
-ucm_crls_list()                     { ucm_api_get "$1" "/crl"; }
-ucm_crl_get()                       { ucm_api_get "$1" "/crl/$2"; }
-ucm_crl_regenerate()                { ucm_api_post "$1" "/crl/$2/regenerate" '{}'; }
-ucm_crl_auto_regen_set()             { ucm_api_post "$1" "/crl/$2/auto-regen" "$3"; }
-ucm_crl_config_get()                 { ucm_api_get "$1" "/crl/$2/config"; }
-ucm_crl_config_set()                 { ucm_api_post "$1" "/crl/$2/config" "$3"; }
-ucm_crl_delta_config_set()           { ucm_api_post "$1" "/crl/$2/delta-config" "$3"; }
-ucm_crl_delta_regenerate()           { ucm_api_post "$1" "/crl/$2/delta/regenerate" '{}'; }
+ucm_crls_list() { ucm_api_get "$1" "/crl"; }
+ucm_crl_get() { ucm_api_get "$1" "/crl/$2"; }
+ucm_crl_regenerate() { ucm_api_post "$1" "/crl/$2/regenerate" '{}'; }
+ucm_crl_auto_regen_set() { ucm_api_post "$1" "/crl/$2/auto-regen" "$3"; }
+ucm_crl_config_get() { ucm_api_get "$1" "/crl/$2/config"; }
+ucm_crl_config_set() { ucm_api_post "$1" "/crl/$2/config" "$3"; }
+ucm_crl_delta_config_set() { ucm_api_post "$1" "/crl/$2/delta-config" "$3"; }
+ucm_crl_delta_regenerate() { ucm_api_post "$1" "/crl/$2/delta/regenerate" '{}'; }
 
-ucm_ca_templates_list()              { ucm_api_get "$1" "/cas/$2/templates"; }
-ucm_ca_template_pin()                { ucm_api_post "$1" "/cas/$2/templates/$3/pin" "$4"; }
-ucm_ca_template_unpin()              { ucm_api_delete "$1" "/cas/$2/templates/$3/pin"; }
+ucm_ca_templates_list() { ucm_api_get "$1" "/cas/$2/templates"; }
+ucm_ca_template_pin() { ucm_api_post "$1" "/cas/$2/templates/$3/pin" "$4"; }
+ucm_ca_template_unpin() { ucm_api_delete "$1" "/cas/$2/templates/$3/pin"; }
 
 # CSR API operations
-ucm_csrs_list()          { ucm_api_get "$1" "/csrs${2:-}"; }
-ucm_csr_create_api()     { ucm_api_post "$1" "/csrs" "$2"; }
-ucm_csr_get_api()        { ucm_api_get "$1" "/csrs/$2"; }
-ucm_csr_sign_api()       { ucm_api_post "$1" "/csrs/$2/sign" "$3"; }
-ucm_csr_delete_api()     { ucm_api_delete "$1" "/csrs/$2"; }
-ucm_csr_upload_api()     { ucm_api_post "$1" "/csrs/upload" "$2"; }
-ucm_csr_history()        { ucm_api_get "$1" "/csrs/history${2:-}"; }
-ucm_csr_key_attach()     { ucm_api_post "$1" "/csrs/$2/key" "$3"; }
-ucm_csr_preview_sans()   { ucm_api_post "$1" "/csrs/preview-sans" "$2"; }
-ucm_csr_bulk_sign()      { ucm_api_post "$1" "/csrs/bulk/sign" "$2"; }
-ucm_csr_bulk_delete()    { ucm_api_post "$1" "/csrs/bulk/delete" "$2"; }
-ucm_csr_resubmit()       { ucm_api_post "$1" "/csrs/$2/resubmit" "$3"; }
+ucm_csrs_list() { ucm_api_get "$1" "/csrs${2:-}"; }
+ucm_csr_create_api() { ucm_api_post "$1" "/csrs" "$2"; }
+ucm_csr_get_api() { ucm_api_get "$1" "/csrs/$2"; }
+ucm_csr_sign_api() { ucm_api_post "$1" "/csrs/$2/sign" "$3"; }
+ucm_csr_delete_api() { ucm_api_delete "$1" "/csrs/$2"; }
+ucm_csr_upload_api() { ucm_api_post "$1" "/csrs/upload" "$2"; }
+ucm_csr_history() { ucm_api_get "$1" "/csrs/history${2:-}"; }
+ucm_csr_key_attach() { ucm_api_post "$1" "/csrs/$2/key" "$3"; }
+ucm_csr_preview_sans() { ucm_api_post "$1" "/csrs/preview-sans" "$2"; }
+ucm_csr_bulk_sign() { ucm_api_post "$1" "/csrs/bulk/sign" "$2"; }
+ucm_csr_bulk_delete() { ucm_api_post "$1" "/csrs/bulk/delete" "$2"; }
+ucm_csr_resubmit() { ucm_api_post "$1" "/csrs/$2/resubmit" "$3"; }
 
 ucm_csr_import_file() {
 	local base_url="$1" file="$2" name="$3"
@@ -462,22 +450,22 @@ ucm_ca_export() {
 	ucm_api_get "$base_url" "/cas/$ca_id/export?format=$format"
 }
 # Additional CA management and cross-certificate API operations
-ucm_ca_export_options()              { ucm_api_post "$1" "/cas/$2/export" "$3"; }
-ucm_ca_cabf_preflight()              { ucm_api_get "$1" "/cas/$2/cabf-preflight"; }
-ucm_ca_parent_confirmation_set()     { ucm_api_post "$1" "/cas/$2/parent-confirmation" "$3"; }
-ucm_ca_parent_confirmation_delete()  { ucm_api_delete "$1" "/cas/$2/parent-confirmation"; }
-ucm_ca_export_all()                  { ucm_api_get "$1" "/cas/export${2:-}"; }
-ucm_ca_export_all_options()          { ucm_api_post "$1" "/cas/export" "$2"; }
-ucm_ca_bulk_delete()                 { ucm_api_post "$1" "/cas/bulk/delete" "$2"; }
-ucm_ca_bulk_export()                 { ucm_api_post "$1" "/cas/bulk/export" "$2"; }
-ucm_ca_cross_findings()              { ucm_api_get "$1" "/cas/cross-findings"; }
-ucm_ca_convert_to_cross()            { ucm_api_post "$1" "/cas/$2/convert-to-cross" "$3"; }
-ucm_ca_restore_primary()             { ucm_api_post "$1" "/cas/$2/restore-primary" "$3"; }
-ucm_ca_reissue_same_key()            { ucm_api_post "$1" "/cas/$2/reissue-same-key" "$3"; }
-ucm_ca_offline()                     { ucm_api_post "$1" "/cas/$2/offline" "$3"; }
-ucm_ca_restore()                     { ucm_api_post "$1" "/cas/$2/restore" "$3"; }
-ucm_csr_export()                     { ucm_api_get "$1" "/csrs/$2/export"; }
-ucm_csr_export_options()             { ucm_api_post "$1" "/csrs/$2/export" "$3"; }
+ucm_ca_export_options() { ucm_api_post "$1" "/cas/$2/export" "$3"; }
+ucm_ca_cabf_preflight() { ucm_api_get "$1" "/cas/$2/cabf-preflight"; }
+ucm_ca_parent_confirmation_set() { ucm_api_post "$1" "/cas/$2/parent-confirmation" "$3"; }
+ucm_ca_parent_confirmation_delete() { ucm_api_delete "$1" "/cas/$2/parent-confirmation"; }
+ucm_ca_export_all() { ucm_api_get "$1" "/cas/export${2:-}"; }
+ucm_ca_export_all_options() { ucm_api_post "$1" "/cas/export" "$2"; }
+ucm_ca_bulk_delete() { ucm_api_post "$1" "/cas/bulk/delete" "$2"; }
+ucm_ca_bulk_export() { ucm_api_post "$1" "/cas/bulk/export" "$2"; }
+ucm_ca_cross_findings() { ucm_api_get "$1" "/cas/cross-findings"; }
+ucm_ca_convert_to_cross() { ucm_api_post "$1" "/cas/$2/convert-to-cross" "$3"; }
+ucm_ca_restore_primary() { ucm_api_post "$1" "/cas/$2/restore-primary" "$3"; }
+ucm_ca_reissue_same_key() { ucm_api_post "$1" "/cas/$2/reissue-same-key" "$3"; }
+ucm_ca_offline() { ucm_api_post "$1" "/cas/$2/offline" "$3"; }
+ucm_ca_restore() { ucm_api_post "$1" "/cas/$2/restore" "$3"; }
+ucm_csr_export() { ucm_api_get "$1" "/csrs/$2/export"; }
+ucm_csr_export_options() { ucm_api_post "$1" "/csrs/$2/export" "$3"; }
 
 ucm_hsm_provider_ensure() {
 	local base_url="$1" name="$2" type="$3" config="$4"
@@ -489,7 +477,7 @@ ucm_hsm_provider_ensure() {
 	provider_id="$(jq -r --arg name "$name" --arg type "$type" \
 		'first(.data[]? | select(.name == $name and .type == $type) | .id) // empty' <<< "$providers")"
 	if jq -e --arg name "$name" --arg type "$type" \
-		'.data[]? | select(.name == $name and .type != $type)' <<< "$providers" >/dev/null; then
+		'.data[]? | select(.name == $name and .type != $type)' <<< "$providers" > /dev/null; then
 		msg_error "An HSM provider named $name already exists with a different type"
 		return
 	fi
@@ -512,11 +500,11 @@ ucm_hsm_provider_ensure() {
 	fi
 
 	UCM_HSM_PROVIDER_ID="$provider_id"
-	ucm_hsm_provider_test "$base_url" "$provider_id" '{}' >/dev/null || {
+	ucm_hsm_provider_test "$base_url" "$provider_id" '{}' > /dev/null || {
 		msg_error "UCM HSM provider test failed: $name"
 		return
 	}
-	ucm_hsm_provider_sync "$base_url" "$provider_id" '{}' >/dev/null || {
+	ucm_hsm_provider_sync "$base_url" "$provider_id" '{}' > /dev/null || {
 		msg_error "UCM HSM provider synchronization failed: $name"
 		return
 	}
@@ -562,7 +550,7 @@ ucm_hsm_key_find() {
 		msg_error "Could not list HSM keys for provider ID $provider_id"
 		return 2
 	fi
-	if ! jq -e '.data | type == "array"' <<< "$keys" >/dev/null; then
+	if ! jq -e '.data | type == "array"' <<< "$keys" > /dev/null; then
 		msg_error "UCM returned an invalid HSM key list for provider ID $provider_id"
 		return 2
 	fi
@@ -574,14 +562,13 @@ ucm_hsm_key_find() {
 	return 1
 }
 
-
 ucm_hsm_key_ensure() {
 	local base_url="$1" provider_id="$2" label="$3" algorithm="$4"
 	local find_status
 
 	# Refresh the provider inventory from the PKCS#11 token before looking up
 	# the key. A stale inventory must never be interpreted as a missing key.
-	if ! ucm_hsm_provider_sync "$base_url" "$provider_id" '{}' >/dev/null; then
+	if ! ucm_hsm_provider_sync "$base_url" "$provider_id" '{}' > /dev/null; then
 		msg_error "Could not synchronize HSM provider before looking up key: $label"
 		return 1
 	fi
@@ -622,7 +609,10 @@ ucm_hsm_key_create() {
 # Normalize UCM SSH CA TTL values (seconds or s/m/h/d/w/y duration strings).
 ucm_ssh_ttl_seconds() {
 	local value="$1" amount unit multiplier=1
-	[[ -n "$value" ]] || { printf ''; return 0; }
+	[[ -n "$value" ]] || {
+		printf ''
+		return 0
+	}
 	if [[ ! "$value" =~ ^([0-9]+)([smhdwy])?$ ]]; then return 1; fi
 	amount="${BASH_REMATCH[1]}"
 	unit="${BASH_REMATCH[2]}"
@@ -656,21 +646,25 @@ ucm_ssh_ca_ensure() {
 		return 1
 	fi
 	if ! ucm_instance_prepare "$base_url" || ! ucm_hsm_provider_resolve "$base_url"; then return 1; fi
-	if ! ucm_hsm_provider_sync "$base_url" "$UCM_HSM_PROVIDER_ID" '{}' >/dev/null; then
-		msg_error "Could not synchronize HSM provider before looking up SSH CA key: $key_label"; return 1
+	if ! ucm_hsm_provider_sync "$base_url" "$UCM_HSM_PROVIDER_ID" '{}' > /dev/null; then
+		msg_error "Could not synchronize HSM provider before looking up SSH CA key: $key_label"
+		return 1
 	fi
 	if ! ucm_hsm_key_find "$base_url" "$UCM_HSM_PROVIDER_ID" "$key_label"; then
-		msg_error "Required HSM SSH CA key was not found: $key_label"; return 1
+		msg_error "Required HSM SSH CA key was not found: $key_label"
+		return 1
 	fi
 	key_id="$UCM_HSM_KEY_ID"
 	if ! key_detail="$(ucm_hsm_key_get "$base_url" "$key_id")"; then
-		msg_error "Could not inspect HSM key '$key_label'"; return 1
+		msg_error "Could not inspect HSM key '$key_label'"
+		return 1
 	fi
 	actual_algorithm="$(jq -r '.data.algorithm // empty' <<< "$key_detail")"
 	if [[ "$actual_algorithm" != "$key_algorithm" ||
 		"$(jq -r '.data.key_type // empty' <<< "$key_detail")" != asymmetric ||
 		"$(jq -r '.data.purpose // empty' <<< "$key_detail")" != signing ]]; then
-		msg_error "HSM key '$key_label' must be an asymmetric signing key with algorithm $key_algorithm (found $actual_algorithm)"; return 1
+		msg_error "HSM key '$key_label' must be an asymmetric signing key with algorithm $key_algorithm (found $actual_algorithm)"
+		return 1
 	fi
 
 	default_ttl="${options[default_ttl]-${UCM_SSH_CA_OPTIONS_DEFAULTS[default_ttl]}}"
@@ -680,14 +674,27 @@ ucm_ssh_ca_ensure() {
 	allow_any_principal="${options[allow_any_principal]-${UCM_SSH_CA_OPTIONS_DEFAULTS[allow_any_principal]}}"
 	allow_custom_key_id="${options[allow_custom_key_id]-${UCM_SSH_CA_OPTIONS_DEFAULTS[allow_custom_key_id]}}"
 
-	[[ "$allow_any_principal" == true || "$allow_any_principal" == false ]] || { msg_error "allow_any_principal must be true or false"; return 1; }
-	[[ "$allow_custom_key_id" == true || "$allow_custom_key_id" == false ]] || { msg_error "allow_custom_key_id must be true or false"; return 1; }
+	[[ "$allow_any_principal" == true || "$allow_any_principal" == false ]] || {
+		msg_error "allow_any_principal must be true or false"
+		return 1
+	}
+	[[ "$allow_custom_key_id" == true || "$allow_custom_key_id" == false ]] || {
+		msg_error "allow_custom_key_id must be true or false"
+		return 1
+	}
 	[[ -n "$default_ttl" ]] || { [[ "$ca_type" == host ]] && default_ttl=31536000 || default_ttl=86400; }
 	[[ -n "$max_ttl" ]] || max_ttl=0
-	default_ttl_seconds="$(ucm_ssh_ttl_seconds "$default_ttl")" || { msg_error "Invalid SSH CA default_ttl: $default_ttl"; return 1; }
-	max_ttl_seconds="$(ucm_ssh_ttl_seconds "$max_ttl")" || { msg_error "Invalid SSH CA max_ttl: $max_ttl"; return 1; }
+	default_ttl_seconds="$(ucm_ssh_ttl_seconds "$default_ttl")" || {
+		msg_error "Invalid SSH CA default_ttl: $default_ttl"
+		return 1
+	}
+	max_ttl_seconds="$(ucm_ssh_ttl_seconds "$max_ttl")" || {
+		msg_error "Invalid SSH CA max_ttl: $max_ttl"
+		return 1
+	}
 	if ((max_ttl_seconds > 0 && default_ttl_seconds > max_ttl_seconds)); then
-		msg_error "SSH CA default_ttl exceeds max_ttl for '$description'"; return 1
+		msg_error "SSH CA default_ttl exceeds max_ttl for '$description'"
+		return 1
 	fi
 	if [[ -n "$default_extensions" ]]; then
 		extensions_json="$default_extensions"
@@ -698,30 +705,36 @@ ucm_ssh_ca_ensure() {
 			extensions_json='[]'
 		fi
 	fi
-	if ! jq -e 'type=="array" and all(.[]; .=="permit-pty" or .=="permit-user-rc" or .=="permit-agent-forwarding" or .=="permit-port-forwarding" or .=="permit-X11-forwarding")' <<< "$extensions_json" >/dev/null; then
-		msg_error "default_extensions must be a JSON array of supported OpenSSH extensions"; return 1
+	if ! jq -e 'type=="array" and all(.[]; .=="permit-pty" or .=="permit-user-rc" or .=="permit-agent-forwarding" or .=="permit-port-forwarding" or .=="permit-X11-forwarding")' <<< "$extensions_json" > /dev/null; then
+		msg_error "default_extensions must be a JSON array of supported OpenSSH extensions"
+		return 1
 	fi
 	if [[ "$ca_type" == host && "$(jq 'length' <<< "$extensions_json")" != 0 ]]; then
-		msg_error "Host SSH CAs cannot enable user-certificate extensions"; return 1
+		msg_error "Host SSH CAs cannot enable user-certificate extensions"
+		return 1
 	fi
 	if [[ -n "$allowed_principals" ]]; then
 		if ! principals_json="$(jq -cn --arg p "$allowed_principals" 'if ($p|startswith("[")) then ($p|fromjson) else ($p|split(",")|map(gsub("^\\s+|\\s+$";""))|map(select(length>0))) end')"; then
-			msg_error "allowed_principals must be a comma-separated list or JSON array"; return 1
+			msg_error "allowed_principals must be a comma-separated list or JSON array"
+			return 1
 		fi
 	fi
-	if ! jq -e 'type=="array" and all(.[]; type=="string" and length>0)' <<< "$principals_json" >/dev/null; then
-		msg_error "allowed_principals must contain non-empty strings"; return 1
+	if ! jq -e 'type=="array" and all(.[]; type=="string" and length>0)' <<< "$principals_json" > /dev/null; then
+		msg_error "allowed_principals must contain non-empty strings"
+		return 1
 	fi
 
-	if ! cas="$(ucm_ssh_cas_list "$base_url")" || ! jq -e '.data|type=="array"' <<< "$cas" >/dev/null; then
-		msg_error "Could not list SSH CAs on $base_url"; return 1
+	if ! cas="$(ucm_ssh_cas_list "$base_url")" || ! jq -e '.data|type=="array"' <<< "$cas" > /dev/null; then
+		msg_error "Could not list SSH CAs on $base_url"
+		return 1
 	fi
 	ca_record="$(jq -c --arg descr "$description" 'first(.data[]? | select(.descr==$descr)) // empty' <<< "$cas")"
 	if [[ -n "$ca_record" ]]; then
 		ca_id="$(jq -r '.id // empty' <<< "$ca_record")"
 		if [[ "$(jq -r '.ca_type // empty' <<< "$ca_record")" != "$ca_type" ||
-			"$(jq -r '.hsm_key_id // empty | tostring' <<< "$ca_record")" != "$key_id" ]]; then
-			msg_error "SSH CA '$description' has a different immutable type or HSM key binding"; return 1
+		"$(jq -r '.hsm_key_id // empty | tostring' <<< "$ca_record")" != "$key_id" ]]; then
+			msg_error "SSH CA '$description' has a different immutable type or HSM key binding"
+			return 1
 		fi
 	else
 		payload="$(jq -cn --arg descr "$description" --arg type "$ca_type" --argjson key "$key_id" \
@@ -730,10 +743,14 @@ ucm_ssh_ca_ensure() {
 			--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
 			'{descr:$descr,ca_type:$type,hsm_key_id:$key,default_ttl:$ttl,max_ttl:$max,default_extensions:$ext,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 		if ! response="$(ucm_ssh_ca_create_api "$base_url" "$payload")"; then
-			msg_error "Could not create SSH CA '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"; return 1
+			msg_error "Could not create SSH CA '$description': $(jq -c . <<< "$response" 2> /dev/null || head -c 1024 <<< "$response")"
+			return 1
 		fi
 		ca_id="$(jq -r '.data.id // empty' <<< "$response")"
-		[[ -n "$ca_id" ]] || { msg_error "UCM did not return SSH CA ID for '$description'"; return 1; }
+		[[ -n "$ca_id" ]] || {
+			msg_error "UCM did not return SSH CA ID for '$description'"
+			return 1
+		}
 		msg_ok "Created SSH CA: $description (ID $ca_id)"
 	fi
 
@@ -742,10 +759,12 @@ ucm_ssh_ca_ensure() {
 		--argjson any "$allow_any_principal" --argjson custom "$allow_custom_key_id" \
 		'{default_ttl:$ttl,max_ttl:$max,default_extensions:$ext,allowed_principals:$principals,allow_any_principal:$any,allow_custom_key_id:$custom}')"
 	if ! response="$(ucm_ssh_ca_update_api "$base_url" "$ca_id" "$payload")"; then
-		msg_error "Could not reconcile SSH CA policy for '$description': $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"; return 1
+		msg_error "Could not reconcile SSH CA policy for '$description': $(jq -c . <<< "$response" 2> /dev/null || head -c 1024 <<< "$response")"
+		return 1
 	fi
 	if ! detail="$(ucm_ssh_ca_get "$base_url" "$ca_id")"; then
-		msg_error "Could not verify SSH CA '$description' (ID $ca_id)"; return 1
+		msg_error "Could not verify SSH CA '$description' (ID $ca_id)"
+		return 1
 	fi
 	if ! jq -e --arg type "$ca_type" --argjson key "$key_id" --argjson ttl "$default_ttl_seconds" \
 		--argjson max "$max_ttl_seconds" --argjson ext "$extensions_json" --argjson principals "$principals_json" \
@@ -753,8 +772,9 @@ ucm_ssh_ca_ensure() {
 		.data.ca_type==$type and .data.hsm_key_id==$key and .data.default_ttl==$ttl and .data.max_ttl==$max and
 		.data.default_extensions==$ext and .data.allowed_principals==$principals and
 		.data.allow_any_principal==$any and .data.allow_custom_key_id==$custom
-	' <<< "$detail" >/dev/null; then
-		msg_error "SSH CA '$description' does not match its configured identity and policy"; return 1
+	' <<< "$detail" > /dev/null; then
+		msg_error "SSH CA '$description' does not match its configured identity and policy"
+		return 1
 	fi
 	UCM_SSH_CA_ID="$ca_id"
 	msg_ok "SSH CA reconciled: $description ($ca_type, $actual_algorithm, ID $ca_id)"
@@ -789,7 +809,7 @@ ucm_ca_wait_for_instance() {
 	while ((elapsed < timeout)); do
 		if ucm_ca_find "$base_url" "$common_name" "$ca_type" && [[ -n "$UCM_CA_ID" ]]; then
 			if ca_detail="$(ucm_ca_get "$base_url" "$UCM_CA_ID")" &&
-				jq -e '.data.pending != true and .data.has_private_key == true' <<< "$ca_detail" >/dev/null; then
+				jq -e '.data.pending != true and .data.has_private_key == true' <<< "$ca_detail" > /dev/null; then
 				msg_ok "Issuer CA is ready for signing: $common_name"
 				return 0
 			fi
@@ -820,7 +840,7 @@ ucm_ca_create() {
 		:
 	else
 		request_status=$?
-		msg_error "UCM CA creation request failed: $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+		msg_error "UCM CA creation request failed: $(jq -c . <<< "$response" 2> /dev/null || head -c 1024 <<< "$response")"
 		error_handler "$request_status" "UCM CA creation request failed"
 	fi
 	UCM_CA_ID="$(jq -r '.data.id // empty' <<< "$response")"
@@ -854,7 +874,6 @@ ucm_ca_create_root() {
 	fi
 	msg_ok "Created root CA: $common_name (ID $UCM_CA_ID)"
 }
-
 
 # UCM's external-CSR creation mode generates and retains the key on this
 # instance; the resulting pending CA is reported as type "intermediate".
@@ -901,7 +920,7 @@ ucm_ca_csr_prepare() {
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
 		return
 	fi
-	if ! jq -e '.data.pending == true' <<< "$detail" >/dev/null; then
+	if ! jq -e '.data.pending == true' <<< "$detail" > /dev/null; then
 		msg_ok "$common_name already has its certificate installed"
 		return 0
 	fi
@@ -916,7 +935,10 @@ ucm_ca_csr_prepare() {
 		msg_error "Could not create CSR directory: $UCM_CSR_DIR"
 		return
 	fi
-	(umask 077; printf '%s\n' "$csr" > "$csr_file")
+	(
+		umask 077
+		printf '%s\n' "$csr" > "$csr_file"
+	)
 	if [[ ! -s "$csr_file" ]]; then
 		msg_error "Could not write CA CSR: $csr_file"
 		return
@@ -937,7 +959,7 @@ ucm_ca_verify() {
 		'.data.type == $type and .data.common_name == $cn and .data.has_private_key == true and
 		 .data.uses_hsm == $hsm_backed and
 		 (if $hsm_backed then (.data.hsm_key_id|tostring) == $key_reference else (.data.hsm_key_id == null) end)' \
-		<<< "$detail" >/dev/null || {
+		<<< "$detail" > /dev/null || {
 		msg_error "CA verification did not match the declared key backend for '$common_name' (ID $ca_id)"
 		return
 	}
@@ -967,7 +989,7 @@ ucm_ca_publication_matches() {
 		(($desired_urls | length) == 0 or
 		 ((.data[$urls_field] // (if .data[$url_field] then [.data[$url_field]] else [] end))
 		  == $desired_urls))
-	' <<< "$detail" >/dev/null
+	' <<< "$detail" > /dev/null
 }
 
 ucm_ca_cdp_configure() {
@@ -981,7 +1003,7 @@ ucm_ca_cdp_configure() {
 	fi
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{cdp_enabled:true} + (if ($urls|length) == 0 then {} else {cdp_urls:$urls} end)')"
-	ucm_ca_update_api "$base_url" "$ca_id" "$payload" >/dev/null
+	ucm_ca_update_api "$base_url" "$ca_id" "$payload" > /dev/null
 }
 
 ucm_ca_crl_configure() {
@@ -1001,25 +1023,25 @@ ucm_ca_crl_configure() {
 	current_delta_interval="$(jq -r '.data.delta_crl_interval // 4' <<< "$detail")"
 
 	if [[ "$current_validity" != "$validity_days" ||
-	      "$current_interval" != "$publish_interval_hours" ||
-	      ( -n "$digest" && "$current_digest" != "$digest" ) ]]; then
+		"$current_interval" != "$publish_interval_hours" ||
+		(-n "$digest" && "$current_digest" != "$digest") ]]; then
 		payload="$(jq -cn --argjson validity "$validity_days" \
 			--argjson interval "$publish_interval_hours" --arg digest "$digest" \
 			'{validity_days:$validity,publish_interval_hours:$interval} +
 			 (if $digest == "" then {} else {digest:$digest} end)')"
-		if ! ucm_crl_config_set "$base_url" "$ca_id" "$payload" >/dev/null; then return; fi
+		if ! ucm_crl_config_set "$base_url" "$ca_id" "$payload" > /dev/null; then return; fi
 	fi
 
 	# UCM exposes Auto-Regen as cdp_enabled on the CA detail.
 	if [[ "$(jq -r '.data.cdp_enabled // false' <<< "$detail")" != true ]]; then
-		if ! ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}' >/dev/null; then return; fi
+		if ! ucm_crl_auto_regen_set "$base_url" "$ca_id" '{"enabled":true}' > /dev/null; then return; fi
 	fi
 
 	if [[ "$current_delta_enabled" != "$delta_enabled" ||
-	      "$current_delta_interval" != "$delta_interval" ]]; then
+		"$current_delta_interval" != "$delta_interval" ]]; then
 		payload="$(jq -cn --argjson enabled "$delta_enabled" --argjson interval "$delta_interval" \
 			'{enabled:$enabled,interval:$interval}')"
-		ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload" >/dev/null
+		ucm_crl_delta_config_set "$base_url" "$ca_id" "$payload" > /dev/null
 	fi
 }
 
@@ -1037,8 +1059,8 @@ ucm_ca_crl_publish() {
 	if [[ -z "$record" ]] || jq -e '
 		def due: . != null and (try (fromdateiso8601 <= now) catch false);
 		(.next_update | due) or (.next_publish | due)
-	' <<< "$record" >/dev/null; then
-		if ! ucm_crl_regenerate "$base_url" "$ca_id" >/dev/null; then return; fi
+	' <<< "$record" > /dev/null; then
+		if ! ucm_crl_regenerate "$base_url" "$ca_id" > /dev/null; then return; fi
 		if ! crls="$(ucm_crls_list "$base_url")"; then return; fi
 		record="$(jq -c --arg ca_id "$ca_id" \
 			'first(.data[]? | select((.ca_id | tostring) == $ca_id)) // empty' <<< "$crls")"
@@ -1047,7 +1069,7 @@ ucm_ca_crl_publish() {
 	if [[ "$delta_enabled" == true ]]; then
 		delta="$(jq -c '.delta_crl // empty' <<< "$record")"
 		if [[ -z "$delta" ]]; then
-			ucm_crl_delta_regenerate "$base_url" "$ca_id" >/dev/null
+			ucm_crl_delta_regenerate "$base_url" "$ca_id" > /dev/null
 		fi
 	fi
 }
@@ -1063,7 +1085,7 @@ ucm_ca_ocsp_configure() {
 	fi
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{ocsp_enabled:true} + (if ($urls|length) == 0 then {} else {ocsp_urls:$urls} end)')"
-	ucm_ca_update_api "$base_url" "$ca_id" "$payload" >/dev/null
+	ucm_ca_update_api "$base_url" "$ca_id" "$payload" > /dev/null
 }
 
 ucm_ca_ocsp_delegator_assign() {
@@ -1089,7 +1111,7 @@ ucm_ca_aia_configure() {
 	fi
 	payload="$(jq -cn --argjson urls "$urls_json" \
 		'{aia_ca_issuers_enabled:true} + (if ($urls|length) == 0 then {} else {aia_ca_issuers_urls:$urls} end)')"
-	ucm_ca_update_api "$base_url" "$ca_id" "$payload" >/dev/null
+	ucm_ca_update_api "$base_url" "$ca_id" "$payload" > /dev/null
 }
 # Enable named protocol URLs on a CA. UCM makes this opt-in irreversible.
 ucm_ca_named_urls_ensure() {
@@ -1103,7 +1125,7 @@ ucm_ca_named_urls_ensure() {
 	[[ -n "$slug" ]] && return 0
 
 	if ! response="$(ucm_ca_update_api "$base_url" "$ca_id" '{"namedUrls":true}')"; then
-		msg_error "Failed to enable named URLs for CA ID $ca_id: $(jq -c . <<< "$response" 2>/dev/null || head -c 512 <<< "$response")"
+		msg_error "Failed to enable named URLs for CA ID $ca_id: $(jq -c . <<< "$response" 2> /dev/null || head -c 512 <<< "$response")"
 		return 1
 	fi
 
@@ -1239,7 +1261,7 @@ ucm_ca_ocsp_delegator_ensure() {
 			certificate_id="$(jq -r '.data.id // empty' <<< "$response")"
 		else
 			local request_status=$?
-			msg_error "UCM rejected OCSP responder certificate '$common_name' (HTTP response): $(jq -c . <<< "$response" 2>/dev/null || head -c 1024 <<< "$response")"
+			msg_error "UCM rejected OCSP responder certificate '$common_name' (HTTP response): $(jq -c . <<< "$response" 2> /dev/null || head -c 1024 <<< "$response")"
 			return "$request_status"
 		fi
 		msg_ok "Created OCSP signing certificate: $common_name (ID $certificate_id)"
@@ -1300,7 +1322,7 @@ ucm_ca_external_issue() {
 	if ! subject_detail="$(ucm_ca_get "$subject_url" "$subject_id")"; then
 		return
 	fi
-	if ! jq -e '.data.pending == true' <<< "$subject_detail" >/dev/null; then
+	if ! jq -e '.data.pending == true' <<< "$subject_detail" > /dev/null; then
 		msg_ok "Intermediate CA certificate is already installed: $common_name"
 		return 0
 	fi
@@ -1335,7 +1357,7 @@ ucm_ca_external_issue() {
 	if ! signed="$(ucm_csr_sign "$issuer_url" "$csr_id" "$issuer_id" "$validity_days" "" intermediate_ca)"; then
 		return
 	fi
-	if jq -e '.data.approval_required == true' <<< "$signed" >/dev/null; then
+	if jq -e '.data.approval_required == true' <<< "$signed" > /dev/null; then
 		msg_ok "Intermediate CA signing request submitted; awaiting approval: $common_name"
 		return 0
 	fi
@@ -1384,18 +1406,30 @@ ucm_ca_cross_sign() {
 		return
 	fi
 	if ! ucm_ca_wait_for_instance "$issuer_url" "$issuer_name" root; then return; fi
-	if ! ucm_ca_import "$issuer_url" "$certificate" >/dev/null; then return; fi
+	if ! ucm_ca_import "$issuer_url" "$certificate" > /dev/null; then return; fi
 	issuer_subject_id="$UCM_CA_ID"
-	if [[ -z "$issuer_subject_id" ]]; then msg_error "Could not import the intermediate certificate on $issuer_url"; return; fi
+	if [[ -z "$issuer_subject_id" ]]; then
+		msg_error "Could not import the intermediate certificate on $issuer_url"
+		return
+	fi
 	if ! ucm_ca_find "$issuer_url" "$issuer_name" root; then return; fi
 	issuer_id="$UCM_CA_ID"
-	if [[ -z "$issuer_id" ]]; then msg_error "Cross-signing root was not found on $issuer_url: $issuer_name"; return; fi
+	if [[ -z "$issuer_id" ]]; then
+		msg_error "Cross-signing root was not found on $issuer_url: $issuer_name"
+		return
+	fi
 	payload="$(jq -cn --argjson subject_ca_id "$issuer_subject_id" --argjson validity_days "$validity_days" '{subject_ca_id:$subject_ca_id,validity_days:$validity_days}')"
 	if ! cross_sign="$(ucm_ca_cross_sign_api "$issuer_url" "$issuer_id" "$payload")"; then return; fi
 	cross_id="$(jq -r '.data.id // empty' <<< "$cross_sign")"
-	if [[ -z "$cross_id" ]]; then msg_error "UCM did not return the cross-certificate ID for $issuer_name"; return; fi
+	if [[ -z "$cross_id" ]]; then
+		msg_error "UCM did not return the cross-certificate ID for $issuer_name"
+		return
+	fi
 	if ! cross_certificate="$(ucm_ca_cross_certificate_export "$issuer_url" "$issuer_subject_id" "$cross_id" pem)"; then return; fi
-	if [[ "$cross_certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then msg_error "UCM did not return the exported cross-certificate for $issuer_name"; return; fi
+	if [[ "$cross_certificate" != *"-----BEGIN CERTIFICATE-----"* ]]; then
+		msg_error "UCM did not return the exported cross-certificate for $issuer_name"
+		return
+	fi
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
 	if ! ucm_ca_attach_cross_certificate "$subject_url" "$subject_id" "$cross_certificate" false; then
 		return
@@ -1439,7 +1473,7 @@ ucm_ca_cross_sign_between_instances_ensure() {
 	fi
 	if ! ucm_instance_prepare "$subject_url"; then return; fi
 	if ! cross_certs="$(ucm_ca_cross_certificates_list "$subject_url" "$subject_id")"; then return; fi
-	if jq -e --arg refid "$issuer_refid" 		'.data[]? | select(.issuer_caref == $refid and .revoked != true and .expired != true and .not_yet_valid != true)' 		<<< "$cross_certs" >/dev/null; then
+	if jq -e --arg refid "$issuer_refid" '.data[]? | select(.issuer_caref == $refid and .revoked != true and .expired != true and .not_yet_valid != true)' <<< "$cross_certs" > /dev/null; then
 		msg_ok "Cross-certificate already attached for $common_name, signed by $issuer_name"
 		return 0
 	fi
@@ -1447,11 +1481,11 @@ ucm_ca_cross_sign_between_instances_ensure() {
 }
 
 # Ensure-named publication entry points used by application configuration.
-ucm_ca_cdp_ensure()       { ucm_ca_cdp_configure "$@"; }
-ucm_ca_crl_ensure()       { ucm_ca_crl_configure "$@"; }
+ucm_ca_cdp_ensure() { ucm_ca_cdp_configure "$@"; }
+ucm_ca_crl_ensure() { ucm_ca_crl_configure "$@"; }
 ucm_ca_crl_publish_ensure() { ucm_ca_crl_publish "$@"; }
-ucm_ca_ocsp_ensure()      { ucm_ca_ocsp_configure "$@"; }
-ucm_ca_aia_ensure()       { ucm_ca_aia_configure "$@"; }
+ucm_ca_ocsp_ensure() { ucm_ca_ocsp_configure "$@"; }
+ucm_ca_aia_ensure() { ucm_ca_aia_configure "$@"; }
 ucm_ca_csr_prepare_ensure() { ucm_ca_csr_prepare "$@"; }
 ucm_ca_external_issue_ensure() { ucm_ca_external_issue "$@"; }
 
@@ -1465,7 +1499,7 @@ ucm_ca_hsm_key_attach_ensure() {
 	if ! detail="$(ucm_ca_get "$base_url" "$ca_id")"; then
 		return
 	fi
-	if jq -e '.data.has_private_key == true' <<< "$detail" >/dev/null; then
+	if jq -e '.data.has_private_key == true' <<< "$detail" > /dev/null; then
 		msg_ok "CA already has its signing key attached (ID $ca_id)"
 		return 0
 	fi
@@ -1565,7 +1599,7 @@ ucm_ca_cross_sign_ensure() {
 	if ! subject_detail="$(ucm_ca_get "$base_url" "$subject_id")"; then
 		return
 	fi
-	if jq -e '.data.pending == true' <<< "$subject_detail" >/dev/null; then
+	if jq -e '.data.pending == true' <<< "$subject_detail" > /dev/null; then
 		msg_error "Cannot cross-sign an intermediate CA before its original certificate is installed: $subject_name"
 		return
 	fi
