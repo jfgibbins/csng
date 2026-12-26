@@ -25,10 +25,10 @@ csng_pki_guest_exec_output() {
 
 	case "$target_type" in
 		ct)
-			printf '%s\\n' "$script" | pct exec "$target_id" -- sh -s
+			printf '%s\n' "$script" | pct exec "$target_id" -- sh -s
 			;;
 		vm)
-			result="$(printf '%s\\n' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- sh -s)"
+			result="$(printf '%s\n' "$script" | qm guest exec "$target_id" --pass-stdin --timeout 120 -- sh -s)"
 			jq -er 'select(.exitcode == 0) | ."out-data" // empty' <<< "$result"
 			;;
 		*)
@@ -137,9 +137,9 @@ touch "\$file"
 tmp="\$file.csng.\$\$"
 awk -v begin="\$begin" -v end="\$end" '\$0 == begin { skip=1; next } skip && \$0 == end { skip=0; next } !skip' "\$file" > "\$tmp"
 {
-	printf '%s\\n' "\$begin"
+	printf '%s\n' "\$begin"
 	printf '%s' '$encoded_host_keys' | base64 -d
-	printf '%s\\n' "\$end"
+	printf '%s\n' "\$end"
 } >> "\$tmp"
 mv "\$tmp" "\$file"
 chmod 0644 "\$file"
