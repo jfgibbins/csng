@@ -27,7 +27,7 @@ csng_pki_guest_setup() {
 	local hostname="${config[hostname]}" principals="${config[principals]:-${config[hostname]}}"
 	local base_url="${config[ucm_url]:-$CSNG_PKI_UCM_URL}"
 	local HTTP_TLS_MODE=insecure
-	local cas latest_host_ca latest_user_ca host_ca_id host_refid user_ca_id user_refid
+	local cas latest_host_ca latest_user_ca latest_host_ca_id host_refid user_ca_id user_refid
 	local host_setup_script user_trust_script host_trust_script
 	local host_agent_command user_agent_command payload response token
 	local host_keys user_keys encoded_host_keys encoded_user_keys
