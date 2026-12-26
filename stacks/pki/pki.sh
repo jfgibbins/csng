@@ -14,7 +14,7 @@ HTTP_TLS_MODE=insecure
 UCM_CA_WAIT_TIMEOUT=300
 UCM_CA_WAIT_INTERVAL=10
 
-pki_configure_ucm01() {
+pki_configure_ca_ucm01() {
 	local UCM_URL="https://ucm01.greywolfe.gw"
 	local ca_id
 
@@ -65,7 +65,7 @@ pki_configure_ucm01() {
 	msg_ok "UCM01 PKI configuration completed"
 }
 
-pki_configure_ucm02() {
+pki_configure_ca_ucm02() {
 	local UCM_URL="https://ucm02.greywolfe.gw"
 	local ca_id
 
@@ -175,8 +175,8 @@ if [[ "$var_stack_deploy" == "true" ]]; then
 	"${CSNG_ROOT}/deploy" ucm01 ucm02
 fi
 
-pki_configure_ucm01
+pki_configure_ca_ucm01
 
-pki_configure_ucm02
+pki_configure_ca_ucm02
 
 msg_ok "Greywolfe PKI stack deployment completed"
