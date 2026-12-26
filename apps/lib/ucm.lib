@@ -608,7 +608,8 @@ ucm_ssh_ttl_seconds() {
 }
 
 # Ensure an SSH CA backed by an existing HSM key.
-# Config fields: description, type (user|host), HSM key label.
+# CA fields: description and HSM key label.
+# Options: type, key_algorithm, TTLs, default extensions, principals and key-ID policy.
 # SSH CAs are independent of the X.509 CA hierarchy.
 ucm_ssh_ca_ensure() {
 	local base_url="$1" config_name="$2" options_name="${3:-UCM_SSH_CA_OPTIONS}"
