@@ -27,10 +27,11 @@ csng_pki_guest_setup() {
 	local hostname="${config[hostname]}" principals="${config[principals]:-${config[hostname]}}"
 	local base_url="${config[ucm_url]:-$CSNG_PKI_UCM_URL}"
 	local HTTP_TLS_MODE=insecure
-	local cas host_ca_id host_refid user_ca_id user_refid
-	local host_public_key host_trust_script user_trust_script host_setup_script
-	local user_agent_command host_agent_command payload response token
-	local quoted_url quoted_token quoted_principal
+	local cas latest_host_ca latest_user_ca host_ca_id host_refid user_ca_id user_refid
+	local host_setup_script user_trust_script host_trust_script
+	local host_agent_command user_agent_command payload response token
+	local host_keys user_keys encoded_host_keys encoded_user_keys
+	local quoted_url quoted_token quoted_principal principal
 	local -a principal_list=()
 
 	source "${CSNG_APP_LIB_DIR}/http.lib"
@@ -41,82 +42,125 @@ csng_pki_guest_setup() {
 	[[ -n "$target_id" && -n "$hostname" ]] || return 0
 
 	if ! ucm_api_login "$base_url" "$CSNG_ADMIN_USERNAME" "$CSNG_ADMIN_LONG_PASSWORD"; then
-		msg_info "PKI enrollment skipped for $hostname: UCM is not available."
+		msg_info "PKI setup skipped for $hostname: UCM is not available."
 		return 0
 	fi
 	if ! cas="$(ucm_ssh_cas_list "$base_url")"; then
-		msg_info "PKI enrollment skipped for $hostname: SSH CAs are not available."
+		msg_info "PKI setup skipped for $hostname: SSH CAs are not available."
 		return 0
 	fi
 
-	host_ca_id="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .id' <<< "$cas" | head -n1)"
-	host_refid="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .refid' <<< "$cas" | head -n1)"
-	user_ca_id="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA U1" and .ca_type == "user") | .id' <<< "$cas" | head -n1)"
-	user_refid="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA U1" and .ca_type == "user") | .refid' <<< "$cas" | head -n1)"
-	if [[ -z "$host_ca_id" || -z "$host_refid" || -z "$user_ca_id" || -z "$user_refid" ]]; then
-		msg_info "PKI enrollment skipped for $hostname: H1 or U1 has not been created."
-		return 0
+	# UCM returns every SSH CA ordered newest first; sort explicitly by creation
+	# time and ID so agent selection does not depend on response array position.
+	latest_host_ca="$(jq -c '
+		[.data[]? | select(.ca_type == "host")]
+		| sort_by(.created_at, .id) | reverse | .[0] // empty
+	' <<< "$cas")"
+	latest_user_ca="$(jq -c '
+		[.data[]? | select(.ca_type == "user")]
+		| sort_by(.created_at, .id) | reverse | .[0] // empty
+	' <<< "$cas")"
+
+	# Install trust for every CA of each type. UCM's user setup script configures
+	# TrustedUserCAKeys; its single-key file is replaced below with the full set.
+	if [[ -n "$latest_user_ca" ]]; then
+		user_ca_id="$(jq -r '.id' <<< "$latest_user_ca")"
+		user_refid="$(jq -r '.refid' <<< "$latest_user_ca")"
+		user_keys="$(jq -r '.data[]? | select(.ca_type == "user") | .public_key' <<< "$cas")"
+		if user_trust_script="$(ucm_api_get "$base_url" "/ssh/cas/$user_ca_id/setup-script?type=user")"; then
+			if csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script"; then
+				encoded_user_keys="$(printf '%s\n' "$user_keys" | base64 -w0)"
+				csng_pki_guest_exec "$target_type" "$target_id" "$(cat <<EOF
+#!/bin/sh
+set -eu
+printf '%s' '$encoded_user_keys' | base64 -d > /etc/ssh/ssh_ca_keys/user_ca.pub
+chmod 0644 /etc/ssh/ssh_ca_keys/user_ca.pub
+if command -v systemctl >/dev/null 2>&1; then
+	if systemctl list-unit-files sshd.service >/dev/null 2>&1; then systemctl reload sshd; else systemctl reload ssh; fi
+elif command -v service >/dev/null 2>&1; then
+	service sshd reload
+fi
+EOF
+)"
+			else
+				msg_warn "Could not install user CA trust setup in $hostname."
+			fi
+		else
+			msg_warn "Could not retrieve user CA trust setup for $hostname."
+		fi
+
+		user_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 '${base_url%/}/ssh/setup/$user_refid/agent' | sh -s"
+		if ! csng_pki_guest_exec "$target_type" "$target_id" "$user_agent_command"; then
+			msg_warn "Could not install the latest user CA revocation agent in $hostname."
+		fi
+	else
+		msg_info "No user SSH CA is available for $hostname; user CA trust and revocation setup skipped."
 	fi
 
-	host_public_key="$(jq -r '.data[]? | select(.descr == "Greywolfe SSH CA H1" and .ca_type == "host") | .public_key' <<< "$cas" | head -n1)"
-	host_trust_script="$(cat <<'EOF'
+	# Host CA public keys are client-side @cert-authority trust entries. The
+	# latest host CA's UCM setup script separately configures this guest as a
+	# host-certificate server.
+	host_keys="$(jq -r --arg patterns "$CSNG_PKI_HOST_PATTERNS" '
+		.data[]? | select(.ca_type == "host")
+		| "@cert-authority " + $patterns + " " + .public_key
+	' <<< "$cas")"
+	if [[ -n "$host_keys" ]]; then
+		encoded_host_keys="$(printf '%s\n' "$host_keys" | base64 -w0)"
+		host_trust_script="$(cat <<EOF
 #!/bin/sh
 set -eu
 file=/etc/ssh/ssh_known_hosts
-begin="# BEGIN CSNG PKI HOST CA"
-end="# END CSNG PKI HOST CA"
+begin="# BEGIN CSNG PKI HOST CAs"
+end="# END CSNG PKI HOST CAs"
 mkdir -p /etc/ssh
 touch "$file"
 tmp="$file.csng.$$"
-awk -v begin="$begin" -v end="$end" '$0 == begin { skip=1; next } skip && $0 == end { skip=0; next } !skip' "$file" > "$tmp"
-printf '%s\n%s\n%s\n' "$begin" '@cert-authority __PATTERNS__ __PUBLIC_KEY__' "$end" >> "$tmp"
+awk -v begin="$begin" -v end="$end" '\$0 == begin { skip=1; next } skip && \$0 == end { skip=0; next } !skip' "$file" > "$tmp"
+{
+	printf '%s\\n' "$begin"
+	printf '%s' '$encoded_host_keys' | base64 -d
+	printf '%s\\n' "$end"
+} >> "$tmp"
 mv "$tmp" "$file"
 chmod 0644 "$file"
 EOF
 )"
-	host_trust_script="${host_trust_script//__PATTERNS__/$CSNG_PKI_HOST_PATTERNS}"
-	host_trust_script="${host_trust_script//__PUBLIC_KEY__/$host_public_key}"
-	if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_trust_script"; then
-		msg_warn "Could not install H1 host-key trust in $hostname."
-	fi
+		if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_trust_script"; then
+			msg_warn "Could not install trust for all host CAs in $hostname."
+		fi
 
-	if ! host_setup_script="$(ucm_api_get "$base_url" "/ssh/cas/$host_ca_id/setup-script?type=host&hostname=$hostname")"; then
-		msg_warn "Could not retrieve H1 SSH server setup for $hostname."
-	elif ! csng_pki_guest_exec "$target_type" "$target_id" "$host_setup_script"; then
-		msg_warn "Could not configure H1 host-certificate settings in $hostname."
-	fi
+		latest_host_ca_id="$(jq -r '.id' <<< "$latest_host_ca")"
+		host_refid="$(jq -r '.refid' <<< "$latest_host_ca")"
+		if host_setup_script="$(ucm_api_get "$base_url" "/ssh/cas/$latest_host_ca_id/setup-script?type=host&hostname=$hostname")"; then
+			if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_setup_script"; then
+				msg_warn "Could not configure the latest host CA certificate settings in $hostname."
+			fi
+		else
+			msg_warn "Could not retrieve the latest host CA setup for $hostname."
+		fi
 
-	if ! user_trust_script="$(ucm_api_get "$base_url" "/ssh/cas/$user_ca_id/setup-script?type=user")"; then
-		msg_warn "Could not retrieve U1 trust setup for $hostname."
-	elif ! csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script"; then
-		msg_warn "Could not install U1 trust in $hostname."
-	fi
-
-	user_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 '${base_url%/}/ssh/setup/$user_refid/agent' | sh -s"
-	if ! csng_pki_guest_exec "$target_type" "$target_id" "$user_agent_command"; then
-		msg_warn "Could not install U1 revocation agent in $hostname."
-	fi
-
-	IFS=, read -r -a principal_list <<< "$principals"
-	payload="$(jq -cn --argjson ca_id "$host_ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principal_list[@]}")"
-	if ! response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"; then
-		msg_warn "Could not create H1 enrollment token for $hostname."
-		return 0
-	fi
-	token="$(jq -r '.data.token // empty' <<< "$response")"
-	if [[ -z "$token" ]]; then
-		msg_warn "UCM did not return an H1 enrollment token for $hostname."
-		return 0
-	fi
-
-	printf -v quoted_url '%q' "${base_url%/}/ssh/setup/$host_refid/agent"
-	printf -v quoted_token '%q' "$token"
-	host_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 $quoted_url | UCM_ENROLL_TOKEN=$quoted_token sh -s --"
-	for principal in "${principal_list[@]}"; do
-		printf -v quoted_principal '%q' "$principal"
-		host_agent_command+=" --principal $quoted_principal"
-	done
-	if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_command"; then
-		msg_warn "Could not enroll H1 host certificate for $hostname."
+		IFS=, read -r -a principal_list <<< "$principals"
+		payload="$(jq -cn --argjson ca_id "$latest_host_ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principal_list[@]}")"
+		if response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"; then
+			token="$(jq -r '.data.token // empty' <<< "$response")"
+			if [[ -n "$token" ]]; then
+				printf -v quoted_url '%q' "${base_url%/}/ssh/setup/$host_refid/agent"
+				printf -v quoted_token '%q' "$token"
+				host_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 $quoted_url | UCM_ENROLL_TOKEN=$quoted_token sh -s --"
+				for principal in "${principal_list[@]}"; do
+					printf -v quoted_principal '%q' "$principal"
+					host_agent_command+=" --principal $quoted_principal"
+				done
+				if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_agent_command"; then
+					msg_warn "Could not enroll the host certificate from the latest host CA for $hostname."
+				fi
+			else
+				msg_warn "UCM did not return a host enrollment token for $hostname."
+			fi
+		else
+			msg_warn "Could not create a host enrollment token for $hostname."
+		fi
+	else
+		msg_info "No host SSH CA is available for $hostname; host CA trust and enrollment skipped."
 	fi
 }
