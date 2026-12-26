@@ -226,7 +226,7 @@ pki_publish_root_certificates() {
 	cert_dir="$(mktemp -d)"
 
 	# UCM publishes these certificates anonymously at /ca/<CA ID>.cer.
-	for root in "${roots[@]}}"; do
+	for root in "${roots[@]}"; do
 		IFS=: read -r ca_id cert_name <<< "$root"
 		if ! curl -fsS "http://ucm01.greywolfe.gw/ca/$ca_id.cer" -o "$cert_dir/$cert_name" ||
 			! grep -q -- "-----BEGIN CERTIFICATE-----" "$cert_dir/$cert_name"; then
