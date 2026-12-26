@@ -32,18 +32,27 @@ csng_pki_install_user_cas() {
 
 csng_pki_install_host_cas() {
 	local base_url="${1:-$CSNG_PKI_UCM_URL}" cas entries
+	local begin="# BEGIN CSNG PKI HOST CAs" end="# END CSNG PKI HOST CAs"
+	local temp="${CSNG_PKI_HOST_CA_FILE}.csng.$"
 
 	ucm_instance_prepare "$base_url"
 	cas="$(ucm_ssh_cas_list "$base_url")"
 	entries="$(jq -r --arg patterns "$CSNG_PKI_HOST_PATTERNS" \
 		'.data[]? | select(.ca_type == "host") | "@cert-authority " + $patterns + " " + (.public_key | split(" ")[:2] | join(" "))' <<< "$cas")"
-	printf '%s\n' "$entries" > "$CSNG_PKI_HOST_CA_FILE"
+	touch "$CSNG_PKI_HOST_CA_FILE"
+	{
+		awk -v begin="$begin" -v end="$end" \
+			'$0 == begin { skip=1; next } skip && $0 == end { skip=0; next } !skip' \
+			"$CSNG_PKI_HOST_CA_FILE"
+		printf '%s\n' "$begin" "$entries" "$end"
+	} > "$temp"
+	mv "$temp" "$CSNG_PKI_HOST_CA_FILE"
 	chmod 0644 "$CSNG_PKI_HOST_CA_FILE"
 }
 
 csng_pki_host_enroll() {
 	local base_url="${1:-$CSNG_PKI_UCM_URL}"
-	shift
+	if (($#)); then shift; fi
 	local principals=("$@") cas ca_id payload response token refid
 
 	if (("${#principals[@]}" == 0)); then
