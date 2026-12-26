@@ -114,6 +114,15 @@ ucm_api_post() {
 		-H 'Content-Type: application/json' --data "$payload"
 }
 
+# Replay-safe HSM operations use the retrying transport. Key creation/deletion
+# deliberately remain single-shot because a lost response can hide a completed mutation.
+ucm_api_post_retry() {
+	local base_url="$1" path="$2" payload="$3"
+	http_session_request_retry POST "${base_url%/}${UCM_API_PREFIX}${path}" "$base_url" \
+		-H "X-CSRF-Token: ${UCM_CSRF_TOKENS[$base_url]:-}" \
+		-H 'Content-Type: application/json' --data "$payload"
+}
+
 # Generic authenticated API transport. Cookie and CSRF state are selected by target URL.
 ucm_api_request() {
 	local method="$1" base_url="$2" path="$3" payload="${4:-}"
@@ -137,8 +146,8 @@ ucm_hsm_provider_get()         { ucm_api_get "$1" "/hsm/providers/$2"; }
 ucm_hsm_provider_create()      { ucm_api_post "$1" "/hsm/providers" "$2"; }
 ucm_hsm_provider_update()      { ucm_api_put "$1" "/hsm/providers/$2" "$3"; }
 ucm_hsm_provider_delete()      { ucm_api_delete "$1" "/hsm/providers/$2"; }
-ucm_hsm_provider_test()        { ucm_api_post "$1" "/hsm/providers/$2/test" "$3"; }
-ucm_hsm_provider_sync()        { ucm_api_post "$1" "/hsm/providers/$2/sync" "$3"; }
+ucm_hsm_provider_test()        { ucm_api_post_retry "$1" "/hsm/providers/$2/test" "$3"; }
+ucm_hsm_provider_sync()        { ucm_api_post_retry "$1" "/hsm/providers/$2/sync" "$3"; }
 ucm_hsm_provider_types()       { ucm_api_get "$1" "/hsm/provider-types"; }
 ucm_hsm_dependencies_get()     { ucm_api_get "$1" "/hsm/dependencies"; }
 ucm_hsm_dependencies_install() { ucm_api_post "$1" "/hsm/dependencies/install" "$2"; }
@@ -149,7 +158,7 @@ ucm_hsm_key_get()         { ucm_api_get "$1" "/hsm/keys/$2"; }
 ucm_hsm_key_create_api()  { ucm_api_post "$1" "/hsm/providers/$2/keys" "$3"; }
 ucm_hsm_key_delete_api()  { ucm_api_delete "$1" "/hsm/keys/$2"; }
 ucm_hsm_key_public()      { ucm_api_get "$1" "/hsm/keys/$2/public"; }
-ucm_hsm_key_sign()        { ucm_api_post "$1" "/hsm/keys/$2/sign" "$3"; }
+ucm_hsm_key_sign()        { ucm_api_post_retry "$1" "/hsm/keys/$2/sign" "$3"; }
 
 # SSH Certificate Authority API operations.
 ucm_ssh_cas_list()       { ucm_api_get "$1" "/ssh/cas"; }
