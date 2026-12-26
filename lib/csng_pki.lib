@@ -87,14 +87,30 @@ csng_pki_guest_setup() {
 		user_ca_id="$(jq -r '.id' <<< "$latest_user_ca")"
 		user_refid="$(jq -r '.refid' <<< "$latest_user_ca")"
 		user_keys="$(jq -r '.data[]? | select(.ca_type == "user") | .public_key' <<< "$cas")"
-		if user_trust_script="$(ucm_api_get "$base_url" "/ssh/cas/$user_ca_id/setup-script?type=user")"; then
-			if csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script"; then
-				encoded_user_keys="$(printf '%s\n' "$user_keys" | base64 -w0)"
-				csng_pki_guest_exec "$target_type" "$target_id" "$(cat <<EOF
+		# Configure native OpenSSH CA trust directly. Do not execute UCM's
+		# generated user setup script: it enables AuthorizedPrincipalsFile and
+		# creates per-account authorization files, which are not part of this
+		# centralized CA-trust model.
+		encoded_user_keys="$(printf '%s\n' "$user_keys" | base64 -w0)"
+		user_trust_script="$(cat <<EOF
 #!/bin/sh
 set -eu
+install -d -m 0755 /etc/ssh/ssh_ca_keys
 printf '%s' '$encoded_user_keys' | base64 -d > /etc/ssh/ssh_ca_keys/user_ca.pub
 chmod 0644 /etc/ssh/ssh_ca_keys/user_ca.pub
+
+# Remove the optional per-user authorization layer wherever it was installed.
+sed -i '/^[[:space:]]*AuthorizedPrincipalsFile[[:space:]]/d' /etc/ssh/sshd_config
+for file in /etc/ssh/sshd_config.d/*.conf; do
+	[ -f "\$file" ] || continue
+	sed -i '/^[[:space:]]*AuthorizedPrincipalsFile[[:space:]]/d' "\$file"
+done
+
+# Keep only the CA trust directive managed by CSNG.
+sed -i '/^[[:space:]]*TrustedUserCAKeys[[:space:]]/d' /etc/ssh/sshd_config
+printf '%s\\n' 'TrustedUserCAKeys /etc/ssh/ssh_ca_keys/user_ca.pub' >> /etc/ssh/sshd_config
+
+sshd -t
 if command -v systemctl >/dev/null 2>&1; then
 	if systemctl list-unit-files sshd.service >/dev/null 2>&1; then systemctl reload sshd; else systemctl reload ssh; fi
 elif command -v service >/dev/null 2>&1; then
@@ -102,11 +118,8 @@ elif command -v service >/dev/null 2>&1; then
 fi
 EOF
 )"
-			else
-				msg_warn "Could not install user CA trust setup in $hostname."
-			fi
-		else
-			msg_warn "Could not retrieve user CA trust setup for $hostname."
+		if ! csng_pki_guest_exec "$target_type" "$target_id" "$user_trust_script"; then
+			msg_warn "Could not install user CA trust setup in $hostname."
 		fi
 
 		user_agent_command="curl -kfsSL --connect-timeout 5 --max-time 30 '${base_url%/}/ssh/setup/$user_refid/agent' | sh -s"
