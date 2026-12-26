@@ -225,10 +225,10 @@ pki_publish_root_certificates() {
 	msg_info "Publishing Greywolfe root certificates to PKI infrastructure"
 	cert_dir="$(mktemp -d)"
 
-	# UCM publishes these certificates anonymously at /ca/<CA ID>.cer.
+	# UCM publishes PEM-encoded certificates anonymously at /ca/<CA ID>.pem.
 	for root in "${roots[@]}"; do
 		IFS=: read -r ca_id cert_name <<< "$root"
-		if ! curl -fsS "http://ucm01.greywolfe.gw/ca/$ca_id.cer" -o "$cert_dir/$cert_name" ||
+		if ! curl -fsS "http://ucm01.greywolfe.gw/ca/$ca_id.pem" -o "$cert_dir/$cert_name" ||
 			! grep -q -- "-----BEGIN CERTIFICATE-----" "$cert_dir/$cert_name"; then
 			rm -rf "$cert_dir"
 			msg_error "Could not download public root certificate: $cert_name"
