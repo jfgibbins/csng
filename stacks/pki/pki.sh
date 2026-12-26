@@ -181,8 +181,6 @@ pki_configure_ca_ucm02() {
 	msg_info "UCM02: reconcile HTTPS certificate"
 	ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM02
 	msg_ok "UCM02: HTTPS certificate reconciled"
-	pki_configure_ssh_host_ca "$UCM_URL"
-	pki_configure_ssh_user_ca "$UCM_URL"
 
 	msg_ok "UCM02 PKI configuration completed"
 }
@@ -203,5 +201,9 @@ fi
 pki_configure_ca_ucm01
 
 pki_configure_ca_ucm02
+
+pki_configure_ssh_host_ca
+
+pki_configure_ssh_user_ca
 
 msg_ok "Greywolfe PKI stack deployment completed"
