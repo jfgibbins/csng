@@ -239,7 +239,7 @@ pki_publish_root_certificates() {
 	# Proxmox host.
 	if ! install -D -m 0644 "$cert_dir/Greywolfe Root CA R1.crt" "/usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R1.crt" ||
 		! install -D -m 0644 "$cert_dir/Greywolfe Root CA R2.crt" "/usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R2.crt" ||
-		! update-ca-certificates; then
+		! update-ca-certificates >/dev/null 2>&1; then
 		rm -rf "$cert_dir"
 		msg_error "Could not install Greywolfe root certificates on Proxmox"
 		return 1
@@ -248,7 +248,7 @@ pki_publish_root_certificates() {
 	# PicoHSM VM (VMID 490).
 	for cert_name in "${cert_names[@]}"; do
 		encoded="$(base64 -w0 "$cert_dir/$cert_name")"
-		guest_command="install -d -m 0755 /usr/local/share/ca-certificates/greywolfe && printf '%s' '$encoded' | base64 -d > '/usr/local/share/ca-certificates/greywolfe/$cert_name' && chmod 0644 '/usr/local/share/ca-certificates/greywolfe/$cert_name' && update-ca-certificates"
+		guest_command="install -d -m 0755 /usr/local/share/ca-certificates/greywolfe && printf '%s' '$encoded' | base64 -d > '/usr/local/share/ca-certificates/greywolfe/$cert_name' && chmod 0644 '/usr/local/share/ca-certificates/greywolfe/$cert_name' && update-ca-certificates >/dev/null 2>&1"
 		if ! guest_result="$(qm guest exec 490 -- /bin/bash -c "$guest_command")" ||
 			[[ "$(jq -r '."exitcode" // 1' <<< "$guest_result")" != 0 ]]; then
 			rm -rf "$cert_dir"
@@ -271,7 +271,7 @@ pki_publish_root_certificates() {
 				return 1
 			fi
 		done
-		if ! pct exec "$ctid" -- update-ca-certificates; then
+		if ! pct exec "$ctid" -- update-ca-certificates >/dev/null 2>&1; then
 			rm -rf "$cert_dir"
 			msg_error "Could not update CA trust in CT $ctid"
 			return 1
