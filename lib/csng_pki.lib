@@ -113,16 +113,16 @@ file=/etc/ssh/ssh_known_hosts
 begin="# BEGIN CSNG PKI HOST CAs"
 end="# END CSNG PKI HOST CAs"
 mkdir -p /etc/ssh
-touch "$file"
-tmp="$file.csng.$$"
-awk -v begin="$begin" -v end="$end" '\$0 == begin { skip=1; next } skip && \$0 == end { skip=0; next } !skip' "$file" > "$tmp"
+touch "\$file"
+tmp="\$file.csng.\$\$"
+awk -v begin="\$begin" -v end="\$end" '\$0 == begin { skip=1; next } skip && \$0 == end { skip=0; next } !skip' "\$file" > "\$tmp"
 {
-	printf '%s\\n' "$begin"
+	printf '%s\\n' "\$begin"
 	printf '%s' '$encoded_host_keys' | base64 -d
-	printf '%s\\n' "$end"
-} >> "$tmp"
-mv "$tmp" "$file"
-chmod 0644 "$file"
+	printf '%s\\n' "\$end"
+} >> "\$tmp"
+mv "\$tmp" "\$file"
+chmod 0644 "\$file"
 EOF
 )"
 		if ! csng_pki_guest_exec "$target_type" "$target_id" "$host_trust_script"; then
