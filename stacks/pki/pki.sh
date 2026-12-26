@@ -215,6 +215,7 @@ msg_ok "Greywolfe PKI stack deployment completed"
 pki_publish_root_certificates() {
 	local UCM_URL="https://ucm01.greywolfe.gw"
 	local cert_dir cert_name ca_id detail certificate encoded guest_result guest_command
+	local root ca_name ctid
 	local -a roots=(
 		"Greywolfe Root CA R1:greywolfe-root-r1.crt"
 		"Greywolfe Root CA R2:greywolfe-root-r2.crt"
