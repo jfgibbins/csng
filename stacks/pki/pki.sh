@@ -65,6 +65,28 @@ pki_configure_ca_ucm01() {
 	msg_ok "UCM01 PKI configuration completed"
 }
 
+pki_configure_ssh_host_ca() {
+	local UCM_URL="${1:-https://ucm02.greywolfe.gw}"
+	local -A UCM_SSH_HOST_CA=(
+		[description]="Greywolfe SSH CA H1"
+		[type]="host"
+		[hsm_key_label]="Greywolfe SSH CA H1"
+	)
+	msg_info "UCM02: ensure SSH host CA"
+	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_HOST_CA
+}
+
+pki_configure_ssh_user_ca() {
+	local UCM_URL="${1:-https://ucm02.greywolfe.gw}"
+	local -A UCM_SSH_USER_CA=(
+		[description]="Greywolfe SSH CA U1"
+		[type]="user"
+		[hsm_key_label]="Greywolfe SSH CA U1"
+	)
+	msg_info "UCM02: ensure SSH user CA"
+	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_USER_CA
+}
+
 pki_configure_ca_ucm02() {
 	local UCM_URL="https://ucm02.greywolfe.gw"
 	local ca_id
@@ -159,6 +181,9 @@ pki_configure_ca_ucm02() {
 	msg_info "UCM02: reconcile HTTPS certificate"
 	ucm_https_certificate_ensure "$UCM_URL" UCM_HTTPS_CERTIFICATE_UCM02
 	msg_ok "UCM02: HTTPS certificate reconciled"
+	pki_configure_ssh_host_ca "$UCM_URL"
+	pki_configure_ssh_user_ca "$UCM_URL"
+
 	msg_ok "UCM02 PKI configuration completed"
 }
 
