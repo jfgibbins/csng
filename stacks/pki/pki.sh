@@ -217,8 +217,8 @@ pki_publish_root_certificates() {
 	local cert_dir cert_name ca_id detail certificate encoded guest_result guest_command
 	local root ca_name ctid
 	local -a roots=(
-		"Greywolfe Root CA R1:greywolfe-root-r1.crt"
-		"Greywolfe Root CA R2:greywolfe-root-r2.crt"
+		"Greywolfe Root CA R1:Greywolfe Root CA R1.crt"
+		"Greywolfe Root CA R2:Greywolfe Root CA R2.crt"
 	)
 
 	msg_info "Publishing Greywolfe root certificates to PKI infrastructure"
@@ -245,12 +245,12 @@ pki_publish_root_certificates() {
 	done
 
 	# Proxmox host.
-	install -D -m 0644 "$cert_dir/greywolfe-root-r1.crt" /usr/local/share/ca-certificates/greywolfe/greywolfe-root-r1.crt
-	install -D -m 0644 "$cert_dir/greywolfe-root-r2.crt" /usr/local/share/ca-certificates/greywolfe/greywolfe-root-r2.crt
+	install -D -m 0644 "$cert_dir/Greywolfe Root CA R1.crt" /usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R1.crt
+	install -D -m 0644 "$cert_dir/Greywolfe Root CA R2.crt" /usr/local/share/ca-certificates/greywolfe/Greywolfe Root CA R2.crt
 	update-ca-certificates
 
 	# PicoHSM VM (VMID 490).
-	for cert_name in greywolfe-root-r1.crt greywolfe-root-r2.crt; do
+	for cert_name in Greywolfe Root CA R1.crt Greywolfe Root CA R2.crt; do
 		encoded="$(base64 -w0 "$cert_dir/$cert_name")"
 		guest_command="install -d -m 0755 /usr/local/share/ca-certificates/greywolfe && printf '%s' '$encoded' | base64 -d > '/usr/local/share/ca-certificates/greywolfe/$cert_name' && chmod 0644 '/usr/local/share/ca-certificates/greywolfe/$cert_name' && update-ca-certificates"
 		if ! guest_result="$(qm guest exec 490 -- /bin/bash -c "$guest_command")" ||
@@ -263,7 +263,7 @@ pki_publish_root_certificates() {
 	# UCM root and intermediate containers.
 	for ctid in 491 492; do
 		pct exec "$ctid" -- install -d -m 0755 /usr/local/share/ca-certificates/greywolfe
-		for cert_name in greywolfe-root-r1.crt greywolfe-root-r2.crt; do
+		for cert_name in Greywolfe Root CA R1.crt Greywolfe Root CA R2.crt; do
 			pct push "$ctid" "$cert_dir/$cert_name" "/usr/local/share/ca-certificates/greywolfe/$cert_name"
 		done
 		pct exec "$ctid" -- update-ca-certificates
