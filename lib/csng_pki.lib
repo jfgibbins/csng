@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+
+# UCM SSH CA trust and host enrollment.
+#
+# Requires apps/lib/ucm.lib to be sourced by the calling application.
+# That library supplies ucm_instance_prepare(), ucm_ssh_cas_list(),
+# ucm_api_post(), and the authenticated HTTP session.
+
+: "${CSNG_PKI_SSH_DIR:=/etc/ssh}"
+: "${CSNG_PKI_USER_CA_FILE:=${CSNG_PKI_SSH_DIR}/ucm_user_ca_keys}"
+: "${CSNG_PKI_HOST_CA_FILE:=${CSNG_PKI_SSH_DIR}/ssh_known_hosts}"
+: "${CSNG_PKI_HOST_PATTERNS:=*.greywolfe.gw,greywolfe.gw}"
+: "${CSNG_PKI_SSHD_DROPIN:=${CSNG_PKI_SSH_DIR}/sshd_config.d/40-csng-pki.conf}"
+: "${CSNG_PKI_UCM_URL:=${UCM_URL:-}}"
+
+csng_pki_install_user_cas() {
+	local base_url="${1:-$CSNG_PKI_UCM_URL}" cas keys
+
+	ucm_instance_prepare "$base_url"
+	cas="$(ucm_ssh_cas_list "$base_url")"
+	keys="$(jq -r '.data[]? | select(.ca_type == "user") | .public_key | split(" ")[:2] | join(" ")' <<< "$cas")"
+	printf '%s\n' "$keys" > "$CSNG_PKI_USER_CA_FILE"
+	chmod 0644 "$CSNG_PKI_USER_CA_FILE"
+
+	mkdir -p "${CSNG_PKI_SSHD_DROPIN%/*}"
+	printf 'TrustedUserCAKeys %s\n' "$CSNG_PKI_USER_CA_FILE" > "$CSNG_PKI_SSHD_DROPIN"
+	sshd -t
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl reload ssh.service 2>/dev/null || systemctl reload sshd.service
+	fi
+}
+
+csng_pki_install_host_cas() {
+	local base_url="${1:-$CSNG_PKI_UCM_URL}" cas entries
+
+	ucm_instance_prepare "$base_url"
+	cas="$(ucm_ssh_cas_list "$base_url")"
+	entries="$(jq -r --arg patterns "$CSNG_PKI_HOST_PATTERNS" \
+		'.data[]? | select(.ca_type == "host") | "@cert-authority " + $patterns + " " + (.public_key | split(" ")[:2] | join(" "))' <<< "$cas")"
+	printf '%s\n' "$entries" > "$CSNG_PKI_HOST_CA_FILE"
+	chmod 0644 "$CSNG_PKI_HOST_CA_FILE"
+}
+
+csng_pki_host_enroll() {
+	local base_url="${1:-$CSNG_PKI_UCM_URL}"
+	shift
+	local principals=("$@") cas ca_id payload response token refid
+
+	if (("${#principals[@]}" == 0)); then
+		principals=("$(hostname -f)")
+	fi
+
+	ucm_instance_prepare "$base_url"
+	cas="$(ucm_ssh_cas_list "$base_url")"
+	ca_id="$(jq -r '[.data[]? | select(.ca_type == "host") | .id] | max // empty' <<< "$cas")"
+	refid="$(jq -r --argjson id "$ca_id" '.data[]? | select(.id == $id) | .refid' <<< "$cas")"
+	payload="$(jq -cn --argjson ca_id "$ca_id" --args '$ARGS.positional as $p | {ca_id:$ca_id,principals:$p}' "${principals[@]}")"
+	response="$(ucm_api_post "$base_url" "/ssh/enrollment-tokens" "$payload")"
+	token="$(jq -r '.data.token // empty' <<< "$response")"
+	curl -fsSL "${base_url%/}/ssh/setup/$refid/agent" | UCM_ENROLL_TOKEN="$token" sh -s -- \
+		$(printf '%s\n' "${principals[@]}" | sed 's/^/--principal /')
+}
