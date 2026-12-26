@@ -159,6 +159,7 @@ ucm_ssh_ca_update_api()  { ucm_api_put "$1" "/ssh/cas/$2" "$3"; }
 
 # SSH CA policy defaults. HSM-backed key algorithms are determined by the
 # selected HSM key; they are not independently selectable on the CA.
+declare -gA UCM_SSH_CA_OPTIONS=()
 declare -gA UCM_SSH_CA_DEFAULTS=(
 	[default_ttl]=""
 	[max_ttl]="0"
@@ -595,7 +596,7 @@ ucm_ssh_ca_ensure() {
 	local -n ca_args="$config_name" options="$options_name"
 	local description="${ca_args[description]}" ca_type="${ca_args[type]}"
 	local key_label="${ca_args[hsm_key_label]}"
-	local cas ca_record ca_id key_id payload response detail current_policy desired_policy
+	local cas ca_record ca_id key_id payload response detail
 	local default_ttl max_ttl default_extensions allowed_principals allowed_principals_json allow_any_principal allow_custom_key_id
 
 	if [[ -z "$description" || ! "$ca_type" =~ ^(user|host)$ || -z "$key_label" ]]; then
@@ -623,7 +624,7 @@ ucm_ssh_ca_ensure() {
 
 	if [[ "$allow_any_principal" != true && "$allow_any_principal" != false ]] ||
 		[[ "$allow_custom_key_id" != true && "$allow_custom_key_id" != false ]] ||
-		! jq -e 'type == "object"' <<< "$default_extensions" >/dev/null; then
+		! jq -e 'type == "object" and all(to_entries[]; ([ "permit-pty", "permit-agent-forwarding", "permit-X11-forwarding", "permit-port-forwarding", "permit-user-rc" ] | index(.key)) != null and .value == "")' <<< "$default_extensions" >/dev/null; then
 		msg_error "Invalid SSH CA policy options for '$description'"
 		return 1
 	fi
