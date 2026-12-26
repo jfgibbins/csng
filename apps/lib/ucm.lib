@@ -645,7 +645,7 @@ ucm_ssh_ca_ensure() {
 		msg_error "Could not inspect HSM key '$key_label'"; return 1
 	fi
 	actual_algorithm="$(jq -r '.data.algorithm // empty' <<< "$key_detail")"
-	if [[ "$actual_algorithm" != "$key_algorithm" || "${actual_algorithm##*-}" != "$key_size" ||
+	if [[ "$actual_algorithm" != "$key_algorithm" ||
 		"$(jq -r '.data.key_type // empty' <<< "$key_detail")" != asymmetric ||
 		"$(jq -r '.data.purpose // empty' <<< "$key_detail")" != signing ]]; then
 		msg_error "HSM key '$key_label' must be an asymmetric signing key with algorithm $key_algorithm (found $actual_algorithm)"; return 1
