@@ -165,6 +165,10 @@ pki_configure_ca_ucm02() {
 
 pki_configure_ssh_host_ca() {
 	local UCM_URL="${1:-https://ucm02.greywolfe.gw}"
+	local -A UCM_SSH_CA_POLICY=(
+		[allowed_principals]=""
+		[allow_any_principal]="true"
+	)
 	local -A UCM_SSH_HOST_CA=(
 		[description]="Greywolfe SSH CA H1"
 		[hsm_key_label]="Greywolfe SSH CA H1"
@@ -173,10 +177,14 @@ pki_configure_ssh_host_ca() {
 		[key_size]="521"
 	)
 	msg_info "UCM02: ensure SSH host CA"
-	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_HOST_CA
+	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_HOST_CA UCM_SSH_CA_POLICY
 }
 pki_configure_ssh_user_ca() {
 	local UCM_URL="${1:-https://ucm02.greywolfe.gw}"
+	local -A UCM_SSH_CA_POLICY=(
+		[allowed_principals]=""
+		[allow_any_principal]="true"
+	)
 	local -A UCM_SSH_USER_CA=(
 		[description]="Greywolfe SSH CA U1"
 		[hsm_key_label]="Greywolfe SSH CA U1"
@@ -185,7 +193,7 @@ pki_configure_ssh_user_ca() {
 		[key_size]="521"
 	)
 	msg_info "UCM02: ensure SSH user CA"
-	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_USER_CA
+	ucm_ssh_ca_ensure "$UCM_URL" UCM_SSH_USER_CA UCM_SSH_CA_POLICY
 }
 # Optional reset and deployment are selected by -sR / -sD in deploy.
 if [[ "$var_stack_reset" == "true" ]]; then
