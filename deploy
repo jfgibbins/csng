@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # Resolve framework root from this file, independent of working directory.
-export CSNG_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-source "${CSNG_ROOT}/vars/csng.env"
+export CSNG_SCRIPTS_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+source "${CSNG_SCRIPTS_ROOT}/vars/csng.env"
 
 # region ARGUMENT PARSING
 method=normal
@@ -234,7 +234,7 @@ run_bootstrap() {
 
 	# Stack mode: resolve the named stack script.
 	if [[ "$var_method" == "stack" ]]; then
-		script="${CSNG_ROOT}/stacks/${app}/${app}.sh"
+		script="${CSNG_SCRIPTS_ROOT}/stacks/${app}/${app}.sh"
 	fi
 
 	# Normal mode: use the universal installer when no exact match exists
@@ -271,7 +271,7 @@ run_bootstrap() {
 
 	# Reset appdata centrally before running a regular container/VM script.
 	if [[ "$var_reset" == "true" && "$var_method" == "normal" ]]; then
-		bash "${CSNG_ROOT}/utils/reset_container.sh" "$app"
+		bash "${CSNG_SCRIPTS_ROOT}/utils/reset_container.sh" "$app"
 	fi
 
 	# Source CS core and CSNG libraries only after resolving the script
