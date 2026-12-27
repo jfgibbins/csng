@@ -2,10 +2,10 @@
 # Refresh the shared Ubuntu cloud image in Proxmox import storage used by CSNG VM scripts.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-CSNG_ROOT="${CSNG_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)}"
+CSNG_SCRIPTS_ROOT="${CSNG_SCRIPTS_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)}"
 
 if [[ -z "${CSNG_SCRIPTS_VM_DIR:-}" ]]; then
-  source "${CSNG_ROOT}/vars/csng.env"
+  source "${CSNG_SCRIPTS_ROOT}/vars/csng.env"
 fi
 
 COMMUNITY_SCRIPTS_CORE_URL="${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}"
