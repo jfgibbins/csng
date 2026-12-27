@@ -197,15 +197,15 @@ pki_configure_ssh_user_ca() {
 }
 # Optional reset and deployment are selected by -sR / -sD in deploy.
 if [[ "$var_stack_reset" == "true" ]]; then
-	# bash "${CSNG_ROOT}/utils/reset_container.sh" picohsm
-	bash "${CSNG_ROOT}/utils/reset_container.sh" ucm01 ucm02
+	# bash "${CSNG_SCRIPTS_ROOT}/utils/reset_container.sh" picohsm
+	bash "${CSNG_SCRIPTS_ROOT}/utils/reset_container.sh" ucm01 ucm02
 fi
 
 if [[ "$var_stack_deploy" == "true" ]]; then
 	# Build sequentially: UCM provisioning depends on PicoHSM being ready,
 	# and UCM02 configuration depends on UCM01's root CAs.
-	# "${CSNG_ROOT}/deploy" picohsm
-	"${CSNG_ROOT}/deploy" ucm01 ucm02
+	# "${CSNG_SCRIPTS_ROOT}/deploy" picohsm
+	"${CSNG_SCRIPTS_ROOT}/deploy" ucm01 ucm02
 fi
 
 pki_configure_ca_ucm01
