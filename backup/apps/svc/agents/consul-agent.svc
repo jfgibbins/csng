@@ -1,0 +1,425 @@
+# ==============================================================================
+# region SERVICE DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# REQUIRED CONFIGURATION
+# ------------------------------------------------------------------------------
+
+# Organizational identity
+: "${ORG_DOMAIN:?Must be configured}"
+: "${BACKEND_TLD:?Must be configured}"
+
+# Service node identity
+: "${CONSUL_NODE_NAME:?Must be configured}"
+: "${CONSUL_NODE_ADDR:?Must be configured}"
+: "${CONSUL_DATACENTER:?Must be configured}"
+: "${CONSUL_DOMAIN:?Must be configured}"
+
+# Consul cluster
+: "${CONSUL_CLUSTER_SEED:?Must be configured}"
+
+# ------------------------------------------------------------------------------
+# DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${CONSUL_ACL_ENABLED:=true}"
+: "${CONSUL_ACL_DEFAULT_POLICY:=deny}"
+: "${CONSUL_GOSSIP_ENCRYPTION_ENABLED:=true}"
+: "${CONSUL_TLS_VERIFY_INCOMING:=true}"
+: "${CONSUL_TLS_VERIFY_OUTGOING:=true}"
+
+: "${CONSUL_CLIENT_ADDR:=127.0.0.1}"
+: "${CONSUL_DNS_PORT:=8600}"
+: "${CONSUL_HTTPS_PORT:=8501}"
+
+CONSUL_BACKEND_FQDN="${CONSUL_NODE_NAME}.${ORG_DOMAIN}.${BACKEND_TLD}"
+
+# ------------------------------------------------------------------------------
+# INTERNAL DEFAULT CONFIGURATION
+# ------------------------------------------------------------------------------
+
+: "${CONSUL_CONFIG:=/etc/consul.d}"
+: "${CONSUL_CERTS:=${CONSUL_CONFIG}/certs}"
+: "${CONSUL_DATA:=/opt/consul}"
+
+: "${CONSUL_SERVER_NAME:=server.${CONSUL_DATACENTER}.${CONSUL_DOMAIN}}"
+
+: "${CONSUL_GOSSIP_KEY_FILE:=${CONSUL_CERTS}/gossip.key}"
+: "${CONSUL_CA:=${CONSUL_CERTS}/consul-agent-ca.pem}"
+: "${CONSUL_CERT:=${CONSUL_CERTS}/consul-agent.pem}"
+: "${CONSUL_KEY:=${CONSUL_CERTS}/consul-agent-key.pem}"
+
+: "${CONSUL_HCL:=${CONSUL_CONFIG}/consul.hcl}"
+
+: "${CONSUL_PKI_ROLE:=consul-agents}"
+: "${CONSUL_KV_MOUNT:=secret}"
+: "${CONSUL_KV_PREFIX:=csng/consul}"
+
+CONSUL_LIFECYCLE=""
+
+# ------------------------------------------------------------------------------
+# REFERENCE
+# ------------------------------------------------------------------------------
+
+consul_reference() {
+	consul_install
+	consul_initialize
+	consul_configure
+	consul_verify
+	consul_completion
+}
+
+# endregion
+# ==============================================================================
+
+# ==============================================================================
+# region FUNCTION DEFINITION
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# INSTALL
+# ------------------------------------------------------------------------------
+
+consul_install() {
+	local CONSUL_PREREQS=(curl jq openssl ca-certificates gnupg lsb-release)
+
+	local CONSUL_PACKAGES=(
+		"hashicorp"
+		"https://apt.releases.hashicorp.com/gpg"
+		"https://apt.releases.hashicorp.com"
+		"$(. /etc/os-release && printf '%s' "${VERSION_CODENAME}")"
+		"main"
+		"$(dpkg --print-architecture)"
+	)
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREREQUISITES
+
+	_consul_install_prerequisites() {
+		msg_info "Installing Consul prerequisites"
+
+		$STD pkg_install "${CONSUL_PREREQS[@]}"
+
+		msg_ok "Consul prerequisites installed"
+	}
+
+	# --------------------------------------------------------------------------
+	# SERVICE PREPARATION
+
+	_consul_prepare() {
+		msg_info "Preparing Consul account, directories, and network identity"
+
+		getent group consul > /dev/null || groupadd --system consul
+
+		if ! id consul > /dev/null 2>&1; then
+			useradd --system \
+				--gid consul \
+				--home-dir "${CONSUL_CONFIG}" \
+				--no-create-home \
+				--shell /usr/sbin/nologin \
+				consul
+		fi
+
+		install -d -o root -g consul -m 0750 \
+			"${CONSUL_CONFIG}" \
+			"${CONSUL_CERTS}"
+
+		install -d -o consul -g consul -m 0750 \
+			"${CONSUL_DATA}"
+
+		msg_ok "Consul storage and network identity prepared"
+	}
+
+	_consul_install_prerequisites
+	_consul_prepare
+
+	# --------------------------------------------------------------------------
+	# PACKAGE INSTALLATION
+
+	msg_info "Installing Consul package"
+
+	setup_deb822_repo "${CONSUL_PACKAGES[@]}"
+	$STD pkg_install consul
+
+	systemctl disable --now consul > /dev/null 2>&1 || true
+
+	msg_custom "🔐" "${YW}" "$(consul version)"
+	msg_ok "Consul package installed"
+}
+
+# ------------------------------------------------------------------------------
+# INITIALIZATION
+# ------------------------------------------------------------------------------
+
+consul_initialize() {
+	msg_info "Initializing Consul client agent"
+
+	# --------------------------------------------------------------------------
+	# VALIDATE ENROLLMENT MATERIAL
+
+	local CONSUL_REQUIRED_FILES=(
+		"${CONSUL_CA}"
+		"${CONSUL_CERT}"
+		"${CONSUL_KEY}"
+		"${CONSUL_GOSSIP_KEY_FILE}"
+	)
+
+	local file
+
+	for file in "${CONSUL_REQUIRED_FILES[@]}"; do
+		if [[ ! -s "${file}" ]]; then
+			msg_error "Missing Consul enrollment material: ${file}"
+			return 1
+		fi
+	done
+
+	# --------------------------------------------------------------------------
+	# VALIDATE OPENBAO-ISSUED AGENT CREDENTIALS
+
+	if [[ "${CONSUL_ACL_ENABLED}" == "true" ]]; then
+		if [[ -z "${CONSUL_AGENT_TOKEN:-}" ]]; then
+			msg_error "Consul agent ACL token has not been provisioned"
+			return 1
+		fi
+	fi
+
+	# --------------------------------------------------------------------------
+	# VALIDATE TLS MATERIAL
+
+	if ! openssl verify \
+		-CAfile "${CONSUL_CA}" \
+		"${CONSUL_CERT}" > /dev/null 2>&1; then
+		msg_error "Consul agent certificate validation failed"
+		return 1
+	fi
+
+	if ! openssl x509 \
+		-in "${CONSUL_CERT}" \
+		-noout > /dev/null 2>&1; then
+		msg_error "Invalid Consul agent certificate"
+		return 1
+	fi
+
+	if ! openssl pkey \
+		-in "${CONSUL_KEY}" \
+		-noout > /dev/null 2>&1; then
+		msg_error "Invalid Consul agent private key"
+		return 1
+	fi
+
+	if ! openssl x509 \
+		-in "${CONSUL_CERT}" \
+		-pubkey -noout |
+		openssl pkey -pubin -outform DER 2> /dev/null |
+		sha256sum > /tmp/consul-cert.pub; then
+		msg_error "Unable to inspect Consul agent certificate"
+		return 1
+	fi
+
+	if ! openssl pkey \
+		-in "${CONSUL_KEY}" \
+		-pubout -outform DER 2> /dev/null |
+		sha256sum > /tmp/consul-key.pub; then
+		rm -f /tmp/consul-cert.pub
+		msg_error "Unable to inspect Consul agent private key"
+		return 1
+	fi
+
+	if ! cmp -s /tmp/consul-cert.pub /tmp/consul-key.pub; then
+		rm -f /tmp/consul-cert.pub /tmp/consul-key.pub
+		msg_error "Consul agent certificate and private key do not match"
+		return 1
+	fi
+
+	rm -f /tmp/consul-cert.pub /tmp/consul-key.pub
+
+	# --------------------------------------------------------------------------
+	# PREPARE CREDENTIAL PERMISSIONS
+
+	chown root:consul \
+		"${CONSUL_CA}" \
+		"${CONSUL_CERT}" \
+		"${CONSUL_KEY}" \
+		"${CONSUL_GOSSIP_KEY_FILE}"
+
+	chmod 0640 \
+		"${CONSUL_CA}" \
+		"${CONSUL_CERT}" \
+		"${CONSUL_KEY}" \
+		"${CONSUL_GOSSIP_KEY_FILE}"
+
+	CONSUL_LIFECYCLE="enrolled"
+
+	msg_ok "Consul client enrollment material validated"
+}
+
+# ------------------------------------------------------------------------------
+# CONFIGURATION
+# ------------------------------------------------------------------------------
+
+consul_configure() {
+	msg_info "Configuring Consul client agent"
+
+	local CONSUL_GOSSIP_KEY
+	local CONSUL_CLUSTER_SEED_HCL
+	local CONSUL_AGENT_TOKEN_HCL
+
+	CONSUL_GOSSIP_KEY="$(< "${CONSUL_GOSSIP_KEY_FILE}")"
+
+	if [[ -z "${CONSUL_GOSSIP_KEY}" ]]; then
+		msg_error "Consul gossip encryption key is empty"
+		return 1
+	fi
+
+	# JSON string encoding is compatible with HCL string values.
+	CONSUL_CLUSTER_SEED_HCL="$(
+		jq -Rn --arg value "${CONSUL_CLUSTER_SEED}" '$value'
+	)"
+
+	if [[ "${CONSUL_ACL_ENABLED}" == "true" ]]; then
+		CONSUL_AGENT_TOKEN_HCL="$(
+			jq -Rn --arg value "${CONSUL_AGENT_TOKEN}" '$value'
+		)"
+	fi
+
+	# --------------------------------------------------------------------------
+	# DEPLOY AGENT CONFIGURATION
+
+	umask 027
+
+	cat > "${CONSUL_HCL}" << EOF
+# Consul client agent configuration
+
+datacenter = "${CONSUL_DATACENTER}"
+domain = "${CONSUL_DOMAIN}"
+node_name = "${CONSUL_NODE_NAME}"
+
+server = false
+data_dir = "${CONSUL_DATA}"
+
+bind_addr = "${CONSUL_NODE_ADDR}"
+advertise_addr = "${CONSUL_NODE_ADDR}"
+client_addr = "${CONSUL_CLIENT_ADDR}"
+
+retry_join = [${CONSUL_CLUSTER_SEED_HCL}]
+
+# Gossip encryption
+encrypt = "${CONSUL_GOSSIP_KEY}"
+encrypt_verify_incoming = true
+encrypt_verify_outgoing = true
+
+# Network interfaces
+addresses {
+    dns = "${CONSUL_CLIENT_ADDR}"
+    https = "${CONSUL_CLIENT_ADDR}"
+}
+
+ports {
+    dns = ${CONSUL_DNS_PORT}
+    https = ${CONSUL_HTTPS_PORT}
+    http = -1
+}
+
+# TLS
+tls {
+    defaults {
+        ca_file = "${CONSUL_CA}"
+        cert_file = "${CONSUL_CERT}"
+        key_file = "${CONSUL_KEY}"
+
+        verify_incoming = ${CONSUL_TLS_VERIFY_INCOMING}
+        verify_outgoing = ${CONSUL_TLS_VERIFY_OUTGOING}
+        verify_server_hostname = true
+    }
+}
+
+# ACL
+acl {
+    enabled = ${CONSUL_ACL_ENABLED}
+    default_policy = "${CONSUL_ACL_DEFAULT_POLICY}"
+    primary_datacenter = "${CONSUL_DATACENTER}"
+
+    tokens {
+        agent = ${CONSUL_AGENT_TOKEN_HCL:-null}
+    }
+}
+EOF
+
+	chmod 0640 "${CONSUL_HCL}"
+	chown root:consul "${CONSUL_HCL}"
+
+	unset CONSUL_GOSSIP_KEY
+	unset CONSUL_AGENT_TOKEN_HCL
+
+	msg_ok "Consul client agent configuration deployed"
+}
+
+# ------------------------------------------------------------------------------
+# VERIFY
+# ------------------------------------------------------------------------------
+
+consul_verify() {
+	msg_info "Validating and starting Consul client agent"
+
+	# --------------------------------------------------------------------------
+	# CONFIGURATION VALIDATION
+
+	$STD consul validate "${CONSUL_CONFIG}" || {
+		msg_error "Consul configuration validation failed"
+		return 1
+	}
+
+	# --------------------------------------------------------------------------
+	# START AGENT
+
+	systemctl enable --now consul || {
+		msg_error "Failed to start Consul client agent"
+		return 1
+	}
+
+	if ! systemctl is-active --quiet consul; then
+		msg_error "Consul client agent is not active"
+		return 1
+	fi
+
+	# --------------------------------------------------------------------------
+	# VERIFY CLUSTER MEMBERSHIP
+
+	if ! $STD consul members; then
+		msg_error "Unable to retrieve Consul cluster membership"
+		return 1
+	fi
+
+	if ! consul members | grep -Fq "${CONSUL_NODE_NAME}"; then
+		msg_error "Consul client agent has not joined the cluster"
+		return 1
+	fi
+
+	CONSUL_LIFECYCLE="running"
+
+	msg_ok "Consul client agent is running and joined to the cluster"
+}
+
+# ------------------------------------------------------------------------------
+# COMPLETION
+# ------------------------------------------------------------------------------
+
+consul_completion() {
+	msg_custom "🌐" "${YW}" "Consul node:   ${CONSUL_BACKEND_FQDN}"
+	msg_custom "🌐" "${YW}" "Consul DNS:    ${CONSUL_CLIENT_ADDR}:${CONSUL_DNS_PORT}"
+	msg_custom "🌐" "${YW}" "Consul HTTPS:  ${CONSUL_CLIENT_ADDR}:${CONSUL_HTTPS_PORT}"
+
+	msg_custom "🔐" "${YW}" "Consul TLS and Gossip backed by OpenBao"
+
+	if [[ "${CONSUL_ACL_ENABLED}" == "true" ]]; then
+		msg_custom "🔑" "${YW}" "Consul ACL agent identity provisioned"
+	fi
+
+	unset CONSUL_AGENT_TOKEN
+
+	msg_ok "Consul client agent installation completed"
+}
+
+# endregion
+# ==============================================================================

@@ -1,0 +1,20 @@
+
+[Unit]
+Description=HAProxy OpenManager Backend
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service
+Requires=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=haproxy-openmanage
+Group=haproxy-openmanage
+WorkingDirectory=/opt/haproxy-openmanage/backend
+EnvironmentFile=/etc/haproxy-openmanage/backend.env
+ExecStart=/opt/haproxy-openmanage/backend/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

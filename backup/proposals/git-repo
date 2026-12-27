@@ -1,0 +1,1330 @@
+
+GITHUB REQUEST INTERCEPTION AND LOCAL ARTIFACT PROXY
+====================================================
+
+PROJECT PROPOSAL AND IMPLEMENTATION PLAN
+
+Status: Proposed architecture
+Target proxy: git-pkgs/proxy v0.12.0
+Integration point: Existing Squid SSL Bump
+Primary consumer: Proxmox Community Scripts (CS)
+Document purpose: Design reference and implementation roadmap
+
+
+1. EXECUTIVE SUMMARY
+====================
+
+The objective is to transparently intercept GitHub requests made by
+Proxmox Community Scripts and route selected requests through a local
+GitHub-aware proxy.
+
+The proxy will retrieve artifacts from GitHub on demand, retain those
+artifacts in persistent local storage, and serve subsequent requests
+from the local copy.
+
+GitHub release and tag metadata must remain current so that Community
+Scripts can discover new releases and tags. Git operations should use
+locally cached Git repositories rather than repeatedly downloading
+repository data from GitHub.
+
+The integration must not require modifications to Community Scripts,
+individual download functions, or the scripts that call those functions.
+
+The existing Squid SSL Bump infrastructure provides the interception
+point. A Squid URL rewrite helper will identify matching GitHub
+requests and rewrite only those requests to the local proxy.
+
+Requests that do not match the interception rules will continue to
+their original destinations.
+
+The intended result is a network-level integration that is transparent
+to applications and scripts using the existing GitHub URLs.
+
+
+2. PROBLEM STATEMENT
+====================
+
+Community Scripts performs several types of GitHub operations:
+
+- Querying GitHub for the latest release.
+- Querying GitHub for tags and branches.
+- Retrieving release information.
+- Downloading release assets.
+- Downloading source archives.
+- Cloning or fetching Git repositories.
+
+These operations can repeatedly retrieve the same data.
+
+A conventional HTTP cache is not necessarily sufficient for this
+requirement.
+
+The desired behavior is not simply to cache HTTP responses temporarily.
+It is to retain downloaded artifacts as persistent local objects and
+reuse them on subsequent requests.
+
+The solution must also distinguish between immutable artifact content
+and metadata that can change over time.
+
+For example:
+
+- A release asset identified by a particular release and filename
+  should be reusable after its first successful download.
+- A source archive identified by a particular tag should be reusable.
+- A request for the latest release must continue to discover new
+  releases.
+- A request for repository tags must continue to discover newly
+  created tags.
+- Git repository data should be retained locally and refreshed as
+  appropriate.
+
+The solution must accomplish this without changing the calling
+applications or maintaining separate wrappers for each Community
+Scripts download function.
+
+
+3. DESIGN OBJECTIVES
+====================
+
+3.1 Transparency
+
+Community Scripts continues making its existing GitHub requests.
+
+No modifications to Community Scripts functions are required.
+
+No per-function wrappers or replacement download functions are
+introduced.
+
+Interception takes place at the existing network proxy layer.
+
+3.2 On-demand retrieval
+
+The proxy must not proactively download or pre-stage repositories,
+releases, tags, or artifacts.
+
+An upstream download occurs only when a client actually requests
+content that is not already available locally.
+
+3.3 Persistent artifact storage
+
+Successfully downloaded artifacts must be retained in persistent
+storage on the local network.
+
+The artifact store must survive service restarts.
+
+Artifacts must not depend on Squid's temporary HTTP cache.
+
+3.4 Fresh metadata
+
+Release and tag metadata must be revalidated against GitHub so that
+new releases and tags can be discovered.
+
+Previously retrieved metadata should be available during a temporary
+GitHub outage when the proxy supports stale metadata responses.
+
+3.5 Git repository caching
+
+Git operations should be handled through a local Git smart HTTP
+endpoint backed by persistent bare repositories.
+
+The proxy should reuse repository data instead of repeatedly
+retrieving the same repository contents from GitHub.
+
+3.6 Limited interception
+
+Only explicitly identified GitHub request patterns are intercepted.
+
+Unrelated GitHub browsing and unrelated network traffic must remain
+unchanged.
+
+3.7 Failure behavior
+
+If the local proxy is unavailable when Squid evaluates a matching
+request, Squid should leave the original URL unchanged.
+
+The original GitHub destination should then be used.
+
+A failure after rewriting has occurred may not be recoverable
+automatically. This limitation must be understood and tested.
+
+3.8 Maintainability
+
+The integration should consist of:
+
+- One local GitHub-aware proxy service.
+- One Squid URL rewrite helper.
+- One persistent artifact store.
+- One persistent Git repository cache.
+- A small, explicit set of URL matching rules.
+- Configuration managed by the existing CSNG deployment process.
+
+
+4. PROPOSED COMPONENTS
+======================
+
+4.1 git-pkgs/proxy
+
+Project:
+  github.com/git-pkgs/proxy
+
+Target version:
+  v0.12.0
+
+Purpose:
+
+Provide the application-level GitHub proxy and persistent caching
+functionality.
+
+Responsibilities:
+
+- Retrieve GitHub release assets.
+- Store downloaded artifacts persistently.
+- Serve previously stored artifacts.
+- Retrieve and cache metadata.
+- Revalidate metadata against GitHub.
+- Serve stale metadata within configured limits.
+- Proxy Git smart HTTP requests.
+- Maintain local bare Git repositories.
+- Handle upstream authentication where required.
+- Provide logging and operational visibility.
+
+The proxy should be the component responsible for understanding
+artifacts, repositories, and metadata.
+
+Squid should not be responsible for maintaining artifact state.
+
+4.2 Squid
+
+Existing component:
+  Squid with SSL Bump
+
+Purpose:
+
+Provide transparent interception of HTTPS requests.
+
+Responsibilities:
+
+- Inspect URLs for decrypted HTTPS requests.
+- Pass requests through the URL rewrite helper.
+- Apply rewritten destinations where appropriate.
+- Continue handling unrelated requests normally.
+- Avoid creating a second HTTP cache for responses from git-pkgs.
+
+Squid remains the network-level integration point.
+
+4.3 URL rewrite helper
+
+Proposed path:
+  /usr/local/libexec/squid-github-pkgs
+
+Purpose:
+
+Identify requests that should be sent to git-pkgs.
+
+Responsibilities:
+
+- Read Squid URL rewrite helper protocol input.
+- Identify the original request URL.
+- Match the hostname and path against explicit rules.
+- Preserve query strings.
+- Construct the corresponding local proxy URL.
+- Check whether the local proxy is reachable.
+- Return the rewritten URL for matching requests.
+- Return OK without a rewrite for unmatched requests.
+- Return OK without a rewrite when the proxy is unavailable.
+
+The helper must not download files, cache artifacts, or maintain
+repository data.
+
+It is a routing component only.
+
+4.4 Persistent storage
+
+Proposed service data directory:
+  /var/lib/git-pkgs
+
+Artifact storage:
+  /var/lib/git-pkgs/artifacts
+
+Git repository storage:
+  /var/lib/git-pkgs/git
+
+Database:
+  /var/lib/git-pkgs/proxy.db
+
+Configuration:
+  /etc/git-pkgs/config.yaml
+
+Environment:
+  /etc/git-pkgs/proxy.env
+
+The storage directories must be persistent and writable by the
+git-pkgs service account.
+
+The database and artifact storage must be included in backup and
+recovery planning.
+
+
+5. REQUEST FLOW
+===============
+
+5.1 Matching request
+
+1. Community Scripts makes its normal HTTPS request to GitHub.
+
+2. The request passes through the existing Squid SSL Bump path.
+
+3. Squid sends the request URL to the configured URL rewrite helper.
+
+4. The helper evaluates the hostname and request path.
+
+5. The helper determines whether the request belongs to a supported
+   GitHub request category.
+
+6. The helper checks whether git-pkgs is reachable.
+
+7. If reachable, the helper returns a rewritten URL pointing to
+   git-pkgs.
+
+8. Squid sends the request to git-pkgs.
+
+9. git-pkgs handles the request using its configured upstream,
+   metadata, artifact, or Git repository functionality.
+
+10. The response returns through Squid to the original client.
+
+The client continues to use its original GitHub URL.
+
+5.2 Unmatched request
+
+1. The client makes a request to GitHub.
+
+2. Squid sends the URL to the rewrite helper.
+
+3. The URL does not match an interception rule.
+
+4. The helper returns OK without a rewrite.
+
+5. Squid processes the original destination normally.
+
+Normal GitHub browsing should therefore remain unaffected by the
+interception rules.
+
+5.3 Local proxy unavailable
+
+1. The client makes a matching GitHub request.
+
+2. Squid sends the URL to the rewrite helper.
+
+3. The helper checks the local proxy.
+
+4. The local proxy is unavailable.
+
+5. The helper returns OK without a rewrite.
+
+6. Squid continues with the original GitHub destination.
+
+This provides best-effort fail-open behavior when the proxy is
+already unavailable during the rewrite decision.
+
+It does not guarantee recovery if the proxy becomes unavailable
+after Squid has accepted the rewritten destination.
+
+5.4 First artifact request
+
+1. A client requests a supported artifact.
+
+2. git-pkgs determines whether the artifact is already stored.
+
+3. If it is not stored, git-pkgs retrieves it from GitHub.
+
+4. The artifact is delivered to the requesting client while being
+   stored locally, subject to the proxy's implementation.
+
+5. Subsequent requests for that artifact are served from local
+   storage.
+
+No prefetching is performed.
+
+5.5 Metadata request
+
+1. A client requests release or tag metadata.
+
+2. git-pkgs checks its metadata cache.
+
+3. Metadata is revalidated against GitHub according to the configured
+   metadata policy.
+
+4. Updated metadata is returned when available.
+
+5. If GitHub is unavailable, previously cached metadata may be returned
+   within the configured stale period.
+
+This allows new releases and tags to be discovered without repeatedly
+downloading their associated artifacts.
+
+
+6. GITHUB REQUEST CATEGORIES
+============================
+
+The interception rules must be based on the actual URLs used by
+Community Scripts.
+
+The following categories establish the intended coverage.
+
+6.1 GitHub REST API
+
+Hostname:
+  api.github.com
+
+Potential request categories:
+
+Release information:
+  /repos/OWNER/REPO/releases
+  /repos/OWNER/REPO/releases/latest
+  /repos/OWNER/REPO/releases/TAG
+
+Tags:
+  /repos/OWNER/REPO/tags
+
+Git references:
+  /repos/OWNER/REPO/git/ref/tags/TAG
+  /repos/OWNER/REPO/git/matching-refs/tags/
+
+Purpose:
+
+Support release and tag discovery without requiring the client to
+change its existing API requests.
+
+The final allowlist must be derived from actual Community Scripts
+requests rather than assuming that these examples cover every
+endpoint.
+
+6.2 GitHub release pages
+
+Hostname:
+  github.com
+
+Potential request paths:
+
+  /OWNER/REPO/releases/latest
+
+  /OWNER/REPO/releases/expanded_assets/TAG
+
+Purpose:
+
+Support release lookup paths that use GitHub web pages instead of
+the REST API.
+
+Some Community Scripts implementations may use HTML parsing as a
+fallback.
+
+These requests must be verified against the exact Community Scripts
+version being deployed.
+
+6.3 GitHub release assets
+
+Hostname:
+  github.com
+
+Request pattern:
+
+  /OWNER/REPO/releases/download/TAG/ASSET
+
+Purpose:
+
+Retrieve and persist version-pinned release assets.
+
+These are important candidates for permanent artifact retention
+because the release tag and asset name identify a specific release
+artifact.
+
+The proxy must handle GitHub redirects and the actual upstream asset
+delivery path.
+
+6.4 GitHub source archives
+
+Potential request patterns:
+
+  /OWNER/REPO/archive/refs/tags/TAG.tar.gz
+
+  /OWNER/REPO/archive/refs/tags/TAG.zip
+
+Purpose:
+
+Persist source archives associated with Git tags.
+
+The archive matching configuration must be checked against the
+actual URL formats used by Community Scripts.
+
+Other archive formats or alternate GitHub archive URL patterns must
+be added only when observed.
+
+6.5 Git smart HTTP
+
+Hostname:
+  github.com
+
+Potential request paths:
+
+  /OWNER/REPO.git/info/refs
+
+  /OWNER/REPO.git/git-upload-pack
+
+  /OWNER/REPO/info/refs
+
+  /OWNER/REPO/git-upload-pack
+
+Purpose:
+
+Route Git fetch and clone operations through the local Git repository
+cache.
+
+The helper must preserve the Git smart HTTP query parameters,
+particularly:
+
+  service=git-upload-pack
+
+The proxy must correctly handle both GET and POST requests, including
+the Git upload-pack request body.
+
+This must be tested with actual Git clients.
+
+
+7. URL REWRITE DESIGN
+=====================
+
+The rewrite helper is intended to map matching GitHub URLs to the
+corresponding git-pkgs endpoints.
+
+Proposed mappings:
+
+GitHub REST API:
+
+  https://api.github.com/repos/OWNER/REPO/releases/latest
+
+becomes:
+
+  http://git-pkgs.gw:8080/generic/github-api/repos/OWNER/REPO/releases/latest
+
+
+GitHub release page:
+
+  https://github.com/OWNER/REPO/releases/latest
+
+becomes:
+
+  http://git-pkgs.gw:8080/generic/github/OWNER/REPO/releases/latest
+
+
+GitHub release asset:
+
+  https://github.com/OWNER/REPO/releases/download/TAG/ASSET
+
+becomes:
+
+  http://git-pkgs.gw:8080/generic/github/OWNER/REPO/releases/download/TAG/ASSET
+
+
+GitHub source archive:
+
+  https://github.com/OWNER/REPO/archive/refs/tags/TAG.tar.gz
+
+becomes:
+
+  http://git-pkgs.gw:8080/generic/github/OWNER/REPO/archive/refs/tags/TAG.tar.gz
+
+
+Git smart HTTP:
+
+  https://github.com/OWNER/REPO.git/info/refs?service=git-upload-pack
+
+becomes:
+
+  http://git-pkgs.gw:8080/git/github/OWNER/REPO/info/refs?service=git-upload-pack
+
+
+The helper must:
+
+- Match only the intended GitHub hostnames.
+- Match only explicitly supported paths.
+- Preserve query strings.
+- Avoid rewriting unrelated GitHub paths.
+- Support the Squid helper channel identifier protocol.
+- Return the original request unchanged when no rule matches.
+- Return the original request unchanged when the backend is unavailable.
+- Avoid logging authentication tokens or sensitive request data.
+
+IMPORTANT REDIRECT CONSIDERATION
+
+URL rewriting changes the destination of the original request.
+
+The proxy must be tested for upstream redirects and response Location
+headers.
+
+A client receiving an upstream GitHub redirect may follow that
+redirect using a new URL, which may or may not be intercepted by the
+same rules.
+
+The design must verify:
+
+- GitHub release asset redirects.
+- GitHub source archive redirects.
+- Any redirects to GitHub asset delivery hosts.
+- API pagination links.
+- Git smart HTTP behavior.
+
+The proxy should handle upstream redirects internally where its
+implementation supports that behavior.
+
+Do not assume Squid rewrites response Location headers. It does not
+provide general response URL rewriting through url_rewrite_program.
+
+
+8. GIT-PKGS CONFIGURATION DESIGN
+================================
+
+The target configuration uses the following capabilities.
+
+8.1 Generic upstreams
+
+GitHub:
+  https://github.com
+
+GitHub API:
+  https://api.github.com
+
+These upstreams provide the source data for generic artifact and
+metadata requests.
+
+8.2 Generic path allowlists
+
+The configuration must restrict which upstream paths are accessible
+through each generic upstream.
+
+The GitHub allowlist should cover only the release, archive, and
+metadata paths required by the Community Scripts use cases.
+
+The exact path patterns must be verified against git-pkgs v0.12.0
+matching semantics.
+
+8.3 Generic artifact identification
+
+GitHub release assets are recognized by the proxy's native GitHub
+release asset handling.
+
+GitHub source archives require an appropriate generic_artifacts
+pattern.
+
+The archive pattern must identify:
+
+- Repository name.
+- Version or tag.
+- Archive filename or format.
+
+The pattern must be tested with actual requests before being treated
+as complete.
+
+8.4 Metadata cache
+
+Proposed behavior:
+
+  cache_metadata: true
+  metadata_ttl: "0"
+  metadata_stale_max_age: "24h"
+
+The intention is to revalidate metadata against GitHub on every
+request while permitting previously cached metadata to be served
+during a temporary upstream outage.
+
+The exact conditional request behavior and stale handling must be
+verified against the target version.
+
+8.5 Artifact retention
+
+The intended policy is to retain generic artifacts without an
+age-based expiration policy.
+
+The configuration should use:
+
+  storage:
+    retention:
+      ecosystems:
+        generic: "0"
+
+No storage.max_size should be configured if the intent is to avoid
+size-based eviction.
+
+This does not remove the need to monitor disk usage and establish
+an operational storage capacity policy.
+
+8.6 Git repository cache
+
+The intended Git configuration uses persistent bare repositories.
+
+Proposed settings:
+
+  git:
+    cache_dir: /var/lib/git-pkgs/git
+    refresh_wait: "5s"
+    stale_max_age: "24h"
+    warm_max_idle: "30d"
+
+The exact semantics of each setting must be verified against the
+v0.12.0 implementation and tested.
+
+8.7 Authentication
+
+A GitHub token may be configured for API requests.
+
+The token should have the minimum required permissions.
+
+For public repository access, use a fine-grained token with
+read-only public repository access if authentication is required.
+
+The token must be:
+
+- Stored outside the main configuration file.
+- Readable only by the service and root.
+- Excluded from logs.
+- Excluded from source control.
+- Excluded from backups that are not encrypted and access-controlled.
+
+The token does not automatically provide private GitHub browser
+session authentication.
+
+Private repository access is a separate requirement and is not
+included in the initial implementation scope.
+
+
+9. SQUID INTEGRATION
+====================
+
+The existing Squid SSL Bump configuration is the interception point.
+
+The integration uses:
+
+  url_rewrite_program
+
+The helper must be installed on the Squid host.
+
+The directives must be added to the configuration generated by the
+existing squid-install.sh script, rather than being maintained only
+as a manual runtime change.
+
+The intended directives are:
+
+  url_rewrite_program /usr/local/libexec/squid-github-pkgs
+  url_rewrite_access allow all
+
+  acl git_pkgs_backend dstdomain git-pkgs.gw
+  cache deny git_pkgs_backend
+
+The cache exclusion prevents Squid from maintaining a second cache
+of responses already managed by git-pkgs.
+
+If Squid already has a url_rewrite_program configured, the GitHub
+matching logic must be incorporated into the existing helper.
+Squid should not be configured with multiple rewrite programs.
+
+The installation process must ensure:
+
+- The helper exists before Squid starts.
+- The helper is executable.
+- The helper has the correct interpreter.
+- Squid can resolve git-pkgs.gw.
+- Squid can connect to the backend.
+- Squid configuration parsing succeeds.
+- Reloading Squid does not interrupt unrelated proxy functions.
+
+
+10. NORMAL GITHUB BROWSING
+==========================
+
+The intention is to leave normal GitHub browsing unchanged.
+
+The helper must not rewrite every request to github.com.
+
+Only the defined request categories are rewritten.
+
+Examples of requests that should remain unchanged include:
+
+- GitHub repository home pages.
+- GitHub user profiles.
+- GitHub issue pages.
+- GitHub pull requests.
+- GitHub discussions.
+- GitHub documentation.
+- GitHub search.
+- GitHub raw content requests not explicitly included in the rules.
+- Other unrelated GitHub web requests.
+
+The implementation must test both intercepted and non-intercepted
+requests through the actual Squid SSL Bump path.
+
+A successful rewrite test alone is insufficient to establish that
+normal browsing remains unaffected.
+
+
+11. FAILURE AND RECOVERY BEHAVIOR
+=================================
+
+11.1 Squid unavailable
+
+The existing behavior applies.
+
+Clients that cannot use Squid continue using their existing network
+path, subject to the existing network configuration.
+
+11.2 git-pkgs unavailable
+
+The rewrite helper should return OK without rewriting a matching
+request when its backend availability check fails.
+
+Squid then uses the original GitHub destination.
+
+11.3 GitHub unavailable
+
+Expected behavior:
+
+- Existing stored artifacts remain available.
+- Cached metadata may be served within the configured stale period.
+- Cached Git repository data may be available according to the
+  configured Git stale policy.
+- New artifacts cannot be retrieved until GitHub becomes available.
+
+The exact behavior must be tested for each request category.
+
+11.4 Storage unavailable
+
+The proxy may be unable to serve or store artifacts.
+
+This must be treated as a service failure and surfaced through logs
+and monitoring.
+
+The implementation must not silently claim that an artifact has
+been persistently stored when storage failed.
+
+11.5 Proxy stops after rewrite
+
+The helper's availability check is not an atomic guarantee.
+
+If git-pkgs stops after the helper confirms availability but before
+Squid sends the rewritten request, the request may fail.
+
+A stronger failover design would require a different routing or
+retry mechanism.
+
+This limitation must remain documented unless a tested solution
+eliminates it.
+
+
+12. SECURITY CONSIDERATIONS
+===========================
+
+12.1 Network exposure
+
+The git-pkgs listener should be accessible only from the networks
+and hosts that require it.
+
+It should not be exposed directly to the Internet.
+
+12.2 Service identity
+
+Run git-pkgs as a dedicated unprivileged service account.
+
+Do not run the proxy as root.
+
+12.3 Filesystem permissions
+
+Configuration and token files must have restrictive permissions.
+
+Artifact and Git storage must be writable by the service account
+without granting unnecessary access to other system directories.
+
+12.4 API token
+
+The GitHub token must be protected independently of the proxy
+configuration.
+
+The token must not be embedded in the Squid rewrite helper.
+
+12.5 TLS
+
+The proposed local backend URL uses HTTP:
+
+  http://git-pkgs.gw:8080
+
+This is acceptable only when the connection remains on a trusted
+and appropriately isolated internal network.
+
+If traffic crosses an untrusted network, TLS or another protected
+transport must be provided.
+
+12.6 URL validation
+
+The rewrite helper must not accept arbitrary destinations supplied
+by clients.
+
+It must construct local destinations only from validated GitHub
+hostnames and matching paths.
+
+The generic proxy allowlists must prevent arbitrary upstream access.
+
+
+13. LOGGING AND OBSERVABILITY
+=============================
+
+The implementation should provide enough information to determine:
+
+- Which GitHub requests were rewritten.
+- Which requests were passed through unchanged.
+- Whether the backend was reachable.
+- Whether an artifact was retrieved from GitHub.
+- Whether an artifact was served from local storage.
+- Whether metadata was refreshed.
+- Whether stale metadata was served.
+- Whether Git repositories were refreshed.
+- Whether an upstream request failed.
+- Whether persistent storage failed.
+
+Useful commands:
+
+  journalctl -u git-pkgs -f
+
+  tail -f /var/log/squid/access.log
+
+  tail -f /var/log/squid/cache.log
+
+Storage monitoring should include:
+
+  /var/lib/git-pkgs/artifacts
+
+  /var/lib/git-pkgs/git
+
+  /var/lib/git-pkgs/proxy.db
+
+The proxy's actual log fields and verbosity options must be verified
+before defining automated monitoring.
+
+
+14. IMPLEMENTATION PHASES
+=========================
+
+PHASE 1: VERIFY COMMUNITY SCRIPTS REQUESTS
+
+Before implementing URL rules, inspect the actual Community Scripts
+version being used.
+
+Identify every GitHub request involved in:
+
+- Release discovery.
+- Tag discovery.
+- Branch discovery.
+- Release asset downloads.
+- Source archive downloads.
+- Git clone operations.
+- Git fetch operations.
+
+Record:
+
+- Function making the request.
+- Hostname.
+- Full URL path.
+- Query parameters.
+- HTTP method.
+- Whether the request follows redirects.
+- Whether the request uses an API endpoint or HTML parsing.
+
+Deliverable:
+
+A verified URL inventory.
+
+This inventory defines the interception scope.
+
+Do not add URL patterns based solely on assumptions about how
+Community Scripts might retrieve data.
+
+
+PHASE 2: VERIFY GIT-PKGS V0.12.0
+
+Inspect the actual v0.12.0 configuration schema and implementation.
+
+Verify:
+
+- Generic upstream configuration.
+- Generic path matching.
+- Generic artifact matching.
+- Native GitHub release asset handling.
+- Metadata cache behavior.
+- Metadata TTL semantics.
+- Stale metadata behavior.
+- Artifact retention semantics.
+- Storage size limits.
+- Git repository cache behavior.
+- Git smart HTTP endpoint paths.
+- Git refresh and stale behavior.
+- Upstream authentication behavior.
+- Redirect handling.
+
+Deliverable:
+
+A configuration that conforms to the actual v0.12.0 schema.
+
+Do not treat the proposed configuration in this document as
+validated until these checks are complete.
+
+
+PHASE 3: DEPLOY GIT-PKGS
+
+Install the proxy in its intended LXC container.
+
+Create:
+
+- Dedicated service account.
+- Persistent artifact directory.
+- Persistent Git repository directory.
+- Database directory.
+- Configuration directory.
+- Protected environment file.
+- systemd service.
+
+Configure DNS for git-pkgs.gw.
+
+Verify that the service starts and remains running.
+
+Deliverable:
+
+A functioning standalone git-pkgs service reachable from Squid.
+
+
+PHASE 4: TEST GIT-PKGS DIRECTLY
+
+Test the proxy without Squid.
+
+Test:
+
+- GitHub API release metadata.
+- GitHub API tag metadata.
+- Release asset downloads.
+- Source archive downloads.
+- Git repository listing.
+- Git repository fetches.
+- Repeated artifact requests.
+- Repeated metadata requests.
+- Upstream failure behavior.
+- Persistent storage across service restarts.
+
+Deliverable:
+
+Verified proxy behavior independent of Squid.
+
+
+PHASE 5: IMPLEMENT THE REWRITE HELPER
+
+Implement the URL rewrite helper using the verified URL inventory.
+
+The helper must:
+
+- Follow the Squid helper protocol.
+- Preserve channel identifiers.
+- Match only verified URL patterns.
+- Preserve query strings.
+- Construct the correct git-pkgs endpoints.
+- Check backend availability.
+- Pass through unmatched requests.
+- Pass through matching requests when the backend is unavailable.
+- Avoid logging credentials.
+
+Test the helper independently using sample Squid protocol input.
+
+Deliverable:
+
+A tested URL rewrite helper.
+
+
+PHASE 6: INTEGRATE WITH SQUID
+
+Modify the existing squid-install.sh.
+
+The installation script must:
+
+- Install the helper.
+- Set its permissions.
+- Add the URL rewrite directives.
+- Preserve existing Squid configuration.
+- Avoid duplicate url_rewrite_program directives.
+- Add the backend cache exclusion.
+- Validate the resulting configuration.
+
+Reload Squid.
+
+Deliverable:
+
+A persistent CSNG-managed Squid integration.
+
+The integration must survive a subsequent execution of squid-install.sh.
+
+
+PHASE 7: END-TO-END VALIDATION
+
+Test through the actual Squid SSL Bump path.
+
+Verify that:
+
+- Matching API requests reach git-pkgs.
+- Matching release asset requests reach git-pkgs.
+- Matching archive requests reach git-pkgs.
+- Matching Git requests reach git-pkgs.
+- Unmatched GitHub browsing is unchanged.
+- Redirects behave correctly.
+- Query parameters are preserved.
+- HTTP methods and request bodies are preserved.
+- Repeated artifacts are served locally.
+- Metadata can discover new releases and tags.
+- Existing metadata is usable during an upstream outage.
+- Existing artifacts remain available during an upstream outage.
+- Backend unavailability results in pass-through when detected.
+- Squid restart and git-pkgs restart do not corrupt the caches.
+
+Deliverable:
+
+An end-to-end tested implementation.
+
+
+15. ACCEPTANCE CRITERIA
+=======================
+
+The solution is considered operational only when all of the
+following are demonstrated.
+
+TRANSPARENCY
+
+[ ] Community Scripts functions are unchanged.
+[ ] No per-function wrappers are required.
+[ ] Existing GitHub URLs are used by clients.
+[ ] The interception occurs entirely at the network layer.
+
+ON-DEMAND RETRIEVAL
+
+[ ] No artifacts are downloaded before a client requests them.
+[ ] A cache miss retrieves the artifact from GitHub.
+[ ] A successful download is retained locally.
+[ ] A repeated request uses the local artifact.
+
+METADATA
+
+[ ] Latest release information is revalidated.
+[ ] Tag information is revalidated.
+[ ] New releases can be discovered.
+[ ] New tags can be discovered.
+[ ] Stale metadata can be served within the configured policy.
+
+GIT
+
+[ ] Git repository listing works.
+[ ] Git fetch works.
+[ ] Git clone works.
+[ ] Git request bodies are preserved.
+[ ] Git repositories are retained locally.
+[ ] Repository refresh behavior is verified.
+
+SQUID
+
+[ ] The rewrite helper follows the Squid protocol.
+[ ] Matching URLs are rewritten correctly.
+[ ] Unmatched URLs remain unchanged.
+[ ] Query parameters are preserved.
+[ ] Redirect behavior is verified.
+[ ] Squid configuration survives reinstall.
+[ ] Squid configuration parses successfully.
+
+NORMAL BROWSING
+
+[ ] Normal GitHub repository browsing is unchanged.
+[ ] GitHub issues and pull requests are unchanged.
+[ ] GitHub user pages are unchanged.
+[ ] GitHub search is unchanged.
+[ ] Other unrelated GitHub requests are unchanged.
+
+FAILURE HANDLING
+
+[ ] A stopped backend is detected.
+[ ] Requests pass through when backend unavailability is detected.
+[ ] Existing artifacts remain available during GitHub outages.
+[ ] Metadata stale behavior is verified.
+[ ] Failure after rewrite is documented and understood.
+
+PERSISTENCE
+
+[ ] Artifacts survive a service restart.
+[ ] Git repositories survive a service restart.
+[ ] Database state survives a service restart.
+[ ] Storage permissions are correct.
+
+
+16. OPEN DESIGN QUESTIONS
+=========================
+
+These questions must be resolved during implementation.
+
+16.1 Exact Community Scripts URL coverage
+
+Which exact GitHub URL patterns are used by the deployed Community
+Scripts version?
+
+This is the first implementation dependency.
+
+16.2 GitHub release page handling
+
+Do the relevant Community Scripts functions actually scrape
+/releases/latest or /releases/expanded_assets, or do they use the
+REST API exclusively?
+
+Only observed requirements should be intercepted.
+
+16.3 Git repository refresh behavior
+
+What refresh policy provides the desired balance between current
+branch data and upstream request reduction?
+
+The configured refresh_wait and stale_max_age behavior must be
+tested.
+
+16.4 Metadata freshness
+
+Does metadata_ttl: "0" produce the expected conditional revalidation
+behavior for every metadata endpoint?
+
+Does stale fallback work as intended when GitHub is unavailable?
+
+16.5 Redirect handling
+
+Which GitHub asset and archive redirects are handled internally by
+git-pkgs?
+
+Do any redirects escape to GitHub asset delivery hosts and require
+additional interception?
+
+16.6 Backend failure handling
+
+Is best-effort fail-open sufficient, or is a stronger retry/failover
+mechanism required?
+
+16.7 Storage management
+
+The desired artifact policy is persistent retention without
+automatic age eviction.
+
+What monitoring and capacity alerts are required to prevent storage
+exhaustion?
+
+16.8 Private repositories
+
+The initial scope is public GitHub content.
+
+Private repository access is excluded unless it becomes an explicit
+requirement.
+
+
+17. OUT OF SCOPE
+================
+
+The initial implementation does not attempt to:
+
+- Modify Community Scripts.
+- Replace Community Scripts download functions.
+- Implement separate wrappers for each fetch function.
+- Intercept all GitHub browsing.
+- Proxy every GitHub API endpoint.
+- Cache arbitrary GitHub raw content.
+- Cache unrelated Git hosting providers.
+- Implement private GitHub browser authentication.
+- Prefetch repositories or releases.
+- Replace the existing Squid SSL Bump infrastructure.
+- Replace the existing DNS infrastructure.
+- Replace the existing APT caching infrastructure.
+- Guarantee transparent recovery from a backend failure occurring
+  after a request has already been rewritten.
+
+These may be considered separately if requirements change.
+
+
+18. FINAL TARGET ARCHITECTURE
+=============================
+
+Community Scripts
+       |
+       | Existing GitHub HTTPS requests
+       |
+       v
+Existing Squid SSL Bump
+       |
+       v
+GitHub URL rewrite helper
+       |
+       +-----------------------------+
+       |                             |
+       | Unmatched                   | Matched
+       v                             v
+Original GitHub destination     git-pkgs.gw
+                                     |
+                       +-------------+-------------+
+                       |             |             |
+                       v             v             v
+                    Metadata     Artifacts      Git cache
+                       |             |             |
+                       v             v             v
+                    GitHub        GitHub         GitHub
+                    REST API      Releases       Git upstream
+                                  Archives
+                                  Assets
+
+Persistent local data:
+
+  /var/lib/git-pkgs/artifacts
+  /var/lib/git-pkgs/git
+  /var/lib/git-pkgs/proxy.db
+
+Configuration:
+
+  /etc/git-pkgs/config.yaml
+  /etc/git-pkgs/proxy.env
+
+Squid integration:
+
+  /usr/local/libexec/squid-github-pkgs
+  Existing squid-install.sh
+  Existing Squid SSL Bump configuration
+
+
+19. IMPLEMENTATION STARTING POINT
+=================================
+
+The first task is not deploying the proposed YAML or installing the
+rewrite helper.
+
+The first task is to establish the actual request inventory from the
+Community Scripts version in use.
+
+The next tasks are:
+
+1. Verify the git-pkgs v0.12.0 implementation and configuration
+   schema against the required behavior.
+
+2. Match the observed Community Scripts URLs to supported git-pkgs
+   endpoints.
+
+3. Establish the final interception rules.
+
+4. Build and test git-pkgs independently.
+
+5. Implement the Squid rewrite helper.
+
+6. Integrate the helper into squid-install.sh.
+
+7. Validate the complete request path and failure behavior.
+
+The solution is complete only after the acceptance criteria in
+Section 15 have been demonstrated.
+
+END OF PROPOSAL

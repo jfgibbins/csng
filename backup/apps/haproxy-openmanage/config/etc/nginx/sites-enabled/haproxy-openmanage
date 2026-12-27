@@ -1,0 +1,30 @@
+server {
+    listen ${HAPROXY_OPENMANAGE_PORT};
+    server_name _;
+
+    root ${HAPROXY_OPENMANAGE_DIR}/frontend/build;
+    index index.html;
+
+    access_log /var/log/nginx/haproxy-openmanage-access.log;
+    error_log /var/log/nginx/haproxy-openmanage-error.log;
+
+    location = /health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location /api/ {
+        proxy_pass http://${HAPROXY_OPENMANAGE_BACKEND_HOST}:${HAPROXY_OPENMANAGE_BACKEND_PORT};
+        proxy_http_version 1.1;
+
+        proxy_set_header Host ${CS_DOLLAR}host;
+        proxy_set_header X-Real-IP ${CS_DOLLAR}remote_addr;
+        proxy_set_header X-Forwarded-For ${CS_DOLLAR}proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto ${CS_DOLLAR}scheme;
+    }
+
+    location / {
+        try_files ${CS_DOLLAR}uri ${CS_DOLLAR}uri/ /index.html;
+    }
+}

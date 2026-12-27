@@ -1,0 +1,64 @@
+cs_run_app() {
+	local csng_app="$1" csng_stage csng_name csng_path csng_rc
+	local csng_manifest csng_script
+	local -a csng_paths=()
+
+	csng_manifest="$(mktemp)" || return 1
+	csng_script="$(mktemp)" || {
+		rm -f "$csng_manifest"
+		return 1
+	}
+
+	if ! curl -fsS http://csng.gw/apps/.manifest -o "$csng_manifest"; then
+		msg_error "Could not retrieve the application manifest."
+		rm -f "$csng_manifest" "$csng_script"
+		return 1
+	fi
+
+	for csng_stage in install configure initialize; do
+		csng_name="${csng_app}-${csng_stage}.sh"
+
+		mapfile -t csng_paths < <(
+			awk -v name="$csng_name" '$1 == name && NF >= 2 {print $2}' "$csng_manifest"
+		)
+
+		if [[ "$csng_stage" == install ]] && ((${#csng_paths[@]} == 0)); then
+			msg_error "No install script found for ${csng_app}."
+			rm -f "$csng_manifest" "$csng_script"
+			return 1
+		fi
+
+		for csng_path in "${csng_paths[@]}"; do
+			msg_info "${csng_app}: ${csng_stage} (${csng_path})"
+
+			if ! curl -fsS "http://csng.gw/apps/${csng_path}" -o "$csng_script"; then
+				msg_error "Could not retrieve ${csng_path}."
+				rm -f "$csng_manifest" "$csng_script"
+				return 1
+			fi
+
+			source "$csng_script"
+			csng_rc=$?
+
+			if ((csng_rc != 0)); then
+				msg_error "${csng_name} failed (exit code: ${csng_rc})."
+				rm -f "$csng_manifest" "$csng_script"
+				return "$csng_rc"
+			fi
+		done
+	done
+
+	rm -f "$csng_manifest" "$csng_script"
+}
+
+cs_run_apps() {
+	local csng_app csng_rc
+
+	for csng_app in "${csng_apps[@]}"; do
+		cs_run_app "$csng_app"
+		csng_rc=$?
+
+		((csng_rc == 0)) || return "$csng_rc"
+	done
+}
+export -f cs_run_app cs_run_apps

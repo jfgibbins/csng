@@ -1,0 +1,120 @@
+source /root/scripts/lib/http.func
+
+# Plex API:
+#   plex_authenticate
+# Uses PLEX_USERNAME and PLEX_PASSWORD; prints the Plex auth token.
+
+source /root/scripts/lib/http.func
+
+plex_authenticate() {
+    local response
+
+    response="$(
+        http_post 'https://plex.tv/users/sign_in.json' \
+            --header "X-Plex-Client-Identifier: $PLEX_CLIENT_ID" \
+            --header "X-Plex-Product: $PLEX_PRODUCT" \
+            --header "X-Plex-Device: $PLEX_DEVICE" \
+            --header "X-Plex-Platform: $PLEX_PLATFORM" \
+            --header "X-Plex-Version: $PLEX_VERSION" \
+            --header 'Accept: application/json' \
+            --data-urlencode "user[login]=$PLEX_USERNAME" \
+            --data-urlencode "user[password]=$PLEX_PASSWORD" \
+            --data-urlencode 'rememberMe=1'
+    )" || return 1
+
+    printf '%s' "$response" | jq -er '.user.authToken'
+}
+export -f plex_authenticate
+
+# ============================================================================
+# PLEX API
+# ============================================================================
+
+plex_api_get() {
+    local endpoint="$1"
+
+    http_get "${PLEX_URL}${endpoint}" \
+        --header "X-Plex-Token: $PLEX_ONLINE_TOKEN" \
+        --header 'Accept: application/json'
+}
+export -f plex_api_get
+
+# ============================================================================
+# PLEX LIBRARIES
+# ============================================================================
+
+plex_library_get() {
+    local response anime_ids="${1:-}"
+
+    response="$(plex_api_get "/library/sections")" || return 1
+
+    jq -c --arg anime_ids "$anime_ids" '
+        ($anime_ids | split(" ") | map(select(length > 0))) as $anime |
+        [
+            .MediaContainer.Directory |
+            if type == "array" then .[] else . end |
+            select(type == "object") |
+            {
+                id: .key,
+                name: .title,
+                is_anime: (.key as $id | $anime | index($id) != null)
+            }
+        ]
+    ' <<< "$response"
+}
+export -f plex_library_get
+
+# ============================================================================
+# PLEX USERS
+# ============================================================================
+
+plex_user_get() {
+    local friends accounts
+
+    friends="$(http_get 'https://plex.tv/api/users/' \
+        --header "X-Plex-Token: $PLEX_ONLINE_TOKEN" \
+        --header 'Accept: application/xml'
+    )" || return 1
+
+    accounts="$(plex_api_get "/accounts")" || return 1
+
+    python3 -c '
+import json
+import sys
+import xml.etree.ElementTree as ET
+
+friends_xml, accounts_json = sys.argv[1:3]
+users = []
+
+root = ET.fromstring(friends_xml or "<MediaContainer/>")
+for user in root.iter("User"):
+    user_id = user.get("id")
+    username = user.get("username")
+    if user_id and username:
+        users.append({
+            "id": int(user_id) if user_id.isdigit() else user_id,
+            "name": user.get("title") or username
+        })
+
+data = json.loads(accounts_json)
+accounts = data.get("MediaContainer", {}).get("Account", [])
+if isinstance(accounts, dict):
+    accounts = [accounts]
+
+for account in accounts:
+    if account.get("name"):
+        users.append({
+            "id": account["id"],
+            "name": account["name"]
+        })
+
+unique = {str(user["id"]): user for user in users}
+users = sorted(unique.values(), key=lambda u: (
+    0, int(u["id"])
+) if str(u["id"]).isdigit() else (1, str(u["id"])))
+
+print(json.dumps(users, separators=(",", ":")))
+' "$friends" "$accounts"
+}
+export -f plex_user_get
+

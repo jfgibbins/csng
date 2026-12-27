@@ -1,0 +1,201 @@
+# Seerr API library
+#   Requires SEERR_URL and an authenticated session where applicable.
+#   Uses http.func for HTTP transport and plex.func for Plex authentication.
+
+source /root/scripts/lib/http.func
+source /root/scripts/lib/plex.func
+
+SEERR_COOKIE_JAR="/run/seerr-auth.cookies"
+
+SEERR_STATUS=("${SEERR_URL}/api/v1/status")
+seerr_status() { http_get "${SEERR_STATUS[@]}" "$@"; }
+seerr_version() { seerr_status | jq -er '.version'; }
+seerr_commit() { seerr_status | jq -er '.commitTag'; }
+seerr_update() { seerr_status | jq -er '.updateAvailable'; }
+seerr_behind() { seerr_status | jq -er '.commitsBehind'; }
+seerr_restart() { seerr_status | jq -er '.restartRequired'; }
+
+SEERR_INITIALIZE=("${SEERR_URL}/api/v1/settings/initialize" \
+    --header "Content-Type: application/json" \
+    --cookie "$SEERR_COOKIE_JAR" \
+    --data '{}')
+seerr_init() { http_post "${SEERR_INITIALIZE[@]}" "$@"; }
+
+SEERR_PUBLIC=("${SEERR_URL}/api/v1/settings/public")
+seerr_public() { http_get "${SEERR_PUBLIC[@]}" "$@"; }
+seerr_initialized() { seerr_public | jq -er '.initialized'; }
+
+SEERR_AUTH_PLEX=("${SEERR_URL}/api/v1/auth/plex" --header "Content-Type: application/json")
+seerr_auth_plex() {
+    local token
+    token="$(plex_authenticate)" || return 1
+    http_post "${SEERR_AUTH_PLEX[@]}" \
+        --cookie-jar "$SEERR_COOKIE_JAR" \
+        --data "$(jq -cn --arg token "$token" '{authToken:$token}')" "$@"
+}
+
+SEERR_AUTH_USER=("${SEERR_URL}/api/v1/auth/me")
+seerr_auth_user() { http_get "${SEERR_AUTH_USER[@]}" --cookie "$SEERR_COOKIE_JAR" "$@"; }
+seerr_auth_user_id() { seerr_auth_user | jq -er '.id'; }
+
+SEERR_SETTINGS_MAIN=("${SEERR_URL}/api/v1/settings/main" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_default_permissions_set() {
+    local permissions="$1"
+    shift
+    http_post "${SEERR_SETTINGS_MAIN[@]}" \
+        --header "Content-Type: application/json" \
+        --data "$(jq -cn --argjson permissions "$permissions" \
+            '{defaultPermissions:$permissions}')" "$@"
+}
+# ============================================================================
+# PLEX SERVER
+# ============================================================================
+
+SEERR_PLEX_SERVERS=("${SEERR_URL}/api/v1/settings/plex/devices/servers" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_plex_servers() { http_get "${SEERR_PLEX_SERVERS[@]}" "$@"; }
+
+SEERR_PLEX_CONFIGURE=("${SEERR_URL}/api/v1/settings/plex" \
+    --header "Content-Type: application/json" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_plex_configure() {
+    local server="$1"
+    shift
+
+    http_post "${SEERR_PLEX_CONFIGURE[@]}" \
+        --data "$(jq -c '{
+            ip,
+            port,
+            useSsl,
+            webAppUrl: "https://app.plex.tv/desktop"
+        }' <<< "$server")" "$@"
+}
+
+# ============================================================================
+# PLEX LIBRARIES
+# ============================================================================
+
+SEERR_PLEX_LIBRARY_SYNC=("${SEERR_URL}/api/v1/settings/plex/library/sync" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_plex_libraries() {
+    http_post "${SEERR_PLEX_LIBRARY_SYNC[@]}" --data '{}' "$@"
+}
+
+SEERR_PLEX_LIBRARY_ENABLE=("${SEERR_URL}/api/v1/settings/plex/library" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_plex_library_enable() {
+    local id="$1"
+    shift
+
+    http_put "${SEERR_PLEX_LIBRARY_ENABLE[0]}/$id" \
+        "${SEERR_PLEX_LIBRARY_ENABLE[@]:1}" \
+        --header "Content-Type: application/json" \
+        --data '{"enabled":true}' "$@"
+}
+
+# ============================================================================
+# PLEX LIBRARY SCAN
+# ============================================================================
+
+SEERR_PLEX_SYNC=("${SEERR_URL}/api/v1/settings/plex/sync" \
+    --header "Content-Type: application/json" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_plex_sync() { http_post "${SEERR_PLEX_SYNC[@]}" --data '{"start":true}' "$@"; }
+seerr_plex_sync_status() { http_get "${SEERR_PLEX_SYNC[@]}" "$@"; }
+
+# ============================================================================
+# USERS
+# ============================================================================
+
+SEERR_USERS=("${SEERR_URL}/api/v1/user?take=1000&skip=0" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_users() { http_get "${SEERR_USERS[@]}" "$@"; }
+
+SEERR_USER_CREATE=("${SEERR_URL}/api/v1/user" \
+    --header "Content-Type: application/json" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_user_create() {
+    local data="$1"
+    shift
+    http_post "${SEERR_USER_CREATE[@]}" --data "$data" "$@"
+}
+
+# ============================================================================
+# USER PERMISSIONS
+# ============================================================================
+
+SEERR_USER_PERMISSIONS=("${SEERR_URL}/api/v1/user" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_user_permissions_get() {
+    local id="$1"
+    shift
+    http_get "${SEERR_USER_PERMISSIONS[0]}/$id/settings/permissions" \
+        "${SEERR_USER_PERMISSIONS[@]:1}" "$@"
+}
+seerr_user_permissions_set() {
+    local id="$1" permissions="$2"
+    shift 2
+    http_post "${SEERR_USER_PERMISSIONS[0]}/$id/settings/permissions" \
+        "${SEERR_USER_PERMISSIONS[@]:1}" \
+        --header "Content-Type: application/json" \
+        --data "$(jq -cn --argjson permissions "$permissions" '{permissions:$permissions}')" "$@"
+}
+seerr_default_permissions_get() {
+    http_get "${SEERR_SETTINGS_MAIN[@]}" "$@" | jq -er '.defaultPermissions'
+}
+
+# ============================================================================
+# USER PASSWORD
+# ============================================================================
+
+SEERR_USER_PASSWORD=("${SEERR_URL}/api/v1/user" \
+    --header "Content-Type: application/json" \
+    --cookie "$SEERR_COOKIE_JAR")
+seerr_user_password_set() {
+    local id="$1" password="$2"
+    shift 2
+    http_post "${SEERR_USER_PASSWORD[0]}/$id/settings/password" \
+        "${SEERR_USER_PASSWORD[@]:1}" \
+        --data "$(jq -cn --arg password "$password" \
+            '{currentPassword:null,newPassword:$password}')" "$@"
+}
+
+# ============================================================================
+# REVISIT / PICK UP LATER
+# ============================================================================
+
+# [ ] SEERR REFACTOR
+#     - .env: shared stack configuration and credentials.
+#     - plex.lib: reusable Plex API and authentication functions.
+#     - seerr.lib: reusable Seerr API definitions and functions.
+#     - seerr-install.sh: installation and provisioning orchestration.
+#     - seerr.func: legacy installer code still to be refactored/moved.
+#     - Extract remaining Seerr API operations from legacy installer.
+#     - Keep installation logic out of API libraries.
+#     - Preserve declarative endpoint arrays and thin request functions.
+# [ ] SEERR API AUTOMATION
+#     - Keep Plex server token separate from Plex account authentication.
+#     - Use plex_authenticate for Seerr user login and identity.
+#     - Use PLEX_ONLINE_TOKEN for Plex server-level operations.
+#     - Use SEERR_API_KEY for normal Seerr API access.
+#     - Verify Seerr session and API-key authentication requirements.
+# ============================================================================# ============================================================================
+# REVISIT / PICK UP LATER
+# ============================================================================
+
+# [ ] TRACEARR
+#     Evaluate as a cross-platform media monitoring and analytics platform.
+#     - Compare features against Tautulli.
+#     - Investigate native LXC installation feasibility.
+#     - Keep Tautulli optional for compatibility and legacy integrations.
+
+# [ ] SEERR API AUTOMATION
+#     Expand seerr.func for unattended provisioning.
+#     - Plex authentication, server discovery, and library configuration.
+#     - General settings and user configuration.
+#     - Radarr/Sonarr instance and profile configuration.
+#     - Optional Tautulli integration.
+#     - Follow declarative request arrays and one-shot function conventions.
+
+# ============================================================================
